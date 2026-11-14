@@ -17,7 +17,10 @@
 
 규칙
 - 같은 행을 찾는 키는 (소유 범위, source, external_id). 여러 번 돌려도 행이 늘지 않고 바뀐 값만 갱신된다(멱등).
-- 첨부 파일은 메타데이터만 저장한다. 다운로드하지 않고, 다운로드 URL과 DTO.raw는 저장하지 않는다.
+- 첨부 파일은 메타데이터만 저장한다. 다운로드 URL과 DTO.raw는 저장하지 않는다.
+  예외: submission_texts=True이면 글자를 뽑을 수 있는 내 제출물(PDF·Word·PPT·HWPX·글자 파일, 20MB 이하) 중
+  아직 본문이 없는 것만 받아 본문(file_texts)만 저장한다. 실물은 저장하지 않는다. 자동 분류의 과목 자료로 쓴다
+  (docs/classification.md "제출물 본문"). 다운로드는 과제 목록을 받은 작업 스레드에서 바로 한다(URL이 단기 유효).
 - 과목 단위 오류(권한 없음·미지원·요청 한도·시간 초과 등 LmsError)는 errors에 적고 다음으로 넘어간다 → PARTIAL.
 - LmsAuthError(토큰·쿠키 없음/만료)는 바로 중단한다 → FAILED, 연동 상태 ERROR(다시 연결 필요).
 - 이 모듈은 어댑터 인터페이스(app/integrations/lms/base.py)만 안다. canvas/나 httpx를 import하지 않는다.
@@ -47,6 +50,7 @@ from app.domain.models import (
     CourseModule,
     File,
     FileOrigin,
+    FileText,
     LmsConnection,
     ModuleItem,
     ModuleItemKind,
@@ -68,6 +72,7 @@ from app.domain.normalize import (
     pick_current_term,
     split_section,
 )
+from app.integrations.extract import ExtractedText, extract_text
 from app.integrations.lms.base import (
     LmsAdapter,
     LmsAssignment,
@@ -90,6 +95,19 @@ _SECRET_QUERY_KEYS = frozenset({"verifier", "access_token", "token", "signature"
 
 # 과목별 과제·주차를 동시에 요청하는 개수. 학교 서버에 부담을 주지 않을 만큼만.
 DEFAULT_MAX_WORKERS = 4
+
+# 본문을 받는 제출물: 글자를 뽑을 수 있는 형식, 이 크기 이하만(11/15 실측: 본인 제출물 173개 중 70개, 약 70초)
+TEXT_SUFFIXES = frozenset({".pdf", ".docx", ".pptx", ".hwpx", ".txt", ".md"})
+MAX_TEXT_DOWNLOAD_BYTES = 20 * 1024 * 1024
+# 본문 받기는 분류를 돕는 덤이라 실패해도 동기화 상태(성공·일부 실패)를 바꾸지 않는다.
+# 다시 받아도 안 될 실패(없음·권한 없음·주소 없음)는 빈 본문으로 기록해 다음부터 받지 않고, 일시적인 실패는 다음에 다시 받는다
+_PERMANENT_DOWNLOAD_STATUS = frozenset({403, 404, 410})
+
+
+def wants_text(filename: str | None, size_bytes: int | None) -> bool:
+    """본문을 받을 제출물인지(형식·크기)."""
+    suffix = ("." + filename.rsplit(".", 1)[-1].lower()) if filename and "." in filename else ""
+    return suffix in TEXT_SUFFIXES and (size_bytes or 0) <= MAX_TEXT_DOWNLOAD_BYTES
 
 
 class SyncScope(StrEnum):
@@ -192,6 +210,8 @@ class _RunState:
     scope: "SyncScope" = SyncScope.ALL
     current_term: str | None = None
     detail_course_count: int = 0
+    submission_text_count: int = 0
+    submission_text_skipped: int = 0
 
     def record(self, stage: str, exc: BaseException, course_external_id: str | None = None) -> None:
         """errors에 한 건 추가. 메시지는 어댑터가 비밀값·query 없이 만든 것만 쓴다."""
@@ -267,11 +287,13 @@ def sync(
     run: SyncRun | None = None,
     now: datetime | None = None,
     max_workers: int = DEFAULT_MAX_WORKERS,
+    submission_texts: bool = False,
 ) -> SyncRun:
     """한 사용자의 LMS 연동 하나를 동기화하고, 기록한 SyncRun(M1)을 돌려준다.
 
     run: API가 미리 만들어 둔 RUNNING 행(요청 즉시 id를 돌려주기 위해). 없으면 여기서 만든다.
     now: '이번 학기'를 고르는 기준 시각(테스트용). 없으면 현재 시각.
+    submission_texts: 내 제출물 중 글자를 뽑을 수 있는 파일의 본문을 받아 둔다(아직 없는 것만).
 
     반환된 run.status: SUCCEEDED(오류 없음) / PARTIAL(일부 과목·단계 실패, errors 참고) /
     FAILED(인증 실패 또는 과목 목록을 못 받음). 예상하지 못한 예외(DB 오류 등)는 run을 FAILED로
@@ -298,7 +320,9 @@ def sync(
 
     state = _RunState(scope=SyncScope(scope))
     try:
-        _sync_all(session, user, connection, adapter, source, state, now or utcnow(), max_workers)
+        _sync_all(
+            session, user, connection, adapter, source, state, now or utcnow(), max_workers, submission_texts
+        )
     except LmsAuthError:
         # 진행 중이던 과목만 되돌린다(이미 commit한 과목은 남는다). 오류는 _call이 기록했다.
         session.rollback()
@@ -360,6 +384,8 @@ def _finish(
         "scope": str(state.scope),
         "current_term": state.current_term,
         "detail_course_count": state.detail_course_count,  # 과제·주차 단계까지 간 과목 수
+        "submission_text_count": state.submission_text_count,  # 이번에 본문을 받아 저장한 제출물 수
+        "submission_text_skipped": state.submission_text_skipped,  # 일시적 실패로 다음에 다시 받을 제출물 수
     }
     connection.status = connection_status
     connection.last_error = _clip(last_error, 1000)
@@ -382,6 +408,7 @@ def _sync_all(
     state: _RunState,
     now: datetime,
     max_workers: int,
+    submission_texts: bool = False,
 ) -> None:
     lms_user = _call(state, "current_user", None, adapter.get_current_user)
     if lms_user is not None and _ext(lms_user.external_id):
@@ -425,6 +452,45 @@ def _sync_all(
 
     # 3) 과목별 과제·주차 요청은 동시에, 저장은 과목 순서대로 → 과목 단위 commit
     auth_failed = threading.Event()  # 인증 실패를 본 뒤에는 새 요청을 보내지 않는다
+    fetch_texts = submission_texts and do_assignments and adapter.supports(LmsCapability.SUBMISSION_ATTACHMENTS)
+    have_text: frozenset[str] = frozenset()
+    if fetch_texts:
+        # 이미 본문을 받아 둔 제출물(첨부 id). 작업 스레드는 DB를 보지 않으므로 미리 읽어 둔다
+        have_text = frozenset(
+            session.scalars(
+                sa.select(File.external_id)
+                .join(FileText, FileText.file_id == File.id)
+                .where(File.user_id == user.id, File.source == source, File.origin == FileOrigin.LMS_SUBMISSION)
+            ).all()
+        )
+
+    def fetch_attachment_texts(assignments: list[LmsAssignment]) -> dict[str, _Fetched]:
+        out: dict[str, _Fetched] = {}
+        for a in assignments:
+            for att in a.submission.attachments if a.submission is not None else ():
+                key = _ext(att.external_id)
+                if key is None or key in have_text or key in out or not wants_text(att.filename, att.size_bytes):
+                    continue
+                if auth_failed.is_set():
+                    return out
+                try:
+                    data = adapter.download_attachment(att)
+                except LmsAuthError as exc:
+                    auth_failed.set()
+                    out[key] = ("error", exc)  # 인증 실패는 동기화를 멈춘다(_resolve)
+                    return out
+                except LmsError as exc:
+                    if exc.status_code in _PERMANENT_DOWNLOAD_STATUS or not att.download_url:
+                        reason = f"download {exc.status_code or 'no-url'}"
+                        out[key] = ("ok", ExtractedText(method="none", text="", error=reason))
+                    else:
+                        out[key] = ("skip", type(exc).__name__)
+                    continue
+                except Exception as exc:  # 예상 못 한 다운로드 오류도 이 파일만 건너뛴다
+                    out[key] = ("skip", type(exc).__name__)
+                    continue
+                out[key] = ("ok", extract_text(att.filename or "", data))
+        return out
 
     def fetch(dto: LmsCourse) -> dict[str, _Fetched]:
         external_id = _ext(dto.external_id) or ""
@@ -440,6 +506,8 @@ def _sync_all(
             fetched[stage] = _capture(fn, external_id)
             if isinstance(fetched[stage][1], LmsAuthError):
                 auth_failed.set()
+        if fetch_texts and fetched.get("assignments", ("error", None))[0] == "ok":
+            fetched["texts"] = ("ok", fetch_attachment_texts(fetched["assignments"][1]))
         return fetched
 
     with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="lms-sync") as pool:
@@ -607,8 +675,16 @@ def _sync_course(
 
     if "assignments" in fetched:
         assignments = _resolve(state, "assignments", external_id, fetched["assignments"])
+        texts: dict[str, ExtractedText] = {}
+        for key, got in (fetched["texts"][1] if "texts" in fetched else {}).items():
+            if got[0] == "skip":
+                state.submission_text_skipped += 1  # 일시적 실패: 상태는 그대로, 다음 동기화에서 다시 받는다
+                continue
+            text = _resolve(state, "submission_text", external_id, got)  # 인증 실패면 여기서 중단
+            if text is not None:
+                texts[key] = text
         if assignments is not None:
-            _save_assignments(session, user, source, course, assignments, state, result)
+            _save_assignments(session, user, source, course, assignments, state, result, texts)
             detail["assignment_count"] = result.assignments
             detail["submission_count"] = result.submissions
             detail["file_count"] = result.files
@@ -630,6 +706,7 @@ def _save_assignments(
     assignments: list[LmsAssignment],
     state: _RunState,
     result: _CourseResult,
+    texts: dict[str, ExtractedText] | None = None,
 ) -> None:
     for dto in assignments:
         external_id = _ext(dto.external_id)
@@ -706,6 +783,22 @@ def _save_assignments(
                 result.created,
             )
             result.files += 1
+            extracted = (texts or {}).get(attachment_id)
+            if extracted is not None:
+                _upsert(
+                    session,
+                    FileText,
+                    {"file_id": file.id},
+                    {
+                        "method": extracted.method,
+                        "text": extracted.text,
+                        "char_count": extracted.char_count,
+                        "truncated": extracted.truncated,
+                        "error": _clip(extracted.error, 200),
+                    },
+                    result.created,
+                )
+                state.submission_text_count += 1
 
 
 def _save_modules(

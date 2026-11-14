@@ -477,3 +477,27 @@ def test_week_range_folder_is_not_week_one_and_item_week_wins() -> None:
     assert s.week_no == 3 and s.week_reason == "eClass 항목 'DM_강의03-증명방법'의 주차"
     t = classify("이산수학 필기.pdf", "", ts(2026, 10, 20), cands, tfidf, folder="중간고사 범위(1~7주차)")
     assert t.week_reason is None or not t.week_reason.startswith("폴더")
+
+
+# --- eClass 제출물(11/15) -------------------------------------------------------
+
+
+def test_same_size_as_a_submission_points_to_that_course_and_week() -> None:
+    from app.domain.classify import SubmissionRef
+
+    cands, tfidf = setup_courses()
+    ml = by_name(cands, "머신러닝")
+    ml.submissions = [SubmissionRef("제안서_최종.pdf", 48_213, AssignmentRef("프로젝트 제안서 제출", ts(2026, 10, 2, 14)))]
+    s = classify("내 제안서.pdf", "", ts(2026, 11, 1), cands, tfidf, size=48_213)
+    assert s.course_id == ml.id
+    assert "eClass 과제 '프로젝트 제안서 제출'에 제출한 파일 '제안서_최종.pdf'와 크기·형식이 같음" in s.reasons
+    assert s.week_reason is not None and s.week_reason.startswith("과제 '프로젝트 제안서 제출' 마감일 기준")
+    # 확장자가 다르거나 작은 파일(우연히 같은 크기)은 쓰지 않는다
+    assert classify("내 제안서.docx", "", ts(2026, 11, 1), cands, tfidf, size=48_213).course_id is None
+    ml.submissions = [SubmissionRef("main.c", 2_048, None)]
+    assert classify("stack.c", "", ts(2026, 11, 1), cands, tfidf, size=2_048).course_id is None
+
+
+def test_nul_characters_are_removed_from_extracted_text() -> None:
+    out = extract_text("a.txt", "hello world".encode("utf-16"))
+    assert "\x00" not in out.text

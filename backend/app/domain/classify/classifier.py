@@ -60,6 +60,11 @@ BATCH_ANCHOR_CONFIDENCE = 0.5
 BATCH_MIN_SHARE = 0.5
 BATCH_NEAR = timedelta(minutes=60)
 BATCH_CONFIDENCE = 0.4  # 묶음 근거로만 넣은 파일의 확신도(화면에서 확인을 권하는 수준)
+# eClass에 제출한 파일과 크기(바이트)·확장자가 같음. 11/15 내 파일 실측: 크기가 같은 파일은 dev 12개·test 9개 모두
+# 정답 과목이었다. 이름만 같은 것은 dev 17개 중 5개가 다른 과목('report' 같은 흔한 이름)이라 쓰지 않는다
+SUBMISSION_MATCH = 0.9
+# 이보다 작은 파일은 크기가 우연히 같을 수 있다(검토에서 찾음: 2KB짜리 다른 소스 파일이 제출물과 크기가 같아 그 과목으로 감)
+SUBMISSION_MIN_BYTES = 10_000
 # 폴더 이름 근거(폴더를 끌어 놓았을 때). 폴더마다 파일 이름과 같은 방식으로 재고, 가장 높은 폴더 하나에 이 비율을 곱해 더한다
 FOLDER_WEIGHT = 0.8
 
@@ -85,6 +90,15 @@ class AssignmentRef:
     due_at: datetime | None
 
 
+@dataclass(frozen=True)
+class SubmissionRef:
+    """사용자가 eClass에 제출한 첨부 파일(이름·크기만. 동기화로 이미 알고 있음)."""
+
+    filename: str
+    size_bytes: int | None
+    assignment: AssignmentRef | None
+
+
 @dataclass
 class CourseCandidate:
     id: uuid.UUID
@@ -96,6 +110,7 @@ class CourseCandidate:
     is_current: bool = False
     items: list[ItemRef] = field(default_factory=list)  # 모듈 이름도 여기에 넣는다(주차 정보 포함)
     assignments: list[AssignmentRef] = field(default_factory=list)
+    submissions: list[SubmissionRef] = field(default_factory=list)
     profile_text: str = ""
     aliases: set[str] = field(default_factory=set)
     week_start: datetime | None = None  # 1주차 월요일 0시. 없으면 term_start
@@ -311,8 +326,10 @@ def classify(
     candidates: Sequence[CourseCandidate],
     tfidf: TfIdf | None = None,
     folder: str | None = None,
+    size: int | None = None,
 ) -> Suggestion:
-    """folder: 폴더를 끌어 놓았을 때 브라우저가 준 상대 경로의 폴더 부분("proj01/report_images"). 없으면 None."""
+    """folder: 폴더를 끌어 놓았을 때 브라우저가 준 상대 경로의 폴더 부분("proj01/report_images"). 없으면 None.
+    size: 파일 크기(바이트). eClass에 제출한 파일과 같은 파일인지 볼 때 쓴다."""
     stem = PurePath(filename).stem
     folders = split_folder(folder)
     if not candidates:
@@ -331,6 +348,20 @@ def classify(
                 best_folder[cid] = fs
     for cid, fs in best_folder.items():
         scores[cid].merge_folder(fs)
+
+    # 3-2) eClass에 제출한 파일과 같은 파일(크기·확장자). 주차는 그 과제의 마감일로
+    if size is not None and size >= SUBMISSION_MIN_BYTES:
+        suffix = PurePath(filename).suffix.lower()
+        for c in candidates:
+            sub = next(
+                (x for x in c.submissions if x.size_bytes == size and PurePath(x.filename).suffix.lower() == suffix), None
+            )
+            if sub is not None:
+                s = scores[c.id]
+                s.value += SUBMISSION_MATCH
+                s.assignment = s.assignment or sub.assignment
+                where = f"과제 '{sub.assignment.title}'에 " if sub.assignment is not None else ""
+                s.reasons.append(f"eClass {where}제출한 파일 '{sub.filename}'와 크기·형식이 같음")
 
     # 4-1) 본문 첫 부분에 과목명(보고서 표지, 강의 자료 머리말). 파일 이름에서 이미 과목명을 찾았으면 더하지 않는다
     if text.strip():
@@ -447,6 +478,7 @@ class BatchFile:
     text: str
     file_date: datetime
     folder: str | None = None  # 폴더를 끌어 놓았을 때 상대 경로의 폴더 부분
+    size: int | None = None  # 파일 크기(바이트)
 
 
 def classify_batch(
@@ -455,7 +487,7 @@ def classify_batch(
     tfidf: TfIdf | None = None,
 ) -> list[Suggestion]:
     """한 번에 올린 파일 묶음을 분류한다. 먼저 하나씩 분류하고, 묶음 근거를 더한다."""
-    results = [classify(f.filename, f.text, f.file_date, candidates, tfidf, f.folder) for f in files]
+    results = [classify(f.filename, f.text, f.file_date, candidates, tfidf, f.folder, f.size) for f in files]
     return apply_batch_context(files, results, candidates)
 
 

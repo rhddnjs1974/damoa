@@ -146,7 +146,7 @@ def store_uploads(
     extractions = [extract_text(name, item.data) for name, item in zip(filenames, uploads, strict=True)]
     suggestions = classify_batch(
         [
-            BatchFile(name, extracted.text, _file_date(item.modified_at, now), folder_of(item.relative_path))
+            BatchFile(name, extracted.text, _file_date(item.modified_at, now), folder_of(item.relative_path), len(item.data))
             for name, extracted, item in zip(filenames, extractions, uploads, strict=True)
         ],
         candidates,

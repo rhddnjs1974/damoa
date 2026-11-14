@@ -63,6 +63,8 @@ def extract_text(filename: str, data: bytes) -> ExtractedText:
 
 
 def _finish(method: str, text: str) -> ExtractedText:
+    # NUL(U+0000)은 지운다. PostgreSQL text 열이 받지 않는다(UTF-16 글자 파일, ToUnicode 없는 PDF 글꼴에서 나옴)
+    text = text.replace("\x00", "")
     text = re.sub(r"[ \t\r\f\v]+", " ", text)
     text = re.sub(r"\n\s*\n+", "\n", text).strip()
     truncated = len(text) > MAX_CHARS

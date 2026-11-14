@@ -27,6 +27,10 @@
                     mixed: 같은 학기 여러 과목 파일을 섞어 --batch-size개씩 올림(다운로드 폴더를 한꺼번에 올리는 경우).
                       묶음 근거가 다른 과목 파일을 끌어가지 않는지 보는 용도
   --batch-size 5    mixed일 때 묶음 크기
+  --keep-identical  동기화가 받아 둔 eClass 제출물 본문은 과목 자료에 들어간다. 기본으로는 평가 파일과 크기가 같은
+                    제출물(같은 파일)의 본문을 빼고 잰다(같은 파일이면 본문이 같아 당연히 맞으므로). 이 옵션이면 빼지 않는다.
+                    크기가 같다는 근거 자체("eClass에 제출한 파일과 같음")는 실제로도 쓰는 근거라 그대로 둔다
+  --no-submission-texts  제출물 본문을 모두 빼고 잰다(제출물 본문 효과 비교용)
   --drop sub|course|term  폴더를 끌어 놓는 경우(분류기에 폴더 경로를 준다). 주면 --batch는 무시한다
                     sub: 과목 폴더 아래 하위 폴더를 하나씩 끌어 놓음. 과목 폴더 이름은 주지 않는다
                          (과목 폴더에 바로 있는 파일은 폴더 없이 한 번에)
@@ -96,12 +100,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--batch", choices=["none", "folder", "mixed"], default="none")
     parser.add_argument("--batch-size", type=int, default=5)
     parser.add_argument("--drop", choices=["none", "sub", "course", "term"], default="none")
+    parser.add_argument("--keep-identical", action="store_true")
+    parser.add_argument("--no-submission-texts", action="store_true")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
 
+    import sqlalchemy as sa
+
     from app.db import SessionLocal
     from app.domain.classify import BatchFile, TfIdf, classify_batch, load_candidates
+    from app.domain.models import File, FileOrigin
     from app.domain.services.demo import get_demo_user
     from app.integrations.extract import extract_text
 
@@ -135,6 +144,7 @@ def main(argv: list[str] | None = None) -> int:
             samples.append(
                 {
                     "path": path,
+                    "size": path.stat().st_size,
                     "rel": path.relative_to(root / folder),
                     "key": folder,
                     "name": path.name,
@@ -151,6 +161,18 @@ def main(argv: list[str] | None = None) -> int:
         Path(args.cache).write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
     methods = Counter(s["method"] for s in samples)
     print(f"파일 {len(samples)}개, 과목 {len(spec['courses'])}개, 본문 추출 {extract_s:.1f}초 | 형식 {dict(methods)}")
+
+    if args.no_submission_texts or not args.keep_identical:
+        sizes = {s["size"] for s in samples}
+        with SessionLocal() as session:
+            query = sa.select(File.id).where(File.user_id == user.id, File.origin == FileOrigin.LMS_SUBMISSION)
+            if not args.no_submission_texts:
+                query = query.where(File.size_bytes.in_(sizes))
+            excluded = set(session.scalars(query).all())
+            candidates, _ = load_candidates(session, user.id, datetime.now(UTC), exclude_file_ids=excluded)
+        by_name = {c.name: c for c in candidates}
+        what = "모든 제출물" if args.no_submission_texts else "평가 파일과 같은 제출물"
+        print(f"{what} {len(excluded)}개의 본문을 과목 자료에서 뺌")
 
     base_profiles = {c.id: c.profile_text for c in candidates}
 
@@ -212,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
         t = time.perf_counter()
         added = 0
         for batch in batches:
-            results = classify_batch([BatchFile(x["name"], x["text"], x["date"], x.get("folder")) for x in batch], candidates, tfidf)
+            results = classify_batch([BatchFile(x["name"], x["text"], x["date"], x.get("folder"), x["size"]) for x in batch], candidates, tfidf)
             for s, result in zip(batch, results, strict=True):
                 if result.course_id is None:
                     kind = "unclassified"

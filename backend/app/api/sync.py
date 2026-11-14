@@ -134,7 +134,7 @@ def run_sync_in_background(
             logger.error("동기화 대상 행을 찾지 못했습니다(run=%s)", run_id)
             return
         try:
-            sync(session, user, connection, adapter, scope=scope, run=run)
+            sync(session, user, connection, adapter, scope=scope, run=run, submission_texts=True)
         except Exception as exc:  # sync가 실패를 기록하지 못한 경우(입력 오류 등)도 RUNNING으로 남기지 않는다
             logger.exception("백그라운드 동기화 실패(run=%s)", run_id)
             session.rollback()

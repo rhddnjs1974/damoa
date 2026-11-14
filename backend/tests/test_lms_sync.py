@@ -48,6 +48,7 @@ from app.integrations.lms.base import (
     LmsAuthError,
     LmsCapability,
     LmsCourse,
+    LmsError,
     LmsModule,
     LmsModuleItem,
     LmsNotSupportedError,
@@ -633,7 +634,8 @@ def test_wrong_owner_or_provider_is_rejected_before_any_run(
 
 
 def test_sync_module_depends_only_on_adapter_interface() -> None:
-    """경계 규칙: 동기화 서비스는 base.py 인터페이스만 안다(canvas/·httpx import 금지)."""
+    """경계 규칙: 동기화 서비스는 base.py 인터페이스만 안다(canvas/·httpx import 금지).
+    본문 추출(extract)은 domain 전체에 허용된 모듈이라 함께 허용한다(제출물 본문, 11/15)."""
     tree = ast.parse(Path(lms_sync.__file__).read_text(encoding="utf-8"))
     imported: list[str] = []
     for node in ast.walk(tree):
@@ -642,7 +644,7 @@ def test_sync_module_depends_only_on_adapter_interface() -> None:
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.append(node.module)
     lms_imports = [name for name in imported if name.startswith("app.integrations")]
-    assert lms_imports == ["app.integrations.lms.base"]
+    assert sorted(set(lms_imports)) == ["app.integrations.extract", "app.integrations.lms.base"]
     assert not any(name.split(".")[0] == "httpx" for name in imported)
 
 
@@ -808,3 +810,91 @@ def test_parallel_and_sequential_sync_store_the_same_rows(session: Session, owne
 
     assert table_counts(session) == {**sequential, "sync_runs": sequential["sync_runs"] + 1}
     assert run.details["created"] == {}  # 두 번째 실행은 새 행이 없다(멱등)
+
+
+# ---------------------------------------------------------------------------
+# 제출물 본문(자동 분류의 과목 자료, 11/15)
+# ---------------------------------------------------------------------------
+
+
+class TextAdapter(FakeAdapter):
+    """첨부를 내려받을 수 있는 가짜 어댑터. 받은 첨부 id를 기록한다."""
+
+    capabilities: ClassVar[frozenset[LmsCapability]] = ALL_CAPABILITIES | {LmsCapability.SUBMISSION_ATTACHMENTS}
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.downloads: list[str] = []
+
+    def download_attachment(self, attachment: LmsAttachment) -> bytes:
+        from tests.test_classify import minimal_pdf
+
+        self.downloads.append(attachment.external_id)
+        return minimal_pdf("Process scheduling report")
+
+
+def test_submission_texts_are_fetched_once_for_text_files_only(
+    session: Session, owner: tuple[User, LmsConnection]
+) -> None:
+    from app.domain.models import FileText
+
+    user, connection = owner
+    courses, assignments, modules = make_dataset()
+    adapter = TextAdapter(courses, assignments, modules)
+    run = sync(session, user, connection, adapter, submission_texts=True)
+
+    assert adapter.downloads == ["9001"]  # 보고서.pdf만. 소스.zip은 글자를 못 뽑으니 받지 않는다
+    text = session.scalars(sa.select(FileText).join(File, File.id == FileText.file_id).where(File.external_id == "9001")).one()
+    assert text.method == "pdf" and "scheduling" in text.text
+    assert run.details["submission_text_count"] == 1
+    assert session.scalar(sa.select(sa.func.count()).select_from(File).where(File.storage_key.is_not(None))) == 0  # 실물은 저장 안 함
+
+    # 다시 동기화하면 이미 받은 본문은 받지 않는다
+    adapter2 = TextAdapter(courses, assignments, modules)
+    sync(session, user, connection, adapter2, submission_texts=True)
+    assert adapter2.downloads == []
+
+
+def test_submission_texts_off_by_default(session: Session, owner: tuple[User, LmsConnection]) -> None:
+    user, connection = owner
+    adapter = TextAdapter(*make_dataset())
+    sync(session, user, connection, adapter)
+    assert adapter.downloads == []
+
+
+def test_submission_texts_need_the_download_capability(session: Session, owner: tuple[User, LmsConnection]) -> None:
+    user, connection = owner
+    adapter = TextAdapter(*make_dataset())
+    adapter.capabilities = ALL_CAPABILITIES  # type: ignore[misc]  # 첨부 다운로드를 지원하지 않는 LMS
+    sync(session, user, connection, adapter, submission_texts=True)
+    assert adapter.downloads == []
+
+
+class FailingTextAdapter(TextAdapter):
+    def __init__(self, error: Exception, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.error = error
+
+    def download_attachment(self, attachment: LmsAttachment) -> bytes:
+        self.downloads.append(attachment.external_id)
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    ("error", "retried"),
+    [
+        (LmsError("없음", status_code=404), False),  # 다시 받아도 안 됨 → 빈 본문으로 기록, 다음부터 안 받음
+        (LmsError("잠시 오류", status_code=503), True),  # 일시적 → 다음 동기화에서 다시
+        (ValueError("예상 못 한 오류"), True),  # 어댑터 밖 예외도 이 파일만 건너뜀
+    ],
+)
+def test_submission_text_download_failure_does_not_change_sync_status(
+    session: Session, owner: tuple[User, LmsConnection], error: Exception, retried: bool
+) -> None:
+    user, connection = owner
+    run = sync(session, user, connection, FailingTextAdapter(error, *make_dataset()), submission_texts=True)
+    assert run.status != SyncStatus.FAILED
+    assert not any(e["stage"] == "submission_text" for e in run.errors)
+    again = FailingTextAdapter(error, *make_dataset())
+    sync(session, user, connection, again, submission_texts=True)
+    assert again.downloads == (["9001"] if retried else [])

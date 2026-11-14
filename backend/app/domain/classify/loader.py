@@ -12,7 +12,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from app.domain.classify.classifier import AssignmentRef, CourseCandidate, ItemRef, derive_aliases
+from app.domain.classify.classifier import AssignmentRef, CourseCandidate, ItemRef, SubmissionRef, derive_aliases
 from app.domain.classify.similarity import TfIdf, join_texts
 from app.domain.models import (
     Assignment,
@@ -23,11 +23,18 @@ from app.domain.models import (
     FileText,
     ModuleItem,
     Season,
+    Submission,
+    SubmissionFile,
     Term,
 )
 from app.domain.normalize import pick_current_term, split_section
 
 PROFILE_FILE_CHARS = 50_000  # 과목마다 이미 넣어 둔 파일 본문을 프로필에 이만큼까지
+# eClass에 제출한 파일 본문(동기화가 받아 둠). 11/15 내 파일 dev 실측: 제한 없이 넣으면 정답 36% → 44%였지만
+# 틀림도 4.9% → 7.7%(내가 쓴 보고서끼리 문체가 비슷해 제출물이 많은 과목이 다른 과목 보고서를 끌어감).
+# 제출물마다 앞 2천 자, 과목마다 5천 자까지로 줄이니 정답 43.9%, 틀림 3.7%
+SUBMISSION_TEXT_EACH = 2_000
+SUBMISSION_TEXT_PER_COURSE = 5_000
 DESCRIPTION_CHARS = 3_000
 
 _TAG = re.compile(r"<[^>]+>")
@@ -106,9 +113,23 @@ def load_candidates(
 
     assignments: dict[uuid.UUID, list[AssignmentRef]] = defaultdict(list)
     descriptions: dict[uuid.UUID, list[str]] = defaultdict(list)
+    refs: dict[uuid.UUID, AssignmentRef] = {}
     for a in session.scalars(sa.select(Assignment).where(Assignment.course_id.in_(ids))).all():
-        assignments[a.course_id].append(AssignmentRef(a.title, a.due_at))
+        refs[a.id] = AssignmentRef(a.title, a.due_at)
+        assignments[a.course_id].append(refs[a.id])
         descriptions[a.course_id].append(_strip_html(a.description))
+
+    # 사용자가 eClass에 제출한 첨부 파일(이름·크기). 과목은 제출한 과제의 과목
+    submissions: dict[uuid.UUID, list[SubmissionRef]] = defaultdict(list)
+    sub_rows = session.execute(
+        sa.select(Assignment.course_id, Assignment.id, File.filename, File.size_bytes)
+        .join(Submission, Submission.assignment_id == Assignment.id)
+        .join(SubmissionFile, SubmissionFile.submission_id == Submission.id)
+        .join(File, File.id == SubmissionFile.file_id)
+        .where(Assignment.course_id.in_(ids), Submission.user_id == user_id)
+    ).all()
+    for course_id, assignment_id, filename, size in sub_rows:
+        submissions[course_id].append(SubmissionRef(filename, size, refs.get(assignment_id)))
 
     file_texts: dict[uuid.UUID, list[str]] = defaultdict(list)
     budget: dict[uuid.UUID, int] = defaultdict(lambda: PROFILE_FILE_CHARS)
@@ -125,6 +146,24 @@ def load_candidates(
             file_texts[course_id].append(text[: budget[course_id]])
             budget[course_id] -= len(text)
 
+    submission_texts: dict[uuid.UUID, list[str]] = defaultdict(list)
+    sub_budget: dict[uuid.UUID, int] = defaultdict(lambda: SUBMISSION_TEXT_PER_COURSE)
+    sub_query = (
+        sa.select(Assignment.course_id, FileText.text)
+        .join(Submission, Submission.assignment_id == Assignment.id)
+        .join(SubmissionFile, SubmissionFile.submission_id == Submission.id)
+        .join(FileText, FileText.file_id == SubmissionFile.file_id)
+        .where(Assignment.course_id.in_(ids), Submission.user_id == user_id)
+        .order_by(Assignment.due_at.desc().nulls_last(), SubmissionFile.file_id)
+    )
+    if exclude_file_ids:
+        sub_query = sub_query.where(SubmissionFile.file_id.not_in(exclude_file_ids))
+    for course_id, text in session.execute(sub_query).all():
+        piece = (text or "")[: min(SUBMISSION_TEXT_EACH, sub_budget[course_id])]
+        if piece:
+            submission_texts[course_id].append(piece)
+            sub_budget[course_id] -= len(piece)
+
     windows = term_windows(list(terms.values()))
     candidates: list[CourseCandidate] = []
     for c in courses:
@@ -138,6 +177,7 @@ def load_candidates(
                 *(a.title for a in assignments[c.id]),
                 *descriptions[c.id],
                 *file_texts[c.id],
+                *submission_texts[c.id],
             ]
         )
         candidates.append(
@@ -152,6 +192,7 @@ def load_candidates(
                 is_current=term is not None and term.id == current,
                 items=items[c.id],
                 assignments=assignments[c.id],
+                submissions=submissions[c.id],
                 profile_text=profile,
             )
         )
