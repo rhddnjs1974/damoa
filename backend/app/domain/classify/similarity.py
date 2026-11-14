@@ -30,6 +30,20 @@ def compact(text: str | None) -> str:
     return normalize(text).replace(" ", "")
 
 
+# 영어 기능어. 과목 프로필 대부분이 한국어라 IDF로는 흔한 말로 잡히지 않는다 → 영어 자료가 많은 과목이
+# 모든 영어 강의 PDF를 끌어갔다(11/14 내 파일 dev 실측: 'the', 'is', 'to' 공통으로 COMMUNICATION IN ENGLISH)
+_EN_STOPWORDS = frozenset(
+    """a about above after again against all also am an and any are as at be because been before being below
+    between both but by can could did do does doing down during each few for from further had has have having he
+    her here hers him his how if in into is it its itself just let may me might more most must my no nor not now
+    of off on once only or other our ours out over own same shall she should so some such than that the their
+    theirs them then there these they this those through to too under until up upon us use used uses using very
+    via was we were what when where which while who whom why will with within without would you your yours one two
+    three first second new get got make made see e g i ie eg etc vs per page pages slide slides figure fig chapter
+    ch section lecture example examples note notes""".split()
+)
+
+
 def features(text: str | None) -> Counter[str]:
     norm = normalize(text)
     counts: Counter[str] = Counter()
@@ -38,7 +52,7 @@ def features(text: str | None) -> Counter[str]:
             counts[run] += 1
         else:
             counts.update(run[i : i + 2] for i in range(len(run) - 1))
-    counts.update(_WORD.findall(norm))
+    counts.update(w for w in _WORD.findall(norm) if w not in _EN_STOPWORDS and not w.isdigit())
     return counts
 
 
@@ -114,25 +128,34 @@ class TfIdf:
         # 모든 과목에 다 나오는 말("과제", "강의")은 무게가 거의 0이 된다
         self._idf = {term: math.log((n + 1) / (freq + 1)) + 0.01 for term, freq in df.items()}
         self._vectors = {key: self._vector(counts) for key, counts in self._tf.items()}
+        # 말 → [(과목, 무게)] 역색인. 파일 본문에 나온 말만 훑으므로 과목이 많아도 빠르다
+        self._postings: dict[str, list[tuple[str, float]]] = {}
+        for key, vec in self._vectors.items():
+            for term, weight in vec.items():
+                self._postings.setdefault(term, []).append((key, weight))
+        self._query_cache: tuple[str, dict[str, float]] | None = None
 
     def _vector(self, counts: Counter[str]) -> dict[str, float]:
         vec = {term: (1 + math.log(c)) * self._idf.get(term, 0.0) for term, c in counts.items()}
         norm = math.sqrt(sum(v * v for v in vec.values()))
         return {term: v / norm for term, v in vec.items()} if norm else {}
 
+    def _query(self, text: str) -> dict[str, float]:
+        if self._query_cache is None or self._query_cache[0] is not text:
+            self._query_cache = (text, self._vector(features(text)))
+        return self._query_cache[1]
+
     def similarities(self, text: str) -> dict[str, float]:
-        query = self._vector(features(text))
-        if not query:
-            return {key: 0.0 for key in self._vectors}
-        return {
-            key: sum(weight * vec.get(term, 0.0) for term, weight in query.items())
-            for key, vec in self._vectors.items()
-        }
+        sims = dict.fromkeys(self._vectors, 0.0)
+        for term, weight in self._query(text).items():
+            for key, w in self._postings.get(term, ()):
+                sims[key] += weight * w
+        return sims
 
     def top_terms(self, text: str, key: str, limit: int = 3) -> list[str]:
         """설명용: 이 파일과 이 과목에 함께 무게가 큰 말. 바이그램은 파일 본문에서 그것을 담은 단어로 보여 준다
         ("람의" 대신 "사람의")."""
-        query = self._vector(features(text))
+        query = self._query(text)
         vec = self._vectors.get(key, {})
         shared = sorted(((query[t] * vec[t], t) for t in query.keys() & vec.keys()), reverse=True)
         words = normalize(text).split()

@@ -291,3 +291,40 @@ def test_hwpx_text_after_inline_tab_is_kept() -> None:
 
 def test_single_word_filename_does_not_match_title_containing_it() -> None:
     assert name_similarity("report", "Mid-term Report") < 0.7
+
+
+# --- 11/14 내 파일(폴더 정답) dev 실측으로 찾은 문제들 --------------------------
+
+
+def test_english_course_name_matches_only_as_a_word() -> None:
+    act = course("ACT 34분반")
+    algo = course("알고리즘 03분반", profile="그래프 희소 조밀 색칠 배낭 문제")
+    tf = TfIdf({str(act.id): act.profile_text, str(algo.id): algo.profile_text})
+    s = classify("practice_03.pdf", "희소 그래프 색칠 문제", ts(2026, 10, 1), [act, algo], tf)
+    assert s.course_id != act.id  # 'pr-act-ice'
+    assert classify("ACT 발표.pptx", "", ts(2026, 10, 1), [act, algo], tf).course_id == act.id
+
+
+def test_deadline_bonus_needs_filename_evidence() -> None:
+    se = course("소프트웨어공학 03분반", assignments=[AssignmentRef("유스케이스 다이어그램", ts(2026, 10, 2))],
+                profile="process software program 요구사항")
+    other = course("인공지능 03분반", profile="탐색 강화학습")
+    tf = TfIdf({str(se.id): se.profile_text, str(other.id): other.profile_text})
+    s = classify("Ch08-OS9e.pdf", "process scheduling program memory", ts(2026, 10, 1), [se, other], tf)
+    assert not any("마감 근처" in r for r in s.reasons)
+
+
+def test_english_function_words_are_not_features() -> None:
+    from app.domain.classify import features
+
+    f = features("The process is used to schedule the program")
+    assert "the" not in f and "is" not in f and "process" in f and "schedule" in f
+
+
+def test_course_name_in_document_head() -> None:
+    os_course = course("운영체제 04분반")
+    other = course("인공지능 03분반")
+    tf = TfIdf({str(os_course.id): os_course.profile_text, str(other.id): other.profile_text})
+    s = classify("report_final.pdf", "2026학년도 1학기 운영체제 프로젝트 1 보고서\n...", ts(2026, 10, 1), [os_course, other], tf)
+    assert s.course_id == os_course.id
+    assert any("본문 첫 부분에 과목명" in r for r in s.reasons)

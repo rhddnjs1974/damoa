@@ -1,0 +1,195 @@
+"""폴더로 정리해 둔 내 파일로 자동 분류 정확도를 잰다(오프라인, DB에 쓰지 않음).
+
+이미 "학기/과목/..." 폴더로 정리해 둔 파일이 있으면, 그 폴더가 정답이다. 분류기에는 파일 이름·본문·수정 시각만
+주고(폴더는 안 줌) 고른 과목이 폴더의 과목과 같은지 센다.
+
+두 방식
+- cold: 아무 과목에도 파일이 없는 상태(처음 쓰는 날). 과목 정보는 eClass에서 동기화한 것뿐
+- learn: 파일을 수정 시각 순서로 넣으면서, 하나를 분류할 때마다 그 파일을 정답 과목에 넣는다
+  (사용자가 계속 고쳐 준다고 가정). 쓸수록 나아지는지 본다
+
+사용법 (저장소 루트에서, 먼저 eClass 전체 학기 동기화가 돼 있어야 함)
+  backend/.venv/Scripts/python.exe scripts/eval_folder_classification.py --mapping 매핑.json
+  매핑.json: {"root": "C:/.../내 폴더", "courses": {"3학년 2학기/이산수학": "이산수학 01분반", ...}}
+  courses의 키는 root 기준 폴더 경로, 값은 eClass 과목 이름(화면에 보이는 그대로)
+
+옵션
+  --per-course 40   과목마다 최대 몇 개(경로 순으로 고르게 뽑음). 0이면 전부
+  --split dev|test|all  과목마다 고른 파일을 번갈아 둘로 나눈다. 분류기를 고칠 때는 dev만 보고,
+                    결과 보고는 test로 한다(고칠 때 본 파일로 잰 숫자는 실제보다 좋게 나오므로)
+  --docs-only       소스 코드·데이터 파일(.py .c .csv 등)을 뺀다(프로젝트 저장소 통째로는 올리지 않는다고 가정)
+  --show-wrong      틀린 파일과 고른 과목을 출력(파일 이름이 나오므로 남에게 보여 줄 때는 빼고 실행)
+  --show-unclassified  분류 안 한 파일과 1위 후보를 출력
+  --cache 경로.json   본문 추출 결과를 저장해 두고 다시 쓴다(분류기를 고치며 여러 번 돌릴 때). 본문이 들어 있으니 저장소 밖에 둘 것
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from collections import Counter, defaultdict
+from datetime import UTC, datetime
+from pathlib import Path
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+SKIP_DIRS = {"node_modules", ".venv", "venv", ".git", "__pycache__", ".idea", ".vscode", "build", "dist", ".gradle"}
+EXTENSIONS = {
+    ".pdf", ".pptx", ".ppt", ".docx", ".doc", ".hwp", ".hwpx", ".txt", ".md", ".ipynb",
+    ".zip", ".jpg", ".jpeg", ".png", ".xlsx", ".csv", ".py", ".c", ".cpp", ".java",
+}
+CODE_EXTENSIONS = {".py", ".c", ".cpp", ".java", ".csv", ".xlsx"}
+MAX_BYTES = 50 * 1024 * 1024
+REBUILD_EVERY = 10
+
+
+def collect(root: Path, folder: str, per_course: int, split: str, docs_only: bool) -> list[Path]:
+    base = root / folder
+    found: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(base):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith("."))
+        for name in sorted(filenames):
+            p = Path(dirpath) / name
+            suffix = p.suffix.lower()
+            if docs_only and suffix in CODE_EXTENSIONS:
+                continue
+            if suffix in EXTENSIONS and p.stat().st_size <= MAX_BYTES:
+                found.append(p)
+    if per_course and len(found) > per_course:
+        step = len(found) / per_course
+        found = [found[int(i * step)] for i in range(per_course)]
+    if split == "dev":
+        return found[0::2]
+    if split == "test":
+        return found[1::2]
+    return found
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="폴더 정답으로 자동 분류 정확도 측정(DB에 쓰지 않음)")
+    parser.add_argument("--mapping", required=True)
+    parser.add_argument("--per-course", type=int, default=40)
+    parser.add_argument("--split", choices=["dev", "test", "all"], default="all")
+    parser.add_argument("--docs-only", action="store_true")
+    parser.add_argument("--show-wrong", action="store_true")
+    parser.add_argument("--show-unclassified", action="store_true")
+    parser.add_argument("--cache")
+    args = parser.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
+
+    from app.db import SessionLocal
+    from app.domain.classify import TfIdf, classify, load_candidates
+    from app.domain.services.demo import get_demo_user
+    from app.integrations.extract import extract_text
+
+    spec = json.loads(Path(args.mapping).read_text(encoding="utf-8"))
+    root = Path(spec["root"])
+    with SessionLocal() as session:
+        user = get_demo_user(session)
+        if user is None:
+            print("시연 사용자가 없습니다. 먼저 화면에서 eClass 전체 학기 동기화를 하세요.")
+            return 1
+        candidates, _ = load_candidates(session, user.id, datetime.now(UTC))
+    by_name = {c.name: c for c in candidates}
+    missing = sorted(set(spec["courses"].values()) - set(by_name))
+    if missing:
+        print(f"매핑의 과목 이름이 eClass 과목에 없습니다: {missing}")
+        return 1
+
+    # 파일 모으기와 본문 추출(한 번만)
+    samples: list[dict] = []
+    cache: dict[str, list] = {}
+    if args.cache and Path(args.cache).exists():
+        cache = json.loads(Path(args.cache).read_text(encoding="utf-8"))
+    t0 = time.perf_counter()
+    for folder, course_name in spec["courses"].items():
+        for path in collect(root, folder, args.per_course, args.split, args.docs_only):
+            key = f"{path}|{path.stat().st_mtime_ns}"
+            if key not in cache:
+                extracted = extract_text(path.name, path.read_bytes())
+                cache[key] = [extracted.method, extracted.text]
+            method, text = cache[key]
+            samples.append(
+                {
+                    "path": path,
+                    "name": path.name,
+                    "text": text,
+                    "method": method,
+                    "date": datetime.fromtimestamp(path.stat().st_mtime, tz=UTC),
+                    "truth": by_name[course_name].id,
+                    "truth_name": course_name,
+                }
+            )
+    extract_s = time.perf_counter() - t0
+    if args.cache:
+        Path(args.cache).write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+    methods = Counter(s["method"] for s in samples)
+    print(f"파일 {len(samples)}개, 과목 {len(spec['courses'])}개, 본문 추출 {extract_s:.1f}초 | 형식 {dict(methods)}")
+
+    base_profiles = {c.id: c.profile_text for c in candidates}
+
+    def run(mode: str) -> dict:
+        for c in candidates:
+            c.profile_text = base_profiles[c.id]
+        tfidf = TfIdf({str(c.id): c.profile_text for c in candidates})
+        order = sorted(samples, key=lambda s: s["date"]) if mode == "learn" else samples
+        outcome: Counter[str] = Counter()
+        per_course: dict[str, Counter[str]] = defaultdict(Counter)
+        wrong: list[tuple[str, str, str]] = []
+        unclassified: list[tuple[str, str, str]] = []
+        t = time.perf_counter()
+        for i, s in enumerate(order):
+            result = classify(s["name"], s["text"], s["date"], candidates, tfidf)
+            if result.course_id is None:
+                kind = "unclassified"
+                hint = f"{result.ranking[0].course_name}({result.ranking[0].score})" if result.ranking else "-"
+                unclassified.append((s["truth_name"], str(s["path"].relative_to(root)), f"{s['method']} {len(s['text'])}자, 1위 {hint}"))
+            elif result.course_id == s["truth"]:
+                kind = "correct"
+            else:
+                kind = "wrong"
+                wrong.append((s["truth_name"], str(s["path"].relative_to(root)), result.course_name or ""))
+            outcome[kind] += 1
+            per_course[s["truth_name"]][kind] += 1
+            if mode == "learn" and s["text"]:
+                truth = next(c for c in candidates if c.id == s["truth"])
+                truth.profile_text += "\n" + s["text"][:20_000]
+                if (i + 1) % REBUILD_EVERY == 0:
+                    tfidf = TfIdf({str(c.id): c.profile_text for c in candidates})
+        elapsed = time.perf_counter() - t
+        return {"outcome": outcome, "per_course": per_course, "wrong": wrong, "unclassified": unclassified, "seconds": elapsed}
+
+    for mode, label in (("cold", "처음 쓰는 날(과목에 파일 없음)"), ("learn", "쓰면서(분류할 때마다 정답 과목에 넣음)")):
+        r = run(mode)
+        o = r["outcome"]
+        n = sum(o.values())
+        placed = o["correct"] + o["wrong"]
+        print(f"\n== {label}")
+        print(
+            f"정답 {o['correct']}/{n} ({o['correct'] / n:.1%}) | 틀림 {o['wrong']} ({o['wrong'] / n:.1%}) | "
+            f"분류 안 함 {o['unclassified']} ({o['unclassified'] / n:.1%}) | "
+            f"넣은 것 중 정답 {o['correct'] / placed:.1%}" if placed else "넣은 파일 없음"
+        )
+        print(f"수정률로 환산(틀림 + 분류 안 함) {(o['wrong'] + o['unclassified']) / n:.1%} | 파일당 {r['seconds'] / n * 1000:.0f}ms")
+        print("과목별 정답/틀림/안 함:")
+        for name, c in sorted(r["per_course"].items()):
+            print(f"  {name}: {c['correct']}/{c['wrong']}/{c['unclassified']}")
+        if args.show_wrong and r["wrong"]:
+            print("틀린 것(정답 과목 | 파일 | 고른 과목):")
+            for truth, rel, picked in r["wrong"]:
+                print(f"  {truth} | {rel} | {picked}")
+        if args.show_unclassified and r["unclassified"]:
+            print("분류 안 한 것(정답 과목 | 파일 | 본문·1위 후보):")
+            for truth, rel, note in r["unclassified"]:
+                print(f"  {truth} | {rel} | {note}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

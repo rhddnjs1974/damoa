@@ -40,7 +40,10 @@ CONTENT_MIN = 0.05
 CONTENT_MAX = 0.5
 CONTENT_SCALE = 1.5
 DATE_IN_TERM = 0.15
-DATE_OTHER_TERM_FACTOR = 0.7
+DATE_OTHER_TERM_FACTOR = 0.45  # 0.7이면 2026년 파일이 2021년 과목으로 갔다(11/14 내 파일 dev 실측)
+HEAD_NAME = 0.4  # 본문 첫 부분(표지·머리말)에 과목명
+HEAD_CHARS = 3000
+MIN_NAME_CHARS = 4  # 이보다 짧은 파일 이름('Q1')은 항목·과제 제목 비교에 쓰지 않는다
 DUE_NEAR = 0.15
 DUE_NEAR_ONLY = 0.3  # 다른 근거는 없지만 마감이 가까운 과목이 하나뿐일 때
 DUE_WINDOW_BEFORE = timedelta(days=4)  # 마감 4일 전부터
@@ -126,6 +129,13 @@ class _Score:
     assignment: AssignmentRef | None = None
     name_hit: str | None = None  # 파일 이름에서 맞은 과목명(전체 또는 일부, 비교용)
     name_value: float = 0.0
+    content_cos: float | None = None
+
+    @property
+    def filename_evidence(self) -> bool:
+        return self.name_hit is not None or self.item is not None or self.assignment is not None or any(
+            r.startswith("파일 이름의 '") for r in self.reasons
+        )
 
 
 def derive_aliases(candidates: Sequence[CourseCandidate]) -> None:
@@ -148,7 +158,13 @@ def _score_filename(stem: str, c: CourseCandidate) -> _Score:
     s = _Score()
     fn = compact(stem)
     base = compact(c.base_name)
-    if len(base) >= 2 and base in fn:
+    if base.isascii():
+        # 영문 과목명은 단어로만 맞춘다. 글자로 맞추면 'ACT'가 'practice' 안에서 잡힌다(11/14 내 파일 dev 실측)
+        if base and f" {normalize(c.base_name)} " in f" {normalize(stem)} ":
+            s.value += NAME_FULL
+            s.name_hit, s.name_value = base, NAME_FULL
+            s.reasons.append(f"파일 이름에 과목명 '{c.base_name}'")
+    elif len(base) >= 2 and base in fn:
         s.value += NAME_FULL
         s.name_hit, s.name_value = base, NAME_FULL
         s.reasons.append(f"파일 이름에 과목명 '{c.base_name}'")
@@ -168,6 +184,8 @@ def _score_filename(stem: str, c: CourseCandidate) -> _Score:
         s.value += ALIAS
         s.reasons.append(f"파일 이름의 '{alias_hits[0].upper()}'가 이 과목 eClass 항목 이름 앞부분과 같음")
     best_item, best_sim = None, 0.0
+    if len(fn) < MIN_NAME_CHARS:
+        return s
     for item in c.items:
         if _is_generic_title(item.title):
             continue  # "3주차" 같은 모듈 이름은 모든 과목에 있어 과목 근거가 못 된다(동점의 원인)
@@ -227,6 +245,21 @@ def classify(
             s.value -= s.name_value
             s.reasons = [r for r in s.reasons if not r.startswith("파일 이름에 과목명")]
 
+    # 4-1) 본문 첫 부분에 과목명(보고서 표지, 강의 자료 머리말). 파일 이름에서 이미 과목명을 찾았으면 더하지 않는다
+    if text.strip():
+        head = text[:HEAD_CHARS]
+        head_compact, head_norm = compact(head), f" {normalize(head)} "
+        for c in candidates:
+            s = scores[c.id]
+            base = compact(c.base_name)
+            if s.name_hit or len(base) < 2:
+                continue
+            found = f" {normalize(c.base_name)} " in head_norm if base.isascii() else (len(base) >= 3 and base in head_compact)
+            if found:
+                s.value += HEAD_NAME
+                s.name_hit, s.name_value = base, HEAD_NAME
+                s.reasons.append(f"본문 첫 부분에 과목명 '{c.base_name}'")
+
     # 4) 본문 유사도
     if text.strip() and tfidf is not None:
         sims = tfidf.similarities(text)
@@ -234,10 +267,9 @@ def classify(
             cos = sims.get(str(c.id), 0.0)
             if cos >= CONTENT_MIN:
                 scores[c.id].value += min(CONTENT_MAX, cos * CONTENT_SCALE)
-                shared = ", ".join(tfidf.top_terms(text, str(c.id)))
-                scores[c.id].reasons.append(
-                    f"본문이 이 과목 자료와 비슷함({cos:.2f}" + (f", 공통어: {shared})" if shared else ")")
-                )
+                # 공통어 설명은 비싸서(본문 단어 훑기) 최종 1위 과목에만 붙인다(아래)
+                scores[c.id].reasons.append(f"본문이 이 과목 자료와 비슷함({cos:.2f})")
+                scores[c.id].content_cos = cos
 
     # 5) 날짜: 다른 근거가 있는 과목에만 더하거나 깎는다
     in_term = {c.id for c in candidates if c.contains(file_date)}
@@ -251,7 +283,8 @@ def classify(
                 s.reasons.append(f"파일 날짜({date_label})가 {c.term_name} 기간 안")
             elif in_term:
                 s.value *= DATE_OTHER_TERM_FACTOR
-            if c.id in near:
+            # 한 학기 과목이 여럿이면 거의 모든 날이 어느 과목 마감 근처다 → 파일 이름이 이 과목을 가리킬 때만
+            if c.id in near and s.filename_evidence:
                 s.value += DUE_NEAR
                 s.reasons.append(f"파일 날짜가 과제 '{near[c.id].title}' 마감 근처")
                 s.assignment = s.assignment or near[c.id]
@@ -265,6 +298,7 @@ def classify(
     top = ranked[0]
     top_score = scores[top.id].value
     second = scores[ranked[1].id].value if len(ranked) > 1 else 0.0
+    # 11/14 dev 실측: 문턱을 낮추고 1·2위 차이로 보완하는 규칙은 정답 +4%p, 틀림 +4%p라 넣지 않았다
     if top_score < THRESHOLD:
         week = parse_week_no(stem)
         reasons = ["확실한 근거를 찾지 못해 분류하지 않았습니다"]
@@ -279,6 +313,12 @@ def classify(
 
     margin = (top_score - second) / top_score
     confidence = round(min(1.0, top_score) * (0.6 + 0.4 * margin), 2)
+    win = scores[top.id]
+    if win.content_cos is not None and tfidf is not None:
+        plain = f"본문이 이 과목 자료와 비슷함({win.content_cos:.2f})"
+        shared = ", ".join(tfidf.top_terms(text, str(top.id)))
+        if shared:
+            win.reasons = [f"본문이 이 과목 자료와 비슷함({win.content_cos:.2f}, 공통어: {shared})" if r == plain else r for r in win.reasons]
     week, week_reason = _pick_week(stem, top, scores[top.id], file_date)
     return Suggestion(
         course_id=top.id,
