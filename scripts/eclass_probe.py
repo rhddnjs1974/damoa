@@ -58,6 +58,9 @@ LTI_FIELDS = {
 MAX_HOPS = 10
 TIMEOUT = httpx.Timeout(20.0, connect=10.0)
 UA = "damoa-probe/0.1 (capstone prototype)"
+BROWSER_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+)
 
 
 # --- 출력 도우미 -------------------------------------------------------------
@@ -97,6 +100,7 @@ class FormParser(HTMLParser):
         self.forms: list[dict[str, Any]] = []
         self.iframes: list[str] = []
         self.script_count = 0
+        self.script_srcs: list[str] = []
         self._form: dict[str, Any] | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -110,6 +114,8 @@ class FormParser(HTMLParser):
             self.iframes.append(a["src"])
         elif tag == "script":
             self.script_count += 1
+            if a.get("src"):
+                self.script_srcs.append(where(a["src"]))
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "form":
@@ -274,14 +280,20 @@ def step_lti(
     # 3단계: 런치 주소 따라가기. 인증 헤더 없이, 쿠키는 이 클라이언트 안에서만 유지
     hops: list[str] = []
     final_html = ""
-    with httpx.Client(timeout=TIMEOUT, follow_redirects=False, headers={"User-Agent": UA}) as http:
+    # 11/14 실측: Origin·Referer·브라우저 UA 없이 제출하면 LearningX가 500을 낸다. 브라우저와 같게 보낸다.
+    launch_headers = {"User-Agent": BROWSER_UA, "Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
+    with httpx.Client(timeout=TIMEOUT, follow_redirects=False, headers=launch_headers) as http:
         method, url, form_data = "GET", httpx.URL(base_url).join(signed), None
+        referer = None
         for _ in range(MAX_HOPS):
             if url.host not in ALLOWED_HOSTS:
                 report.add("4-3 런치", "허용 밖 호스트로 이동해 멈춤", f"{url.host}")
                 return
             try:
-                r = http.request(method, url, data=form_data)
+                extra = {}
+                if method == "POST" and referer is not None:
+                    extra = {"Origin": f"{referer.scheme}://{referer.host}", "Referer": str(referer)}
+                r = http.request(method, url, data=form_data, headers=extra)
             except httpx.HTTPError as exc:
                 report.add("4-3 런치", "요청 실패", f"{method} {mask_ids(where(url))}: {type(exc).__name__}")
                 return
@@ -301,6 +313,7 @@ def step_lti(
                 (f for f in parsed.forms if f["action"] and {n for n, _ in f["fields"]} & LTI_FIELDS), None
             )
             if auto is not None and "ocs.cau.ac.kr" not in html:
+                referer = url
                 url = url.join(auto["action"])
                 method = "POST" if auto["method"] == "post" else "GET"
                 names = [n for n, _ in auto["fields"]]
@@ -323,7 +336,14 @@ def step_lti(
         # 4단계: content_id
         content_id, how = find_content_id(final_html, parsed.iframes)
         if content_id is None:
-            report.add("4-4 content_id", "추출 실패", how)
+            # 11/14 실측: 뷰어는 서버 렌더링이 아니라 JS 앱 껍데기(data-item_id만 있음)이고,
+            # content_id는 그 JS가 LearningX API로 따로 받아 온다.
+            shell = "data-item_id" in final_html and any(".app.js" in s for s in parsed.script_srcs)
+            report.add(
+                "4-4 content_id",
+                "HTML에 없음",
+                f"{how}; JS 앱 껍데기 {'맞음' if shell else '아님'}, 스크립트 {parsed.script_srcs}",
+            )
             return
         report.add("4-4 content_id", "추출 성공", f"{content_id} ({how})")
 
