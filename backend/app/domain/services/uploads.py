@@ -59,6 +59,7 @@ class UploadInput:
     content_type: str | None
     data: bytes
     modified_at: datetime | None = None  # 브라우저가 알려 준 파일 수정 시각
+    relative_path: str | None = None  # 폴더를 끌어 놓았을 때 브라우저가 알려 준 상대 경로("proj01/report_images/a.png")
 
 
 @dataclass
@@ -95,6 +96,23 @@ def _write_blob(storage_dir: Path, key: str, data: bytes) -> None:
     tmp.replace(path)
 
 
+MAX_FOLDER_DEPTH = 10
+MAX_FOLDER_NAME = 100
+
+
+def folder_of(relative_path: str | None) -> str | None:
+    """상대 경로에서 폴더 부분만 꺼낸다. 분류 근거로만 쓰고 저장하지 않는다.
+
+    "proj01/report_images/a.png" → "proj01/report_images". 폴더가 없으면 None.
+    ".", "..", 빈 이름, 제어 문자는 버리고, 깊으면 파일에 가까운 MAX_FOLDER_DEPTH개만 남긴다.
+    """
+    if not relative_path:
+        return None
+    parts = [_CONTROL.sub("", p).strip()[:MAX_FOLDER_NAME] for p in relative_path.replace("\\", "/").split("/")[:-1]]
+    parts = [p for p in parts if p not in ("", ".", "..")][-MAX_FOLDER_DEPTH:]
+    return "/".join(parts) or None
+
+
 def _file_date(modified_at: datetime | None, now: datetime) -> datetime:
     """브라우저가 준 수정 시각이 그럴듯하면 쓰고, 아니면 지금."""
     if modified_at is None or modified_at.tzinfo is None:
@@ -128,7 +146,7 @@ def store_uploads(
     extractions = [extract_text(name, item.data) for name, item in zip(filenames, uploads, strict=True)]
     suggestions = classify_batch(
         [
-            BatchFile(name, extracted.text, _file_date(item.modified_at, now))
+            BatchFile(name, extracted.text, _file_date(item.modified_at, now), folder_of(item.relative_path))
             for name, extracted, item in zip(filenames, extractions, uploads, strict=True)
         ],
         candidates,

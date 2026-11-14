@@ -74,11 +74,14 @@ def courses(session: Session) -> dict[str, Course]:
     return out
 
 
-def upload(api: TestClient, files: list[tuple[str, bytes]], stamps: list[int]) -> list[dict]:
+def upload(api: TestClient, files: list[tuple[str, bytes]], stamps: list[int], paths: list[str] | None = None) -> list[dict]:
+    data: dict[str, list[str]] = {"modified_at": [str(s) for s in stamps]}
+    if paths is not None:
+        data["relative_path"] = paths
     res = api.post(
         "/api/files",
         files=[("files", (name, data, "application/octet-stream")) for name, data in files],
-        data={"modified_at": [str(s) for s in stamps]},
+        data=data,
     )
     assert res.status_code == 201, res.text
     return res.json()["results"]
@@ -154,6 +157,21 @@ def test_files_dropped_together_share_context(api: TestClient, session: Session,
     assert "같이 올린 파일" in photo["suggestion"]["reasons"][0]
     event = session.scalars(sa.select(ClassificationEvent).where(ClassificationEvent.file_id == uuid.UUID(photo["file"]["id"]))).one()
     assert (event.suggested_course_id, event.confidence) == (courses["dm"].id, 0.4)
+
+
+def test_folder_drop_uses_folder_names_but_does_not_store_them(api: TestClient, session: Session, courses: dict[str, Course]) -> None:
+    results = upload(
+        api,
+        [("IMG_0001.jpg", b"\xff\xd8\xffjpeg"), ("메모.txt", "아무 내용".encode())],
+        [ms(2026, 9, 16), ms(2026, 9, 16)],
+        ["그래픽스 자료/4주차/IMG_0001.jpg", ""],
+    )
+    photo, memo = results
+    assert photo["file"]["course_id"] == str(courses["cg"].id)
+    assert photo["file"]["week_no"] == 4 and photo["suggestion"]["week_reason"] == "폴더 이름(4주차)의 4주차"
+    assert any(r.startswith("폴더 이름(그래픽스 자료)에 과목명 일부") for r in photo["suggestion"]["reasons"])
+    assert photo["file"]["filename"] == "IMG_0001.jpg"  # 경로는 파일 이름에 붙지 않는다
+    assert memo["file"]["course_id"] is None
 
 def test_course_detail_shows_weeks_with_items_and_files(api: TestClient, courses: dict[str, Course]) -> None:
     upload(api, [("DM_강의02-술어논리.txt", "술어".encode())], [ms(2026, 9, 10)])

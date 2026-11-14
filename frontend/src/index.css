@@ -235,6 +235,12 @@ button.primary {
   margin: 0;
 }
 
+.dropzone-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .dropzone-active {
   border-color: var(--accent);
   background: #eef2fc;
@@ -365,4 +371,9 @@ button.primary {
 
 .file-list a {
   font-weight: 600;
+}
+
+.result-folder {
+  color: var(--text-muted);
+  font-weight: normal;
 }

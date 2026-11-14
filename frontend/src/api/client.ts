@@ -151,11 +151,13 @@ export type UploadResult = {
   duplicate_of: { id: string; filename: string } | null
 }
 
-export function uploadFiles(files: File[]): Promise<{ results: UploadResult[] }> {
+// path: 폴더를 놓았을 때 상대 경로("proj01/report_images/a.png"). 서버는 폴더 이름을 분류 근거로만 쓴다
+export function uploadFiles(files: { file: File; path: string }[]): Promise<{ results: UploadResult[] }> {
   const form = new FormData()
-  for (const file of files) {
+  for (const { file, path } of files) {
     form.append('files', file, file.name)
     form.append('modified_at', String(file.lastModified))
+    form.append('relative_path', path.includes('/') ? path : '')
   }
   return fetchJson('/api/files', { method: 'POST', body: form })
 }

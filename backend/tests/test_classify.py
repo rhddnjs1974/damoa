@@ -379,3 +379,101 @@ def test_one_anchor_in_a_big_batch_only_pulls_files_made_near_it() -> None:
     assert near.course_id == by_name(cands, "이산수학").id
     assert "수정 시각이 가까운 '이산수학_3주차_필기.pdf'" in near.reasons[0]
     assert far1.course_id is None and far2.course_id is None
+
+
+# --- 폴더 이름(폴더를 끌어 놓았을 때) -------------------------------------------
+
+
+def test_folder_name_points_to_course_and_week() -> None:
+    cands, tfidf = setup_courses()
+    s = classify("IMG_2041.jpg", "", ts(2026, 10, 1), cands, tfidf, folder="이산수학/5주차 필기")
+    assert s.course_id == by_name(cands, "이산수학").id
+    assert "폴더 이름(이산수학)에 과목명 '이산수학'" in s.reasons
+    assert (s.week_no, s.week_reason) == (5, "폴더 이름(5주차 필기)의 5주차")
+    # 파일 이름의 주차가 폴더보다 먼저
+    t = classify("3주차.jpg", "", ts(2026, 10, 1), cands, tfidf, folder="이산수학/5주차 필기")
+    assert t.week_no == 3
+
+
+def test_folder_name_matches_assignment_title() -> None:
+    cands, tfidf = setup_courses()
+    s = classify("fig1.png", "", ts(2026, 10, 1), cands, tfidf, folder="프로젝트 제안서/figures")
+    assert s.course_id == by_name(cands, "머신러닝").id
+    assert any(r.startswith("폴더 이름(프로젝트 제안서)이 과제") for r in s.reasons)
+
+
+def test_generic_titles_are_not_course_evidence() -> None:
+    """'중간고사' 같은 제목은 어느 과목에나 있을 수 있다. 한 과목에만 그런 항목이 있어도 근거로 쓰지 않는다."""
+    dm = course("이산수학 01분반", items=[ItemRef("중간고사", 8), ItemRef("과제 1", 3)])
+    ml = course("머신러닝프로젝트 01분반")
+    tf = TfIdf({str(dm.id): dm.profile_text, str(ml.id): ml.profile_text})
+    assert classify("회계순환과정.pdf", "", ts(2026, 10, 20), [dm, ml], tf, folder="중간고사").course_id is None
+    assert classify("과제 1.pdf", "", ts(2026, 10, 20), [dm, ml], tf).course_id is None
+
+
+def test_folder_drop_of_a_whole_term_judges_each_course_folder_apart() -> None:
+    """학기 폴더를 통째로 놓으면 과목 폴더마다 따로 묶음 근거를 본다(다른 과목 폴더의 사진을 끌어가지 않는다)."""
+    cands, tfidf = setup_courses()
+    when = ts(2026, 10, 1)
+    files = [
+        BatchFile("DM_강의02-술어논리.pdf", "술어 논리", when, "2학기/A"),
+        BatchFile("DM_강의03-증명방법.pdf", "증명", when, "2학기/A"),
+        BatchFile("Q1.png", "", ts(2026, 10, 9), "2학기/A/사진"),
+        BatchFile("scan_0012.pdf", "신경망 학습에서 손실함수와 정확도를 비교한 데이터셋 실험", when, "2학기/B"),
+        BatchFile("IMG_1.jpg", "", ts(2026, 11, 9), "2학기/B"),
+        BatchFile("IMG_2.jpg", "", ts(2026, 12, 9), "2학기/C"),
+    ]
+    *_, q1, ml_file, img1, img2 = classify_batch(files, cands, tfidf)
+    assert q1.course_id == by_name(cands, "이산수학").id
+    assert q1.reasons == ["폴더 '2학기/A'의 파일 3개 중 2개가 이산수학 01분반(으)로 분류되어 함께 넣었습니다"]
+    assert ml_file.course_id == img1.course_id == by_name(cands, "머신러닝").id
+    # C 폴더에는 확신 있는 파일이 없고, 위로 올라가면(2학기) 두 과목이 섞여 있어 넣지 않는다
+    assert img2.course_id is None
+
+
+def test_folder_of_relative_path() -> None:
+    from app.domain.services.uploads import folder_of
+
+    assert folder_of("a.png") is None
+    assert folder_of("") is None
+    assert folder_of("proj01/report_images/a.png") == "proj01/report_images"
+    assert folder_of("../x/./y/a.png") == "x/y"
+    assert folder_of("a\\b\\c.txt") == "a/b"
+    assert folder_of("/".join(f"d{i}" for i in range(15)) + "/f.txt") == "/".join(f"d{i}" for i in range(5, 15))
+
+
+# --- 11/14 검토에서 찾은 문제 ---------------------------------------------------
+
+
+def test_term_drop_does_not_lend_anchors_across_course_folders() -> None:
+    """확신 있는 파일이 없는 과목 폴더의 사진이 학기 폴더까지 올라가 옆 과목을 따라가지 않는다."""
+    cands, tfidf = setup_courses()
+    when = ts(2026, 10, 1)
+    files = [
+        BatchFile("DM_강의02-술어논리.pdf", "술어 논리", when, "2학기/이산"),
+        BatchFile("DM_강의03-증명방법.pdf", "증명", when, "2학기/이산"),
+        BatchFile("IMG_1.jpg", "", ts(2026, 10, 20), "2학기/OS/사진"),
+        BatchFile("IMG_2.jpg", "", ts(2026, 10, 21), "2학기/OS/사진"),
+    ]
+    *_, a, b = classify_batch(files, cands, tfidf)
+    assert a.course_id is None and b.course_id is None
+    # 같은 과목 폴더 안의 하위 폴더끼리는 빌려 온다(깊이 2 이상)
+    files[2:] = [BatchFile("IMG_1.jpg", "", ts(2026, 10, 20), "2학기/이산/사진")]
+    assert classify_batch(files, cands, tfidf)[2].course_id == by_name(cands, "이산수학").id
+
+
+def test_week_titles_with_separators_and_hw_numbers_are_generic() -> None:
+    os_course = course("운영체제 04분반", items=[ItemRef("Week_03", 3), ItemRef("HW3", 3)])
+    other = course("데이터베이스 05분반")
+    tf = TfIdf({str(os_course.id): os_course.profile_text, str(other.id): other.profile_text})
+    assert classify("week_03.pdf", "", ts(2026, 10, 1), [os_course, other], tf).course_id is None
+    assert classify("IMG_0001.jpg", "", ts(2026, 10, 1), [os_course, other], tf, folder="Week_03").course_id is None
+    assert classify("hw3.pdf", "", ts(2026, 10, 1), [os_course, other], tf).course_id is None
+
+
+def test_week_range_folder_is_not_week_one_and_item_week_wins() -> None:
+    cands, tfidf = setup_courses()
+    s = classify("DM_강의03-증명방법.pdf", "", ts(2026, 10, 20), cands, tfidf, folder="중간고사 범위(1~7주차)/5주차")
+    assert s.week_no == 3 and s.week_reason == "eClass 항목 'DM_강의03-증명방법'의 주차"
+    t = classify("이산수학 필기.pdf", "", ts(2026, 10, 20), cands, tfidf, folder="중간고사 범위(1~7주차)")
+    assert t.week_reason is None or not t.week_reason.startswith("폴더")

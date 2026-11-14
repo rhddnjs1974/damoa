@@ -74,7 +74,7 @@ PowerShell에서 `npm`이 "이 시스템에서 스크립트를 실행할 수 없
 
 <http://localhost:5173> 접속 → 홈 화면에 "서버: ok · DB: ok"가 보이면 프론트·백엔드·DB가 모두 연결된 것입니다.
 
-**eClass 과목 가져오기**: `backend/.env`에 본인 `CANVAS_ACCESS_TOKEN`을 넣고 백엔드를 다시 띄운 뒤, 상단 "과목" 메뉴에서 "전체 학기 가져오기"를 한 번 누릅니다(11/14 실측 약 22초). 그다음부터는 "이번 학기 동기화"(약 3초)를 씁니다. 사용자는 시연용 1명으로 고정돼 있습니다. 홈이나 과목 화면의 "자료 올리기"에 파일을 여러 개 놓으면 과목·주차를 찾아 넣고 근거를 보여 줍니다(`docs/classification.md`). 올린 파일은 `backend/storage/`에 저장됩니다(.gitignore 대상). API는 `POST /api/sync`, `GET /api/terms`, `POST /api/files` 등이고 자세한 내용은 <http://127.0.0.1:8000/docs>에 있습니다.
+**eClass 과목 가져오기**: `backend/.env`에 본인 `CANVAS_ACCESS_TOKEN`을 넣고 백엔드를 다시 띄운 뒤, 상단 "과목" 메뉴에서 "전체 학기 가져오기"를 한 번 누릅니다(11/14 실측 약 22초). 그다음부터는 "이번 학기 동기화"(약 3초)를 씁니다. 사용자는 시연용 1명으로 고정돼 있습니다. 홈이나 과목 화면의 "자료 올리기"에 파일 여러 개나 폴더를 놓으면 과목·주차를 찾아 넣고 근거를 보여 줍니다(폴더 이름도 근거로 쓰고 저장하지는 않음)(`docs/classification.md`). 올린 파일은 `backend/storage/`에 저장됩니다(.gitignore 대상). API는 `POST /api/sync`, `GET /api/terms`, `POST /api/files` 등이고 자세한 내용은 <http://127.0.0.1:8000/docs>에 있습니다.
 개발 서버는 `/api` 요청을 `http://127.0.0.1:8000`으로 넘깁니다(`frontend/vite.config.ts`).
 빌드 확인: `npm run build`.
 

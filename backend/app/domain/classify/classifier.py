@@ -60,6 +60,8 @@ BATCH_ANCHOR_CONFIDENCE = 0.5
 BATCH_MIN_SHARE = 0.5
 BATCH_NEAR = timedelta(minutes=60)
 BATCH_CONFIDENCE = 0.4  # 묶음 근거로만 넣은 파일의 확신도(화면에서 확인을 권하는 수준)
+# 폴더 이름 근거(폴더를 끌어 놓았을 때). 폴더마다 파일 이름과 같은 방식으로 재고, 가장 높은 폴더 하나에 이 비율을 곱해 더한다
+FOLDER_WEIGHT = 0.8
 
 _ALIAS_TOKEN = re.compile(r"^([A-Za-z]{2,6})\d{0,3}$")  # "DM", "MLP", "cg01" → cg
 _SPLIT = re.compile(r"[_\-\s\.]+")
@@ -137,15 +139,33 @@ class _Score:
     reasons: list[str] = field(default_factory=list)
     item: ItemRef | None = None
     assignment: AssignmentRef | None = None
-    name_hit: str | None = None  # 파일 이름에서 맞은 과목명(전체 또는 일부, 비교용)
+    name_hit: str | None = None  # 파일·폴더 이름에서 맞은 과목명(전체 또는 일부, 비교용)
     name_value: float = 0.0
+    name_reason: str | None = None
+    alias_hit: bool = False
     content_cos: float | None = None
 
     @property
     def filename_evidence(self) -> bool:
-        return self.name_hit is not None or self.item is not None or self.assignment is not None or any(
-            r.startswith("파일 이름의 '") for r in self.reasons
-        )
+        """파일(또는 폴더) 이름이 이 과목을 가리키는지."""
+        return self.name_hit is not None or self.item is not None or self.assignment is not None or self.alias_hit
+
+    def merge_folder(self, folder: _Score) -> None:
+        """폴더 이름 근거를 FOLDER_WEIGHT만큼 더한다. 파일 이름에 없던 항목·과제·과목명 근거는 넘겨받는다."""
+        self.value += FOLDER_WEIGHT * folder.value
+        self.reasons += folder.reasons
+        self.alias_hit = self.alias_hit or folder.alias_hit
+        self.item = self.item or folder.item
+        self.assignment = self.assignment or folder.assignment
+        if self.name_hit is None and folder.name_hit is not None:
+            self.name_hit, self.name_value = folder.name_hit, FOLDER_WEIGHT * folder.name_value
+            self.name_reason = folder.name_reason
+
+
+def split_folder(folder: str | None) -> tuple[str, ...]:
+    """브라우저가 준 상대 경로의 폴더 부분을 이름 목록으로. "proj01/report_images" →("proj01", "report_images")."""
+    parts = (folder or "").replace("\\", "/").split("/")
+    return tuple(p.strip() for p in parts if p.strip() not in ("", ".", ".."))
 
 
 def derive_aliases(candidates: Sequence[CourseCandidate]) -> None:
@@ -164,7 +184,8 @@ def derive_aliases(candidates: Sequence[CourseCandidate]) -> None:
         c.aliases = {t for t in per_course[c.id] if owners[t] == 1}
 
 
-def _score_filename(stem: str, c: CourseCandidate) -> _Score:
+def _score_filename(stem: str, c: CourseCandidate, label: str = "파일 이름") -> _Score:
+    """이름 하나(파일 이름 또는 폴더 이름)로 과목 점수를 낸다. label은 근거 문장의 주어("파일 이름", "폴더 이름(proj01)")."""
     s = _Score()
     fn = compact(stem)
     base = compact(c.base_name)
@@ -173,17 +194,19 @@ def _score_filename(stem: str, c: CourseCandidate) -> _Score:
         if base and f" {normalize(c.base_name)} " in f" {normalize(stem)} ":
             s.value += NAME_FULL
             s.name_hit, s.name_value = base, NAME_FULL
-            s.reasons.append(f"파일 이름에 과목명 '{c.base_name}'")
+            s.name_reason = f"{label}에 과목명 '{c.base_name}'"
     elif len(base) >= 2 and base in fn:
         s.value += NAME_FULL
         s.name_hit, s.name_value = base, NAME_FULL
-        s.reasons.append(f"파일 이름에 과목명 '{c.base_name}'")
+        s.name_reason = f"{label}에 과목명 '{c.base_name}'"
     elif len(base) >= 3:
         common = longest_common(base, fn)
         if len(common) >= 3 and len(common) / len(base) >= 0.5:
             s.value += NAME_PARTIAL * len(common) / len(base)
             s.name_hit, s.name_value = common, NAME_PARTIAL * len(common) / len(base)
-            s.reasons.append(f"파일 이름에 과목명 일부 '{common}'")
+            s.name_reason = f"{label}에 과목명 일부 '{common}'"
+    if s.name_reason:
+        s.reasons.append(s.name_reason)
     tokens: set[str] = set()
     for t in normalize(stem).split():
         tokens.add(t)
@@ -192,38 +215,56 @@ def _score_filename(stem: str, c: CourseCandidate) -> _Score:
     alias_hits = sorted(tokens & c.aliases)
     if alias_hits:
         s.value += ALIAS
-        s.reasons.append(f"파일 이름의 '{alias_hits[0].upper()}'가 이 과목 eClass 항목 이름 앞부분과 같음")
+        s.alias_hit = True
+        s.reasons.append(f"{label}의 '{alias_hits[0].upper()}'가 이 과목 eClass 항목 이름 앞부분과 같음")
     best_item, best_sim = None, 0.0
     if len(fn) < MIN_NAME_CHARS:
         return s
     for item in c.items:
         if _is_generic_title(item.title):
-            continue  # "3주차" 같은 모듈 이름은 모든 과목에 있어 과목 근거가 못 된다(동점의 원인)
+            continue  # "3주차", "중간고사" 같은 제목은 어느 과목에나 있을 수 있어 과목 근거가 못 된다
         sim = name_similarity(stem, item.title)
         if sim > best_sim:
             best_item, best_sim = item, sim
     if best_item is not None and best_sim >= ITEM_MATCH_MIN:
         s.value += ITEM_WEIGHT * best_sim
         s.item = best_item
-        s.reasons.append(f"파일 이름이 eClass 항목 '{best_item.title}'와 비슷함({best_sim:.2f})")
+        s.reasons.append(f"{label}이 eClass 항목 '{best_item.title}'와 비슷함({best_sim:.2f})")
     best_asg, best_asg_sim = None, 0.0
     for asg in c.assignments:
+        if _is_generic_title(asg.title):
+            continue
         sim = name_similarity(stem, asg.title)
         if sim > best_asg_sim:
             best_asg, best_asg_sim = asg, sim
     if best_asg is not None and best_asg_sim >= ITEM_MATCH_MIN:
         s.value += ASSIGNMENT_WEIGHT * best_asg_sim
         s.assignment = best_asg
-        s.reasons.append(f"파일 이름이 과제 '{best_asg.title}'와 비슷함({best_asg_sim:.2f})")
+        s.reasons.append(f"{label}이 과제 '{best_asg.title}'와 비슷함({best_asg_sim:.2f})")
     return s
 
 
-_WEEK_WORDS = re.compile(r"제?\s*\d{1,2}\s*주차?|week\s*\d{1,2}|wk\s*\d{1,2}|w\d{1,2}", re.IGNORECASE)
+# normalize한 글자에 쓴다("Week_03" -> "week 03"). w3 앞에 글자·숫자가 있으면 주차가 아니다("hw3")
+_WEEK_WORDS = re.compile(r"제?\s*\d{1,2}\s*주차?|week\s*\d{1,2}|wk\s*\d{1,2}|(?<![a-z0-9])w\d{1,2}", re.IGNORECASE)
+# 주차 범위("1~7주차", "Week 1-8"). 폴더 이름에서 첫 숫자만 주차로 읽으면 전부 1주차가 된다
+_WEEK_RANGE = re.compile(r"\d\s*[~\-–]\s*\d")
+
+
+# 어느 과목에나 있을 수 있는 말. 이 말과 번호만으로 된 eClass 제목("중간고사", "과제 1", "Quiz 2")은 이름 비교에 쓰지 않는다.
+# 11/14 내 파일 dev 실측: 폴더 "중간고사", "중간고사이전"이 한 과목에만 있던 항목 "중간고사"와 맞아 7개가 그 과목으로 갔다
+_GENERIC_WORDS = frozenset(
+    """중간고사 기말고사 중간 기말 시험 퀴즈 과제 레포트 리포트 보고서 공지 공지사항 안내 강의 강의자료 강의노트 자료
+    수업 수업자료 실습 실습자료 출석 오리엔테이션 성적 정답 해설 풀이 참고 참고자료 발표 발표자료 팀 팀프로젝트 프로젝트
+    제출 기타 및 midterm mid final exam test quiz homework hw assignment assign report notice lecture lec slides slide
+    project proj lab practice reference material materials announcement submission team and of""".split()
+)
+_NUMBERED = re.compile(r"^\d+(차|회|번|장|강)?$")
 
 
 def _is_generic_title(title: str) -> bool:
-    """주차 표기만 있는 제목("3주차", "Week 03")인지."""
-    return parse_week_no(title) is not None and not _WEEK_WORDS.sub("", normalize(title)).strip()
+    """주차 표기, 흔한 말("중간고사", "과제"), 번호만으로 된 제목인지("3주차", "Week 03", "과제 1", "중간고사")."""
+    words = _WEEK_WORDS.sub(" ", normalize(title)).split()
+    return all(_NUMBERED.match(w) or w.strip("0123456789") in _GENERIC_WORDS for w in words)
 
 
 def _near_due(c: CourseCandidate, when: datetime) -> AssignmentRef | None:
@@ -233,27 +274,63 @@ def _near_due(c: CourseCandidate, when: datetime) -> AssignmentRef | None:
     return None
 
 
+def _drop_shorter_name_hits(scores: dict[uuid.UUID, _Score]) -> None:
+    """한 이름에서 맞은 과목명이 다른 과목에서 맞은 더 긴 이름 안에 들어 있으면(일반물리 ⊂ 일반물리실험)
+    긴 쪽만 과목명 점수를 받는다."""
+    hits = {s.name_hit for s in scores.values() if s.name_hit}
+    for s in scores.values():
+        if s.name_hit and any(s.name_hit != other and s.name_hit in other for other in hits):
+            s.value -= s.name_value
+            s.reasons = [r for r in s.reasons if r != s.name_reason]
+            s.name_value, s.name_reason = 0.0, None  # name_hit은 남긴다(이름 근거가 있었다는 사실은 그대로)
+
+
+def _week_from_names(stem: str, folders: Sequence[str]) -> tuple[int | None, str | None]:
+    """파일 이름, 그다음 가까운 폴더부터 "N주차"를 찾는다."""
+    week = parse_week_no(stem)
+    if week is not None:
+        return week, f"파일 이름의 {week}주차"
+    return _week_from_folders(folders)
+
+
+def _week_from_folders(folders: Sequence[str]) -> tuple[int | None, str | None]:
+    """가까운 폴더부터 "N주차". 범위("1~7주차")인 폴더는 건너뛴다."""
+    for name in reversed(folders):
+        if _WEEK_RANGE.search(name):
+            continue
+        week = parse_week_no(name)
+        if week is not None:
+            return week, f"폴더 이름({name})의 {week}주차"
+    return None, None
+
+
 def classify(
     filename: str,
     text: str,
     file_date: datetime,
     candidates: Sequence[CourseCandidate],
     tfidf: TfIdf | None = None,
+    folder: str | None = None,
 ) -> Suggestion:
+    """folder: 폴더를 끌어 놓았을 때 브라우저가 준 상대 경로의 폴더 부분("proj01/report_images"). 없으면 None."""
     stem = PurePath(filename).stem
+    folders = split_folder(folder)
     if not candidates:
-        return Suggestion(None, None, parse_week_no(stem), 0.0, 0.0, ["비교할 과목이 없습니다(먼저 eClass 동기화)"], None, [])
+        return Suggestion(None, None, _week_from_names(stem, folders)[0], 0.0, 0.0, ["비교할 과목이 없습니다(먼저 eClass 동기화)"], None, [])
 
     scores = {c.id: _score_filename(stem, c) for c in candidates}
+    _drop_shorter_name_hits(scores)
 
-    # 파일 이름에서 맞은 과목명이 다른 과목에서 맞은 더 긴 이름 안에 들어 있으면(일반물리 ⊂ 일반물리실험)
-    # 긴 쪽만 과목명 점수를 받는다
-    hits = {s.name_hit for s in scores.values() if s.name_hit}
-    for c in candidates:
-        s = scores[c.id]
-        if s.name_hit and any(s.name_hit != other and s.name_hit in other for other in hits):
-            s.value -= s.name_value
-            s.reasons = [r for r in s.reasons if not r.startswith("파일 이름에 과목명")]
+    # 3-1) 폴더 이름. 폴더마다 파일 이름과 같은 방식으로 재고, 과목마다 가장 높은 폴더 하나를 FOLDER_WEIGHT만큼 더한다
+    best_folder: dict[uuid.UUID, _Score] = {}
+    for name in folders:
+        per_course = {c.id: _score_filename(name, c, f"폴더 이름({name})") for c in candidates}
+        _drop_shorter_name_hits(per_course)
+        for cid, fs in per_course.items():
+            if fs.value > 0 and (cid not in best_folder or fs.value > best_folder[cid].value):
+                best_folder[cid] = fs
+    for cid, fs in best_folder.items():
+        scores[cid].merge_folder(fs)
 
     # 4-1) 본문 첫 부분에 과목명(보고서 표지, 강의 자료 머리말). 파일 이름에서 이미 과목명을 찾았으면 더하지 않는다
     if text.strip():
@@ -310,7 +387,7 @@ def classify(
     second = scores[ranked[1].id].value if len(ranked) > 1 else 0.0
     # 11/14 dev 실측: 문턱을 낮추고 1·2위 차이로 보완하는 규칙은 정답 +4%p, 틀림 +4%p라 넣지 않았다
     if top_score < THRESHOLD:
-        week = parse_week_no(stem)
+        week = _week_from_names(stem, folders)[0]
         reasons = ["확실한 근거를 찾지 못해 분류하지 않았습니다"]
         if top_score > 0:
             reasons.append(f"가장 가까운 과목: {top.name}({top_score:.2f})")
@@ -319,7 +396,7 @@ def classify(
         # 동점에 가까우면 아무 데나 넣지 않는다(잘못 넣은 파일은 엉뚱한 과목에 숨는다)
         tied = [c.name for c in ranked if top_score - scores[c.id].value < MIN_MARGIN][:3]
         reasons = [f"여러 과목이 같은 근거로 맞아 분류하지 않았습니다({', '.join(tied)})"]
-        return Suggestion(None, None, parse_week_no(stem), 0.0, round(top_score, 3), reasons, None, ranking)
+        return Suggestion(None, None, _week_from_names(stem, folders)[0], 0.0, round(top_score, 3), reasons, None, ranking)
 
     margin = (top_score - second) / top_score
     confidence = round(min(1.0, top_score) * (0.6 + 0.4 * margin), 2)
@@ -329,7 +406,7 @@ def classify(
         shared = ", ".join(tfidf.top_terms(text, str(top.id)))
         if shared:
             win.reasons = [f"본문이 이 과목 자료와 비슷함({win.content_cos:.2f}, 공통어: {shared})" if r == plain else r for r in win.reasons]
-    week, week_reason = _pick_week(stem, top, scores[top.id], file_date)
+    week, week_reason = _pick_week(stem, top, scores[top.id], file_date, folders)
     return Suggestion(
         course_id=top.id,
         course_name=top.name,
@@ -342,12 +419,17 @@ def classify(
     )
 
 
-def _pick_week(stem: str, c: CourseCandidate, s: _Score, file_date: datetime) -> tuple[int | None, str | None]:
+def _pick_week(
+    stem: str, c: CourseCandidate, s: _Score, file_date: datetime, folders: Sequence[str] = ()
+) -> tuple[int | None, str | None]:
     week = parse_week_no(stem)
     if week is not None:
         return week, f"파일 이름의 {week}주차"
     if s.item is not None and s.item.week_no is not None:
         return s.item.week_no, f"eClass 항목 '{s.item.title}'의 주차"
+    week, reason = _week_from_folders(folders)
+    if week is not None:
+        return week, reason
     if s.assignment is not None and s.assignment.due_at is not None:
         week = c.week_of(s.assignment.due_at)
         if week is not None:
@@ -364,6 +446,7 @@ class BatchFile:
     filename: str
     text: str
     file_date: datetime
+    folder: str | None = None  # 폴더를 끌어 놓았을 때 상대 경로의 폴더 부분
 
 
 def classify_batch(
@@ -372,7 +455,7 @@ def classify_batch(
     tfidf: TfIdf | None = None,
 ) -> list[Suggestion]:
     """한 번에 올린 파일 묶음을 분류한다. 먼저 하나씩 분류하고, 묶음 근거를 더한다."""
-    results = [classify(f.filename, f.text, f.file_date, candidates, tfidf) for f in files]
+    results = [classify(f.filename, f.text, f.file_date, candidates, tfidf, f.folder) for f in files]
     return apply_batch_context(files, results, candidates)
 
 
@@ -385,36 +468,55 @@ def apply_batch_context(
 
     사진·압축 파일처럼 본문이 없는 파일은 혼자서는 근거가 없지만, 같은 폴더에서 함께 끌어 놓은 강의 자료가
     있으면 같은 과목일 가능성이 높다. 다만 다음 중 하나일 때만 넣는다.
-    - 확신 있는 파일이 묶음의 절반 이상(한 과목 폴더를 통째로 끌어 놓은 경우)
+    - 확신 있는 파일이 그 범위의 절반 이상(한 과목 폴더를 통째로 끌어 놓은 경우)
     - 확신 있는 파일과 수정 시각이 BATCH_NEAR 이내(같은 때 만든·받은 파일)
     확신 있는 파일들이 서로 다른 과목을 가리키면(여러 과목을 섞어 올림) 아무것도 바꾸지 않는다.
+
+    범위: 폴더 경로가 있으면 파일이 든 폴더부터 위로 올라가며, 확신 있는 파일이 처음 나오는 폴더(그 아래 전부)를
+    본다. 경로가 없으면 묶음 전체.
+    단, 놓은 폴더 바로 아래(깊이 1 이하)까지 올라가면 옆 하위 폴더의 파일은 쓰지 않고, 이 파일이 든 폴더의 위쪽
+    폴더에 바로 들어 있는 파일만 쓴다. 학기 폴더를 통째로 놓으면 옆 하위 폴더가 다른 과목 폴더이기 때문이다
+    (검토에서 찾음: 확신 있는 파일이 없는 과목 폴더의 사진이 학기 폴더까지 올라가 옆 과목으로 갔다).
     """
     out = list(results)
-    anchor_idx = [i for i, r in enumerate(results) if r.course_id is not None and r.confidence >= BATCH_ANCHOR_CONFIDENCE]
-    if not anchor_idx or len({results[i].course_id for i in anchor_idx}) != 1:
-        return out
-    course = next(c for c in candidates if c.id == results[anchor_idx[0]].course_id)
-    whole_batch = len(anchor_idx) / len(results) >= BATCH_MIN_SHARE
+    parts = [split_folder(f.folder) for f in files]
+    anchors = {i for i, r in enumerate(results) if r.course_id is not None and r.confidence >= BATCH_ANCHOR_CONFIDENCE}
+    by_id = {c.id: c for c in candidates}
     for i, (f, r) in enumerate(zip(files, results, strict=True)):
-        if r.course_id is not None:
+        if r.course_id is not None or not anchors:
             continue
-        near = [j for j in anchor_idx if abs(files[j].file_date - f.file_date) <= BATCH_NEAR]
-        if not (whole_batch or near):
+        for depth in range(len(parts[i]), -1, -1):
+            prefix = parts[i][:depth]
+            scope = [j for j in range(len(files)) if parts[j][:depth] == prefix]
+            if depth <= 1 and parts[i]:
+                # 놓은 폴더 맨 위: 이 파일의 위쪽 폴더에 바로 든 파일만(옆 하위 폴더는 다른 과목일 수 있다)
+                scope = [j for j in scope if parts[j] == parts[i][: len(parts[j])]]
+            scope_anchors = [j for j in scope if j in anchors]
+            if scope_anchors:
+                break
+        course_ids = {results[j].course_id for j in scope_anchors}
+        if len(course_ids) != 1:
             continue
-        stem = PurePath(f.filename).stem
-        week, week_reason = _pick_week(stem, course, _Score(), f.file_date)
-        if whole_batch:
-            reason = f"같이 올린 파일 {len(results)}개 중 {len(anchor_idx)}개가 {course.name}(으)로 분류되어 함께 넣었습니다"
+        course = by_id[next(iter(course_ids))]
+        near = [j for j in scope_anchors if abs(files[j].file_date - f.file_date) <= BATCH_NEAR]
+        whole = len(scope_anchors) / len(scope) >= BATCH_MIN_SHARE
+        if not (whole or near):
+            continue
+        where = f"폴더 '{'/'.join(prefix)}'" if prefix else "같이 올린 파일"
+        if whole:
+            whose = f"{where}의 파일" if prefix else where
+            reason = f"{whose} {len(scope)}개 중 {len(scope_anchors)}개가 {course.name}(으)로 분류되어 함께 넣었습니다"
         else:
-            reason = f"같이 올린 파일 중 수정 시각이 가까운 '{files[near[0]].filename}'이(가) {course.name}(으)로 분류되어 함께 넣었습니다"
-        reasons = [reason]
+            among = f"{where}에서" if prefix else f"{where} 중"
+            reason = f"{among} 수정 시각이 가까운 '{files[near[0]].filename}'이(가) {course.name}(으)로 분류되어 함께 넣었습니다"
+        week, week_reason = _pick_week(PurePath(f.filename).stem, course, _Score(), f.file_date, parts[i])
         out[i] = Suggestion(
             course_id=course.id,
             course_name=course.name,
             week_no=week,
             confidence=BATCH_CONFIDENCE,
             score=r.score,
-            reasons=reasons,
+            reasons=[reason],
             week_reason=week_reason,
             ranking=r.ranking,
         )

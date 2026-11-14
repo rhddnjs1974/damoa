@@ -129,11 +129,16 @@ def _own_file(session: Session, user: User, file_id: uuid.UUID) -> File:
 def upload_files(
     files: list[UploadFile],
     modified_at: Annotated[list[int] | None, Form()] = None,
+    relative_path: Annotated[list[str] | None, Form()] = None,
     session: Session = Depends(get_session),
     demo: tuple[User, LmsConnection] = Depends(get_demo),
     storage_dir: Path = Depends(get_storage_dir),
 ) -> UploadResponse:
-    """modified_at: 파일마다 브라우저의 File.lastModified(밀리초). files와 같은 순서."""
+    """modified_at: 파일마다 브라우저의 File.lastModified(밀리초). files와 같은 순서.
+
+    relative_path: 폴더를 끌어 놓았을 때 파일마다 상대 경로("proj01/report_images/a.png"), 아니면 빈 문자열.
+    폴더 이름을 분류 근거로만 쓰고 저장하지 않는다.
+    """
     user, _ = demo
     if not files:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "올린 파일이 없습니다"})
@@ -143,6 +148,7 @@ def upload_files(
             detail={"message": f"한 번에 {MAX_FILES_PER_REQUEST}개까지 올릴 수 있습니다"},
         )
     stamps = modified_at or []
+    paths = relative_path or []
     inputs: list[UploadInput] = []
     for index, upload in enumerate(files):
         data = upload.file.read(MAX_UPLOAD_BYTES + 1)
@@ -153,7 +159,8 @@ def upload_files(
             )
         stamp = stamps[index] if index < len(stamps) else None
         when = datetime.fromtimestamp(stamp / 1000, tz=UTC) if stamp else None
-        inputs.append(UploadInput(upload.filename or "", upload.content_type, data, when))
+        path = paths[index] if index < len(paths) else None
+        inputs.append(UploadInput(upload.filename or "", upload.content_type, data, when, path or None))
 
     try:
         results = store_uploads(session, user, inputs, storage_dir)

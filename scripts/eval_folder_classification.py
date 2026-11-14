@@ -27,6 +27,12 @@
                     mixed: 같은 학기 여러 과목 파일을 섞어 --batch-size개씩 올림(다운로드 폴더를 한꺼번에 올리는 경우).
                       묶음 근거가 다른 과목 파일을 끌어가지 않는지 보는 용도
   --batch-size 5    mixed일 때 묶음 크기
+  --drop sub|course|term  폴더를 끌어 놓는 경우(분류기에 폴더 경로를 준다). 주면 --batch는 무시한다
+                    sub: 과목 폴더 아래 하위 폴더를 하나씩 끌어 놓음. 과목 폴더 이름은 주지 않는다
+                         (과목 폴더에 바로 있는 파일은 폴더 없이 한 번에)
+                    course: 과목 폴더를 통째로(사용자가 붙인 과목 폴더 이름이 경로에 들어감)
+                    term: 학기 폴더를 통째로(학기 안 여러 과목이 한 번에 섞여 들어감)
+                    화면처럼 한 요청에 30개씩 나눠 올린다
 """
 
 from __future__ import annotations
@@ -52,6 +58,7 @@ EXTENSIONS = {
 }
 CODE_EXTENSIONS = {".py", ".c", ".cpp", ".java", ".csv", ".xlsx"}
 MAX_BYTES = 50 * 1024 * 1024
+PER_REQUEST = 30  # 화면이 한 요청에 보내는 파일 수(backend MAX_FILES_PER_REQUEST)
 REBUILD_EVERY = 10
 
 
@@ -88,6 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cache")
     parser.add_argument("--batch", choices=["none", "folder", "mixed"], default="none")
     parser.add_argument("--batch-size", type=int, default=5)
+    parser.add_argument("--drop", choices=["none", "sub", "course", "term"], default="none")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
@@ -127,6 +135,8 @@ def main(argv: list[str] | None = None) -> int:
             samples.append(
                 {
                     "path": path,
+                    "rel": path.relative_to(root / folder),
+                    "key": folder,
                     "name": path.name,
                     "text": text,
                     "method": method,
@@ -144,7 +154,32 @@ def main(argv: list[str] | None = None) -> int:
 
     base_profiles = {c.id: c.profile_text for c in candidates}
 
+    def drop_folder(x: dict) -> str | None:
+        rel_dirs = list(x["rel"].parent.parts)
+        if args.drop == "sub":
+            return "/".join(rel_dirs) or None
+        if args.drop == "course":
+            return "/".join([Path(x["key"]).name, *rel_dirs])
+        return "/".join([*Path(x["key"]).parts, *rel_dirs])
+
+    def drop_key(x: dict) -> tuple:
+        if args.drop == "sub":
+            return (x["key"], x["rel"].parts[0] if len(x["rel"].parts) > 1 else "")
+        if args.drop == "course":
+            return (x["key"],)
+        return (Path(x["key"]).parts[0],)
+
     def make_batches(items: list[dict]) -> list[list[dict]]:
+        if args.drop != "none":
+            drops: dict[tuple, list[dict]] = defaultdict(list)
+            for x in items:
+                x["folder"] = drop_folder(x)
+                drops[drop_key(x)].append(x)
+            out: list[list[dict]] = []
+            for files in drops.values():
+                files = sorted(files, key=lambda x: f"{x['folder'] or ''}/{x['name']}")  # 화면처럼 놓은 폴더 기준 경로 순
+                out += [files[i : i + PER_REQUEST] for i in range(0, len(files), PER_REQUEST)]
+            return out
         if args.batch == "none":
             return [[x] for x in items]
         if args.batch == "folder":
@@ -177,7 +212,7 @@ def main(argv: list[str] | None = None) -> int:
         t = time.perf_counter()
         added = 0
         for batch in batches:
-            results = classify_batch([BatchFile(x["name"], x["text"], x["date"]) for x in batch], candidates, tfidf)
+            results = classify_batch([BatchFile(x["name"], x["text"], x["date"], x.get("folder")) for x in batch], candidates, tfidf)
             for s, result in zip(batch, results, strict=True):
                 if result.course_id is None:
                     kind = "unclassified"
@@ -206,7 +241,7 @@ def main(argv: list[str] | None = None) -> int:
         o = r["outcome"]
         n = sum(o.values())
         placed = o["correct"] + o["wrong"]
-        print(f"\n== {label} | 묶음 {args.batch}")
+        print(f"\n== {label} | " + (f"폴더 놓기 {args.drop}" if args.drop != "none" else f"묶음 {args.batch}"))
         print(
             f"정답 {o['correct']}/{n} ({o['correct'] / n:.1%}) | 틀림 {o['wrong']} ({o['wrong'] / n:.1%}) | "
             f"분류 안 함 {o['unclassified']} ({o['unclassified'] / n:.1%}) | "
