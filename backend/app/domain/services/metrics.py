@@ -11,6 +11,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
+import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from app.domain.models import (
@@ -25,6 +26,7 @@ from app.domain.models import (
 )
 
 __all__ = [
+    "classification_summary",
     "decide_classification",
     "finish_search",
     "log_event",
@@ -96,6 +98,41 @@ def decide_classification(
                 file.term_id = course.term_id
     session.flush()
     return event
+
+
+def classification_summary(session: Session, user_id: uuid.UUID, method: ClassificationMethod | None = None) -> dict[str, Any]:
+    """자동 분류 수정률(멘토 11/6 제안 지표). 파일당 가장 최근 분류 기록만 센다.
+
+    corrected: 사용자가 확정한 값이 제안과 다름(분류를 못 해 사용자가 넣은 경우 포함)
+    correction_rate = corrected / total. 아직 사용자가 손대지 않은 파일은 수정하지 않은 것으로 본다
+    (분류가 맞으면 사용자는 보통 아무것도 하지 않는다). decided 기준 비율도 함께 준다.
+    """
+    latest = (
+        sa.select(ClassificationEvent.file_id, sa.func.max(ClassificationEvent.created_at).label("at"))
+        .where(ClassificationEvent.user_id == user_id, ClassificationEvent.file_id.is_not(None))
+        .group_by(ClassificationEvent.file_id)
+        .subquery()
+    )
+    query = sa.select(ClassificationEvent).join(
+        latest,
+        sa.and_(ClassificationEvent.file_id == latest.c.file_id, ClassificationEvent.created_at == latest.c.at),
+    )
+    if method is not None:
+        query = query.where(ClassificationEvent.method == ClassificationMethod(method))
+    events = session.scalars(query).all()
+    total = len(events)
+    suggested = sum(1 for e in events if e.suggested_course_id is not None)
+    decided = [e for e in events if e.decided_at is not None]
+    corrected = sum(1 for e in decided if e.accepted is False)
+    return {
+        "total": total,
+        "auto_classified": suggested,
+        "decided": len(decided),
+        "confirmed": sum(1 for e in decided if e.accepted is True),
+        "corrected": corrected,
+        "correction_rate": corrected / total if total else None,
+        "correction_rate_of_decided": corrected / len(decided) if decided else None,
+    }
 
 
 # ---------- M3 검색 ----------

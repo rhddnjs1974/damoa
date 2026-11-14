@@ -115,3 +115,110 @@ export type TermsResponse = {
 export function getTerms(): Promise<TermsResponse> {
   return fetchJson<TermsResponse>('/api/terms')
 }
+
+// ---- 업로드·자동 분류 ----------------------------------------------------
+
+export type FileItem = {
+  id: string
+  filename: string
+  size_bytes: number | null
+  content_type: string | null
+  origin: string
+  course_id: string | null
+  course_name: string | null
+  term_name: string | null
+  week_no: number | null
+  created_at: string
+  has_content: boolean
+}
+
+export type Suggestion = {
+  course_id: string | null
+  course_name: string | null
+  week_no: number | null
+  week_reason: string | null
+  confidence: number
+  score: number
+  reasons: string[]
+  ranking: { course_id: string; course_name: string; score: number }[]
+}
+
+export type UploadResult = {
+  file: FileItem
+  suggestion: Suggestion
+  text_method: string
+  text_chars: number
+  duplicate_of: { id: string; filename: string } | null
+}
+
+export function uploadFiles(files: File[]): Promise<{ results: UploadResult[] }> {
+  const form = new FormData()
+  for (const file of files) {
+    form.append('files', file, file.name)
+    form.append('modified_at', String(file.lastModified))
+  }
+  return fetchJson('/api/files', { method: 'POST', body: form })
+}
+
+export function patchFile(id: string, courseId: string | null, weekNo: number | null): Promise<FileItem> {
+  return fetchJson(`/api/files/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ course_id: courseId, week_no: weekNo }),
+  })
+}
+
+export function confirmFile(id: string): Promise<FileItem> {
+  return fetchJson(`/api/files/${id}/confirm`, { method: 'POST' })
+}
+
+export function fileContentUrl(id: string): string {
+  return `/api/files/${id}/content`
+}
+
+export type ClassificationMetric = {
+  total: number
+  auto_classified: number
+  decided: number
+  confirmed: number
+  corrected: number
+  correction_rate: number | null
+  correction_rate_of_decided: number | null
+}
+
+export function getClassificationMetric(): Promise<ClassificationMetric> {
+  return fetchJson('/api/metrics/classification')
+}
+
+export function getUnclassifiedFiles(): Promise<FileItem[]> {
+  return fetchJson('/api/files?unclassified=true')
+}
+
+// ---- 과목 상세 ------------------------------------------------------------
+
+export type CourseDetail = {
+  id: string
+  name: string
+  term_name: string | null
+  is_current: boolean
+  weeks: {
+    week_no: number
+    module_names: string[]
+    items: { title: string; kind: string }[]
+    files: FileItem[]
+  }[]
+  sections: { name: string; items: { title: string; kind: string }[] }[]
+  unweeked_files: FileItem[]
+  assignments: {
+    id: string
+    title: string
+    due_at: string | null
+    state: string | null
+    submitted_at: string | null
+    html_url: string | null
+  }[]
+}
+
+export function getCourse(id: string): Promise<CourseDetail> {
+  return fetchJson(`/api/courses/${id}`)
+}

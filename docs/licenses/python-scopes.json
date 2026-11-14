@@ -150,6 +150,12 @@
       "direct": true,
       "required_by": []
     },
+    "pypdf": {
+      "name": "pypdf",
+      "version": "7.1.0",
+      "direct": true,
+      "required_by": []
+    },
     "python-dateutil": {
       "name": "python-dateutil",
       "version": "3.0.0",

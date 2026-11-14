@@ -4,7 +4,7 @@
 
 - 코드: `backend/app/domain/models/` (영역별 파일: `users.py`, `academic.py`, `files.py`, `artifacts.py`, `projects.py`, `profile.py`, `metrics.py`, 공통 조각 `base.py`, 열거형 `enums.py`)
 - 정규화 함수: `backend/app/domain/normalize/term.py` (학기명, 분반, 주차)
-- 마이그레이션: `backend/alembic/versions/73c283960847_initial_schema.py`(처음 23개 테이블), `5d60bc81a7b0_artifacts_is_public.py`(`artifacts.is_public` 추가)
+- 마이그레이션: `backend/alembic/versions/73c283960847_initial_schema.py`(처음 23개 테이블), `5d60bc81a7b0_artifacts_is_public.py`(`artifacts.is_public` 추가), `94835059aa48_file_texts.py`(11/14, `file_texts` 추가 → 24개)
 - 테스트: `backend/tests/test_models.py`, `backend/tests/test_term_normalize.py`
 
 이 문서의 테이블·컬럼 이름이 기준입니다. 다른 문서(`docs/architecture.md` 3절, 저장소 공통 스펙 4절)와 다르면 이 문서를 따릅니다.
@@ -315,6 +315,8 @@ erDiagram
 | `score` | FLOAT? | 연관도(0~1) |
 
 ### 4.3 파일
+
+**file_texts** (11/14 추가): 파일에서 뽑은 본문 글자. 파일당 한 행(`file_id` 유니크, 파일을 지우면 같이 지움). `method`(pdf, pptx, docx, hwpx, text, none), `text`(최대 20만 자), `char_count`, `truncated`, `error`(예외 종류만). files 목록을 읽을 때 큰 본문이 함께 읽히지 않도록 files와 나눴다. 자동 분류의 내용 유사도가 쓰고, 나중에 검색(M3)과 산출물 도구가 쓴다.
 
 **files** — 업로드·동기화된 파일 한 개. 유니크 `(user_id, source, external_id)`, 인덱스 `(user_id, sha256)`, `course_id`, `term_id`, `project_id`.
 

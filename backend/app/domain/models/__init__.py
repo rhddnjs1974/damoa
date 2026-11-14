@@ -34,7 +34,7 @@ from app.domain.models.enums import (
     SubmissionState,
     SyncStatus,
 )
-from app.domain.models.files import File, SubmissionFile
+from app.domain.models.files import File, FileText, SubmissionFile
 from app.domain.models.metrics import (
     AiUsageLog,
     ClassificationEvent,
@@ -58,6 +58,7 @@ __all__ = [
     "Submission",
     "CourseRelation",
     "File",
+    "FileText",
     "SubmissionFile",
     "Artifact",
     "VocabCard",

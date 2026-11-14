@@ -55,6 +55,26 @@ class File(IdMixin, TimestampMixin, Base):
     project: Mapped["Project | None"] = relationship()
 
 
+class FileText(IdMixin, CreatedAtMixin, Base):
+    """파일에서 뽑은 본문 글자. 파일 하나당 한 행(11/14 결정: files와 분리).
+
+    자동 분류(내용 유사도)가 쓰고, 나중에 검색(M3)과 산출물 도구도 쓴다.
+    files 목록을 읽을 때 큰 본문이 같이 읽히지 않도록 테이블을 나눴다.
+    method: 어떻게 읽었는지(pdf, pptx, docx, hwpx, text) 또는 none(지원하지 않는 형식·글자 없음).
+    """
+
+    __tablename__ = "file_texts"
+
+    file_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("files.id", ondelete="CASCADE"), unique=True
+    )
+    method: Mapped[str] = mapped_column(sa.String(16))
+    text: Mapped[str] = mapped_column(sa.Text, default="")
+    char_count: Mapped[int] = mapped_column(sa.Integer, default=0)
+    truncated: Mapped[bool] = mapped_column(sa.Boolean, default=False)  # 길이 상한으로 잘렸는지
+    error: Mapped[str | None] = mapped_column(sa.String(200))  # 읽다가 실패한 이유(예외 종류만)
+
+
 class SubmissionFile(IdMixin, CreatedAtMixin, Base):
     """제출물과 첨부 파일의 연결(다대다). 보통은 Submission.files로 다룬다."""
 

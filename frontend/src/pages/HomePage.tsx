@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { getHealth } from '../api/client.ts'
+import UploadDrop from '../components/UploadDrop.tsx'
 
 function HealthStatus() {
   const { data, error, isPending, refetch, isFetching } = useQuery({
@@ -37,6 +38,7 @@ function HomePage() {
     <>
       <h1>홈</h1>
       <p className="lead">대학 생활에서 생기는 과제·자료·산출물을 과목 단위로 모아 관리합니다.</p>
+      <UploadDrop />
       <HealthStatus />
     </>
   )

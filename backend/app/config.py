@@ -55,6 +55,13 @@ class Settings(BaseSettings):
                 return "sqlite:///" + (BACKEND_DIR / path).resolve().as_posix()
         return value
 
+    @field_validator("STORAGE_DIR")
+    @classmethod
+    def absolute_storage_dir(cls, value: str) -> str:
+        # SQLite 경로와 같은 이유로 상대 경로는 backend/ 기준
+        path = Path(value.strip() or "./storage")
+        return str(path if path.is_absolute() else (BACKEND_DIR / path).resolve())
+
     @field_validator("CANVAS_ACCESS_TOKEN", "CANVAS_SESSION_COOKIE", "LLM_MODEL")
     @classmethod
     def empty_to_none(cls, value: str | None) -> str | None:

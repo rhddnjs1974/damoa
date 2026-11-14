@@ -1,0 +1,293 @@
+"""본문 추출(app/integrations/extract)과 자동 분류(app/domain/classify) 테스트. 합성 데이터만."""
+
+from __future__ import annotations
+
+import io
+import uuid
+import zipfile
+from datetime import UTC, datetime
+
+from app.domain.classify import (
+    AssignmentRef,
+    CourseCandidate,
+    ItemRef,
+    TfIdf,
+    classify,
+    derive_aliases,
+    name_similarity,
+)
+from app.integrations.extract import extract_text
+
+
+def ts(*args: int) -> datetime:
+    return datetime(*args, tzinfo=UTC)
+
+
+# ---------------------------------------------------------------------------
+# 본문 추출
+# ---------------------------------------------------------------------------
+
+
+def make_zip(parts: dict[str, str]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, xml in parts.items():
+            z.writestr(name, xml)
+    return buf.getvalue()
+
+
+A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+HP = "http://www.hancom.co.kr/hwpml/2011/paragraph"
+
+
+def test_extract_pptx_in_slide_order() -> None:
+    slide = '<p:sld xmlns:p="p" xmlns:a="{a}"><a:p><a:r><a:t>{t}</a:t></a:r></a:p></p:sld>'
+    data = make_zip(
+        {
+            "ppt/slides/slide10.xml": slide.format(a=A, t="열 번째"),
+            "ppt/slides/slide2.xml": slide.format(a=A, t="명제 논리"),
+            "ppt/slides/slide1.xml": slide.format(a=A, t="이산수학 2주차"),
+            "ppt/theme/theme1.xml": slide.format(a=A, t="무시"),
+        }
+    )
+    out = extract_text("DM_강의02.pptx", data)
+    assert out.method == "pptx"
+    assert out.text.split("\n") == ["이산수학 2주차", "명제 논리", "열 번째"]
+
+
+def test_extract_docx_and_hwpx() -> None:
+    docx = make_zip({"word/document.xml": f'<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>행렬과 고유값</w:t></w:r></w:p></w:body></w:document>'})
+    assert extract_text("보고서.docx", docx).text == "행렬과 고유값"
+    hwpx = make_zip({"Contents/section0.xml": f'<hs:sec xmlns:hs="s" xmlns:hp="{HP}"><hp:p><hp:run><hp:t>술어 논리</hp:t></hp:run></hp:p></hs:sec>'})
+    out = extract_text("과제.hwpx", hwpx)
+    assert (out.method, out.text) == ("hwpx", "술어 논리")
+
+
+def test_extract_text_file_cp949_and_unknown_and_broken() -> None:
+    assert extract_text("메모.txt", "고유벡터".encode("cp949")).text == "고유벡터"
+    assert extract_text("사진.jpg", b"\xff\xd8\xff").method == "none"
+    broken = extract_text("깨짐.pptx", b"not a zip")
+    assert broken.method == "none" and broken.error == "BadZipFile"
+
+
+def minimal_pdf(text: str) -> bytes:
+    """글자 층이 있는 한 쪽짜리 PDF(합성)."""
+    stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode()
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = io.BytesIO()
+    out.write(b"%PDF-1.4\n")
+    offsets = []
+    for i, body in enumerate(objects, 1):
+        offsets.append(out.tell())
+        out.write(b"%d 0 obj\n" % i + body + b"\nendobj\n")
+    xref = out.tell()
+    out.write(b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1))
+    for off in offsets:
+        out.write(b"%010d 00000 n \n" % off)
+    out.write(b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref))
+    return out.getvalue()
+
+
+def test_extract_pdf_text_layer() -> None:
+    out = extract_text("linear.pdf", minimal_pdf("Eigenvalue and eigenvector of a matrix"))
+    assert out.method == "pdf"
+    assert "Eigenvalue" in out.text
+
+
+# ---------------------------------------------------------------------------
+# 분류
+# ---------------------------------------------------------------------------
+
+FALL = (ts(2026, 9, 1), ts(2026, 12, 20))
+SPRING = (ts(2026, 3, 2), ts(2026, 6, 20))
+
+
+def course(name: str, *, items: list[ItemRef] | None = None, assignments: list[AssignmentRef] | None = None,
+           profile: str = "", term: tuple[datetime, datetime] = FALL, term_name: str = "2026년 2학기") -> CourseCandidate:
+    base = name.rsplit(" ", 1)[0] if name.endswith("분반") else name
+    return CourseCandidate(
+        id=uuid.uuid4(), name=name, base_name=base, term_name=term_name, term_start=term[0], term_end=term[1],
+        is_current=term == FALL, items=items or [], assignments=assignments or [],
+        profile_text=" ".join([name, *(i.title for i in items or []), *(a.title for a in assignments or []), profile]),
+    )
+
+
+def setup_courses() -> tuple[list[CourseCandidate], TfIdf]:
+    dm = course("이산수학 01분반", items=[ItemRef(f"DM_강의{n:02d}-{t}", n) for n, t in
+                                       [(1, "명제논리"), (2, "술어논리"), (3, "증명방법"), (4, "집합")]],
+                profile="명제 논리 진리표 술어 한정기호 증명 귀납법 집합 함수")
+    ml = course("머신러닝프로젝트 01분반", items=[ItemRef("1주차 오리엔테이션", 1), ItemRef("팀 프로젝트 제안서 양식", 3)],
+                assignments=[AssignmentRef("프로젝트 제안서 제출", ts(2026, 10, 2, 14))],
+                profile="데이터셋 학습 모델 정확도 손실함수 신경망 하이퍼파라미터")
+    cg = course("컴퓨터그래픽스 01분반", items=[ItemRef("Lecture 05 Transformations", 5)],
+                assignments=[AssignmentRef("HW2 렌더링", ts(2026, 11, 20, 14))],
+                profile="렌더링 셰이더 변환 행렬 투영 래스터화 조명 OpenGL")
+    la = course("선형대수학 03분반", term=SPRING, term_name="2026년 1학기", profile="행렬 고유값 고유벡터 벡터공간 기저 차원")
+    cands = [dm, ml, cg, la]
+    derive_aliases(cands)
+    return cands, TfIdf({str(c.id): c.profile_text for c in cands})
+
+
+def by_name(cands: list[CourseCandidate], prefix: str) -> CourseCandidate:
+    return next(c for c in cands if c.name.startswith(prefix))
+
+
+def test_three_files_from_different_courses_go_to_their_courses() -> None:
+    cands, tfidf = setup_courses()
+    when = ts(2026, 9, 25)
+    a = classify("이산수학_3주차_필기.pdf", "", when, cands, tfidf)
+    b = classify("DM_강의02-술어논리.pdf", "술어 논리와 한정기호", when, cands, tfidf)
+    c = classify("scan_0012.pdf", "신경망 학습에서 손실함수와 정확도를 비교한 데이터셋 실험", when, cands, tfidf)
+
+    assert a.course_id == by_name(cands, "이산수학").id and a.week_no == 3
+    assert a.week_reason == "파일 이름의 3주차"
+    assert b.course_id == by_name(cands, "이산수학").id and b.week_no == 2  # 항목 'DM_강의02'의 주차
+    assert c.course_id == by_name(cands, "머신러닝").id
+    assert any("본문" in r for r in c.reasons)
+    assert len({a.course_id, c.course_id}) == 2
+
+
+def test_alias_from_eclass_item_prefix() -> None:
+    cands, tfidf = setup_courses()
+    assert by_name(cands, "이산수학").aliases == {"dm"}
+    s = classify("dm hw1.pdf", "", ts(2026, 10, 1), cands, tfidf)
+    assert s.course_id == by_name(cands, "이산수학").id
+    assert any("'DM'" in r for r in s.reasons)
+
+
+def test_partial_course_name() -> None:
+    cands, tfidf = setup_courses()
+    s = classify("머신러닝_발표자료.pptx", "", ts(2026, 10, 5), cands, tfidf)
+    assert s.course_id == by_name(cands, "머신러닝").id
+    assert any("과목명 일부" in r for r in s.reasons)
+
+
+def test_date_picks_the_term_when_content_fits_two_terms() -> None:
+    cands, tfidf = setup_courses()
+    text = "변환 행렬과 투영"  # 그래픽스(2학기)와 선형대수(1학기) 둘 다 '행렬'
+    fall = classify("notes.pdf", text, ts(2026, 10, 10), cands, tfidf)
+    assert fall.course_id == by_name(cands, "컴퓨터그래픽스").id
+    spring = classify("notes.pdf", "행렬 고유값 고유벡터", ts(2026, 4, 10), cands, tfidf)
+    assert spring.course_id == by_name(cands, "선형대수").id
+    assert spring.week_no == 6  # 3/2 시작 → 4/10은 6주차
+    assert spring.week_reason == "파일 날짜 기준 학기 6주차"
+
+
+def test_due_date_alone_is_only_a_hint_not_a_placement() -> None:
+    """마감이 가까운 과목이 하나뿐이어도 그것만으로는 넣지 않는다(잘못 넣으면 파일이 숨는다). 힌트로만."""
+    cands, tfidf = setup_courses()
+    s = classify("IMG_2041.jpg", "", ts(2026, 11, 18), cands, tfidf)
+    assert s.course_id is None
+    assert s.ranking[0].course_id == by_name(cands, "컴퓨터그래픽스").id
+    assert "가장 가까운 과목: 컴퓨터그래픽스 01분반" in s.reasons[1]
+    # 다른 근거(파일 이름의 과목명 일부)가 있으면 마감 근처가 더해진다
+    t = classify("그래픽스_HW.jpg", "", ts(2026, 11, 18), cands, tfidf)
+    assert t.course_id == by_name(cands, "컴퓨터그래픽스").id
+    assert any("마감 근처" in r for r in t.reasons)
+
+
+def test_no_evidence_means_unclassified() -> None:
+    cands, tfidf = setup_courses()
+    s = classify("IMG_0001.jpg", "", ts(2026, 9, 10), cands, tfidf)
+    assert s.course_id is None and s.confidence == 0.0
+    assert s.reasons[0].startswith("확실한 근거를 찾지 못해")
+
+
+def test_name_similarity_penalizes_different_numbers() -> None:
+    assert name_similarity("DM_강의02-술어논리", "DM_강의02-술어논리") == 1.0
+    assert name_similarity("DM_강의02", "DM_강의02-술어논리") > name_similarity("DM_강의03", "DM_강의02-술어논리")
+
+
+def test_confidence_drops_when_two_courses_are_close() -> None:
+    cands, tfidf = setup_courses()
+    clear = classify("이산수학_필기.pdf", "", ts(2026, 9, 25), cands, tfidf)
+    mixed = classify("이산수학_머신러닝_비교.pdf", "", ts(2026, 9, 25), cands, tfidf)
+    assert clear.confidence > mixed.confidence
+
+
+def test_alias_with_digits_glued_like_cg01() -> None:
+    cg = course("컴퓨터그래픽스 01분반", items=[ItemRef(f"cg0{n}_topic", n) for n in range(1, 5)])
+    other = course("이산수학 01분반", items=[ItemRef("1주차", 1)])
+    derive_aliases([cg, other])
+    assert cg.aliases == {"cg"}
+    s = classify("cg05_transform.pdf", "", ts(2026, 10, 1), [cg, other], TfIdf({str(cg.id): "", str(other.id): ""}))
+    assert s.course_id == cg.id
+
+
+def test_term_windows_fill_missing_end_and_use_semester_anchor() -> None:
+    from app.domain.classify.loader import term_windows
+    from app.domain.models import Season, Term
+
+    def term(name: str, season: Season, year: int, start: datetime) -> Term:
+        return Term(id=uuid.uuid4(), user_id=uuid.uuid4(), name=name, season=season, year=year, start_at=start, sort_key=0)
+
+    spring = term("2026년 1학기", Season.SPRING, 2026, ts(2026, 2, 22, 15))
+    summer = term("2026년 하계계절학기", Season.SUMMER, 2026, ts(2026, 6, 21, 15))
+    fall = term("2026년 2학기", Season.FALL, 2026, ts(2026, 8, 18, 15))
+    w = term_windows([fall, summer, spring])
+
+    assert w[spring.id].end == ts(2026, 6, 21, 15) - __import__("datetime").timedelta(seconds=1)  # 다음 학기 전까지
+    assert w[summer.id].end == ts(2026, 6, 21, 15) + __import__("datetime").timedelta(weeks=8)  # 계절학기 8주
+    assert w[fall.id].week_start == ts(2026, 8, 30, 15)  # 9/1(화)이 든 주의 월요일 0시(KST)
+    assert w[spring.id].week_start == ts(2026, 3, 1, 15)  # 3/2(월) 0시(KST)
+    cand = course("이산수학 01분반")
+    cand.week_start = w[fall.id].week_start
+    assert cand.week_of(ts(2026, 9, 1)) == 1 and cand.week_of(ts(2026, 11, 14)) == 11
+
+
+def test_name_similarity_regressions_from_real_titles() -> None:
+    """11/14 실제 eClass 제목으로 찾은 문제들."""
+    # 짧은 제목이 숫자가 다른데 더 비슷하게 나오던 문제
+    assert name_similarity("DM_강의02", "DM_강의02-술어논리") > name_similarity("DM_강의02", "DM_강의04-수")
+    # 파일 이름이 긴 과제 제목을 줄여 쓴 경우(이어진 포함)
+    assert name_similarity("Project02_lighting", "Project02 - lighting on a textured walking cubeman") >= 0.7
+    # 긴 제목 여기저기에 흩어진 글자는 포함으로 보지 않음
+    assert name_similarity("design_doc", "Design Practice: Program Flowchart & Pseudocode") < 0.7
+    assert name_similarity("design_doc", "c11_design") < 0.7
+
+
+# --- 11/14 리뷰에서 확인된 문제들 ---------------------------------------------
+
+
+def test_generic_week_module_names_do_not_cause_an_arbitrary_placement() -> None:
+    """모든 과목에 '3주차' 모듈이 있으면 '3주차_필기'는 어느 과목인지 알 수 없다 → 넣지 않는다."""
+    a = course("이산수학 01분반", items=[ItemRef(f"{n}주차", n) for n in range(1, 6)])
+    b = course("컴퓨터그래픽스 01분반", items=[ItemRef(f"{n}주차", n) for n in range(1, 6)])
+    s = classify("3주차_필기.pdf", "", ts(2026, 9, 20), [a, b], TfIdf({str(a.id): "", str(b.id): ""}))
+    assert s.course_id is None and s.week_no == 3
+
+
+def test_exact_tie_is_not_auto_applied() -> None:
+    a = course("물리 01분반")
+    b = course("물리 02분반")
+    s = classify("물리_정리.pdf", "", ts(2026, 9, 20), [a, b], TfIdf({str(a.id): "", str(b.id): ""}))
+    assert s.course_id is None
+    assert s.reasons[0].startswith("여러 과목이 같은 근거로 맞아")
+
+
+def test_longer_course_name_wins_over_its_substring() -> None:
+    lecture = course("일반물리(1) 02분반")
+    lab = course("일반물리실험(1) 03분반")
+    s = classify("일반물리실험 보고서.pdf", "", ts(2026, 9, 20), [lecture, lab], TfIdf({str(lecture.id): "", str(lab.id): ""}))
+    assert s.course_id == lab.id
+
+
+def test_short_generic_name_does_not_match_long_title_containing_it() -> None:
+    assert name_similarity("report", "Final report on graphics pipeline and shading") < 0.7
+
+
+def test_hwpx_text_after_inline_tab_is_kept() -> None:
+    xml = f'<hs:sec xmlns:hs="s" xmlns:hp="{HP}"><hp:p><hp:run><hp:t>앞<hp:tab/>뒤<hp:lineBreak/>끝</hp:t></hp:run></hp:p></hs:sec>'
+    out = extract_text("a.hwpx", make_zip({"Contents/section0.xml": xml}))
+    assert out.text == "앞 뒤 끝"
+
+
+def test_single_word_filename_does_not_match_title_containing_it() -> None:
+    assert name_similarity("report", "Mid-term Report") < 0.7

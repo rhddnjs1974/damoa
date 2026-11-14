@@ -84,8 +84,9 @@
 |---|---|---|---|
 | LMS 중립 공통 모델 | Canvas·Moodle 어느 쪽에서 와도 같은 형태로 저장하는 학기·과목·과제·제출물·파일·산출물·프로젝트·프로필 모델 | `backend/app/domain/models/` (+ 어댑터 인터페이스·DTO 정의 `backend/app/integrations/lms/base.py`) | 구현됨 (모델·마이그레이션·테스트) |
 | 학기명 정규화 | "2025년 2학기", "2026년 하계계절학기" 같은 원문을 연도·학기 구분·정렬 키로 변환 | `backend/app/domain/normalize/` | 구현됨 |
-| 동기화·중복 제거 | LMS에서 가져온 데이터를 `source + external_id` 기준으로 새로 넣거나 갱신 | `backend/app/domain/services/lms_sync.py` | 구현됨 (서비스·테스트). 동기화를 부르는 API·화면은 예정 |
-| 자동 분류 | 업로드한 파일을 과목·주차로 제안 | `backend/app/domain/services/` | 예정. M2 기록 테이블과 기록 함수(`metrics.py`)만 있음 |
+| 동기화·중복 제거 | LMS에서 가져온 데이터를 `source + external_id` 기준으로 새로 넣거나 갱신 | `backend/app/domain/services/lms_sync.py`, `backend/app/api/sync.py` | 구현됨 (서비스·API·화면, 11/14) |
+| 자동 분류 | 업로드한 파일을 과목·주차로 분류(규칙 + 내용 유사도, AI 없음). 근거를 화면에 보여 주고 사용자가 고치면 M2에 기록 | `backend/app/domain/classify/`, `backend/app/domain/services/uploads.py`, `backend/app/api/files.py` | 구현됨 (11/14). 설명은 `docs/classification.md` |
+| 본문 추출 | 업로드 파일에서 글자 추출. PDF는 pypdf(외부, BSD-3-Clause), PPTX·DOCX·HWPX는 zip 안 XML을 직접 읽음 | `backend/app/integrations/extract/` | 구현됨 (11/14) |
 | 검색 | 지난 학기 자료 찾기 | `backend/app/domain/services/`, `backend/app/api/` | 예정. M3 기록 테이블과 기록 함수(`metrics.py`)만 있음 |
 | 산출물 도구 | 과목에 귀속되는 단어장(퀴즈 포함), 순서도·마인드맵 | `backend/app/domain/`, `frontend/src/` | 모델만 (`artifacts`, `vocab_cards`, `quiz_attempts`) |
 | 프로필 생성 | 수상·자격증·어학 점수와 프로젝트·산출물을 모은 공개 프로필 | `backend/app/domain/`, `frontend/src/` | 모델만 (`profile_items`, `projects`, `public_profiles`, 각 `is_public`) |
@@ -123,7 +124,7 @@ flowchart LR
 | 지표 | 무엇을 기록하나 | 저장 위치(테이블) | 기록하는 코드 |
 |---|---|---|---|
 | M1 동기화 정확도 | 동기화 1회마다 가져온 과목·과제·제출물·모듈 개수, 오류. 사람이 eClass 화면에서 직접 센 값을 함께 저장해 비교 | `sync_runs` | `app/domain/services/lms_sync.py` (구현됨) |
-| M2 자동 분류 정확도 | 업로드 파일마다 시스템이 제안한 과목·주차, 방법·신뢰도, 사용자가 최종 확정한 과목·주차와 수락 여부 | `classification_events` | `app/domain/services/metrics.py`의 기록 함수(구현됨). 분류 기능 자체는 예정 |
+| M2 자동 분류 정확도 | 업로드 파일마다 시스템이 제안한 과목·주차, 방법·신뢰도, 사용자가 최종 확정한 과목·주차와 수락 여부 | `classification_events` | 업로드 때 제안 기록, 사용자가 고치거나 확정할 때 확정값 기록(`app/domain/services/uploads.py`). 수정률 계산 `classification_summary`, API `GET /api/metrics/classification` (11/14 구현) |
 | M3 검색 성공률·소요 시간 | 검색어, 결과 수, 클릭한 결과, 시작·종료 시각과 소요 시간, 성공 여부, 실험 구분 태그(예: 구글 드라이브 비교 실험) | `search_events` | `app/domain/services/metrics.py`의 기록 함수(구현됨). 검색 기능 자체는 예정 |
 | M4 운영 비용 | AI 호출마다 기능 이름, 제공사·모델, 입력·출력 토큰, 비용, 지연 시간, 성공 여부. 저장 용량 비용은 업로드 파일 크기 합(`files.size_bytes`)으로 계산 | `ai_usage_logs`, `files` | `app/integrations/llm/`이 토큰 수를 돌려주고 단가로 비용을 계산하며, `app/domain/services/ai_usage.py`의 `call_llm`이 저장(integrations는 DB를 쓰지 않으므로). LLM 호출은 `call_llm`만 하도록 테스트가 강제 |
 | (공통) 일반 사용 로그 | 화면·기능 사용 이벤트 | `event_logs` | `app/domain/services/` |

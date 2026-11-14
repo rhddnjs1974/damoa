@@ -75,6 +75,7 @@ EXPECTED_TABLES = {
     "submissions",
     "submission_files",
     "files",
+    "file_texts",  # 11/14 추가: 업로드 파일 본문(자동 분류·검색용)
     "artifacts",
     "vocab_cards",
     "quiz_attempts",

@@ -145,6 +145,7 @@ class ClassificationMethod(StrEnum):
     """업로드 파일의 과목·주차를 제안한 방법(M2)."""
 
     RULE = "rule"  # 파일명·날짜 규칙
+    RULE_SIMILARITY = "rule_similarity"  # 규칙 + 내용 유사도(자체 구현, app/domain/classify)
     AI = "ai"  # LLM
 
 

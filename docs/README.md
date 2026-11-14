@@ -4,6 +4,8 @@
 
 - `architecture.md`: 스택 제안(라이선스 포함), 외부 제공 vs 자체 구현 경계와 구현 상태, 지표 로그 위치
 - `data-model.md`: 공통 데이터 모델·ERD·Canvas 매핑·지표(M1~M4) 계산
+- `classification.md`: 업로드 자동 분류 방식과 수정률 지표
+- `eclass-measurements.md`: eClass 실측 기록(과목 수, 동기화 시간, 강의 자료 경로)
 - `lms-adapter.md`: LMS 어댑터 인터페이스, Canvas 매핑, Moodle 확장 계획
 - `licenses/`: 라이선스 원자료(도구가 만든 JSON 보고서, 프론트 제3자 고지). `scripts/check_licenses.py`가 갱신하며 손으로 고치지 않습니다
 - `handoff/`: 인수인계 문서와 진행 보고서. 날짜순입니다. 대체로 뒤 문서가 앞 문서를 교정하지만, 11/14 인수인계 6절의 "과목 수 50"은 첫 페이지만 센 값이라 틀렸습니다(실제 67, `eclass-measurements.md`)

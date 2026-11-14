@@ -12,3 +12,5 @@ httpx==0.28.1
 pg8000==1.31.6
 # FastAPI 파일 업로드(Form/UploadFile)에 필요
 python-multipart==0.0.32
+# PDF 본문 추출(업로드 자동 분류). BSD-3-Clause, 하위 의존성 없음. PPTX·DOCX·HWPX는 표준 라이브러리로 직접 읽음
+pypdf==7.1.0

@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import { getTerms, type Course, type Term } from '../api/client.ts'
 import SyncPanel from '../components/SyncPanel.tsx'
+import UploadDrop from '../components/UploadDrop.tsx'
 
 function CourseCard({ course }: { course: Course }) {
   let meta: string
@@ -13,7 +15,9 @@ function CourseCard({ course }: { course: Course }) {
   }
   return (
     <li className="course-card">
-      <span className="course-name">{course.name}</span>
+      <Link to={`/courses/${course.id}`} className="course-name">
+        {course.name}
+      </Link>
       <span className="course-meta">{meta}</span>
     </li>
   )
@@ -68,6 +72,7 @@ function CoursesPage() {
     <>
       <h1>과목</h1>
       <SyncPanel />
+      <UploadDrop />
       <section className="terms">{body}</section>
     </>
   )

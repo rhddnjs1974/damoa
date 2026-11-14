@@ -22,6 +22,7 @@ DOMAIN_ALLOWED_INTEGRATIONS = {
     "app.integrations.lms.base",  # LmsAdapter 인터페이스·DTO·오류
     "app.integrations.llm.base",  # LlmClient 인터페이스·LlmResult
     "app.integrations.llm.usage",  # 단가표·비용 계산(순수 함수)
+    "app.integrations.extract",  # 파일 본문 추출(바이트 → 글자, 순수 함수). pypdf 경계
 }
 # 외부 HTTP 라이브러리(최상위 패키지 이름)
 HTTP_LIBRARIES = {"httpx", "requests", "urllib3", "aiohttp", "http"}

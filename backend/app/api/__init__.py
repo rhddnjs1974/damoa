@@ -2,9 +2,10 @@
 
 from fastapi import APIRouter
 
-from app.api import courses, health, sync
+from app.api import courses, files, health, sync
 
 api_router = APIRouter()
 api_router.include_router(health.router)
 api_router.include_router(sync.router)
 api_router.include_router(courses.router)
+api_router.include_router(files.router)

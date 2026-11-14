@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from pathlib import Path
 
 from fastapi import Depends
 from sqlalchemy.orm import Session
@@ -28,6 +29,11 @@ def get_session_factory() -> SessionFactory:
 
 def get_adapter_factory() -> AdapterFactory:
     return lambda: get_adapter(LmsProvider.CANVAS, settings)
+
+
+def get_storage_dir() -> Path:
+    """업로드 실물을 두는 폴더(config가 backend/ 기준 절대 경로로 바꿔 둠)."""
+    return Path(settings.STORAGE_DIR)
 
 
 def get_lms_configured() -> bool:

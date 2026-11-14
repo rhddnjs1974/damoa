@@ -1,0 +1,222 @@
+"""파일 업로드 → 저장 → 본문 추출 → 자동 분류 → M2 기록 (자체 구현).
+
+- 실물은 storage_dir/uploads/<해시 앞 2자리>/<sha256><확장자>에 둔다. 같은 내용이면 실물은 하나만 두고
+  files 행은 따로 만든다(9절: 올릴 때 묻지 않고 전부 저장, 중복은 나중에 별도 탭에서 정리).
+- 분류 결과는 바로 파일에 적용한다(과목·학기·주차). 사용자가 고치면 correct_file()이 classification_events에
+  확정값을 남기고, 그 차이가 "자동 분류 수정률"(멘토 제안 지표)이 된다.
+- 분류를 못 한 파일도 이벤트를 남긴다(제안 = 없음). 사용자가 과목을 넣으면 수정으로 센다.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path, PurePath
+
+import sqlalchemy as sa
+from sqlalchemy.orm import Session
+
+from app.domain.classify import Suggestion, classify, load_candidates
+from app.domain.models import (
+    ClassificationEvent,
+    ClassificationMethod,
+    Course,
+    File,
+    FileOrigin,
+    FileText,
+    Source,
+    User,
+    utcnow,
+)
+from app.domain.normalize.term import MAX_WEEK_NO, MIN_WEEK_NO
+from app.domain.services.metrics import decide_classification, record_classification
+from app.integrations.extract import extract_text
+
+__all__ = [
+    "MAX_FILES_PER_REQUEST",
+    "MAX_UPLOAD_BYTES",
+    "UploadInput",
+    "UploadResult",
+    "confirm_file",
+    "correct_file",
+    "latest_event",
+    "store_uploads",
+]
+
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_FILES_PER_REQUEST = 30
+_SAFE_SUFFIX = re.compile(r"^\.[a-z0-9]{1,10}$")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
+@dataclass(frozen=True)
+class UploadInput:
+    filename: str
+    content_type: str | None
+    data: bytes
+    modified_at: datetime | None = None  # 브라우저가 알려 준 파일 수정 시각
+
+
+@dataclass
+class UploadResult:
+    file: File
+    text_method: str
+    text_chars: int
+    event: ClassificationEvent
+    suggestion: Suggestion
+    duplicate_of: File | None
+
+
+def clean_filename(name: str) -> str:
+    """경로를 떼고(윈도우 \\ 포함) 제어 문자를 지운 표시용 이름."""
+    base = re.split(r"[\\/]", name or "")[-1]
+    base = _CONTROL.sub("", base).strip()
+    return base[:255] or "(이름 없음)"
+
+
+def _storage_key(sha256: str, filename: str) -> str:
+    suffix = PurePath(filename).suffix.lower()
+    if not _SAFE_SUFFIX.match(suffix):
+        suffix = ""
+    return f"uploads/{sha256[:2]}/{sha256}{suffix}"
+
+
+def _write_blob(storage_dir: Path, key: str, data: bytes) -> None:
+    path = storage_dir / key
+    if path.exists():
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + f".{uuid.uuid4().hex}.tmp")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+
+
+def _file_date(modified_at: datetime | None, now: datetime) -> datetime:
+    """브라우저가 준 수정 시각이 그럴듯하면 쓰고, 아니면 지금."""
+    if modified_at is None or modified_at.tzinfo is None:
+        return now
+    if datetime(2000, 1, 1, tzinfo=modified_at.tzinfo) <= modified_at <= now + timedelta(days=1):
+        return modified_at
+    return now
+
+
+def store_uploads(
+    session: Session,
+    user: User,
+    uploads: Sequence[UploadInput],
+    storage_dir: Path,
+    now: datetime | None = None,
+) -> list[UploadResult]:
+    """여러 파일을 한 번에 저장·분류하고 commit한다. 후보(과목 프로필)는 한 번만 만든다."""
+    if len(uploads) > MAX_FILES_PER_REQUEST:
+        raise ValueError(f"한 번에 {MAX_FILES_PER_REQUEST}개까지 올릴 수 있습니다")
+    for item in uploads:
+        if len(item.data) > MAX_UPLOAD_BYTES:
+            raise ValueError(f"'{clean_filename(item.filename)}'이(가) {MAX_UPLOAD_BYTES // (1024 * 1024)}MB를 넘습니다")
+    now = now or utcnow()
+    candidates, tfidf = load_candidates(session, user.id, now)
+    courses = {c.id: c for c in session.scalars(sa.select(Course).where(Course.user_id == user.id)).all()}
+
+    results: list[UploadResult] = []
+    for item in uploads:
+        filename = clean_filename(item.filename)
+        sha = hashlib.sha256(item.data).hexdigest()
+        key = _storage_key(sha, filename)
+        _write_blob(storage_dir, key, item.data)
+        duplicate = session.scalars(
+            sa.select(File).where(File.user_id == user.id, File.sha256 == sha).order_by(File.created_at).limit(1)
+        ).first()
+
+        extracted = extract_text(filename, item.data)
+        suggestion = classify(filename, extracted.text, _file_date(item.modified_at, now), candidates, tfidf)
+        course = courses.get(suggestion.course_id) if suggestion.course_id is not None else None
+
+        file = File(
+            user_id=user.id,
+            origin=FileOrigin.USER_UPLOAD,
+            source=Source.MANUAL,
+            filename=filename,
+            content_type=(item.content_type or None) and item.content_type[:255],
+            size_bytes=len(item.data),
+            storage_key=key,
+            sha256=sha,
+            course_id=course.id if course is not None else None,
+            term_id=course.term_id if course is not None else None,
+            week_no=suggestion.week_no if course is not None else None,
+        )
+        session.add(file)
+        session.flush()
+        session.add(
+            FileText(
+                file_id=file.id,
+                method=extracted.method,
+                text=extracted.text,
+                char_count=extracted.char_count,
+                truncated=extracted.truncated,
+                error=extracted.error,
+            )
+        )
+        event = record_classification(
+            session,
+            user_id=user.id,
+            method=ClassificationMethod.RULE_SIMILARITY,
+            file_id=file.id,
+            suggested_course_id=file.course_id,
+            suggested_week=file.week_no,
+            confidence=suggestion.confidence if course is not None else None,
+        )
+        results.append(UploadResult(file, extracted.method, extracted.char_count, event, suggestion, duplicate))
+    session.commit()
+    return results
+
+
+def latest_event(session: Session, file: File) -> ClassificationEvent | None:
+    return session.scalars(
+        sa.select(ClassificationEvent)
+        .where(ClassificationEvent.file_id == file.id)
+        .order_by(ClassificationEvent.created_at.desc())
+        .limit(1)
+    ).first()
+
+
+def _check_week(week_no: int | None) -> None:
+    if week_no is not None and not MIN_WEEK_NO <= week_no <= MAX_WEEK_NO:
+        raise ValueError(f"주차는 {MIN_WEEK_NO}~{MAX_WEEK_NO} 사이여야 합니다")
+
+
+def correct_file(
+    session: Session, user: User, file: File, course_id: uuid.UUID | None, week_no: int | None
+) -> ClassificationEvent:
+    """사용자가 과목·주차를 정함(수락이든 수정이든). 제안과 다르면 accepted=False → 수정률에 들어간다."""
+    if file.user_id != user.id:
+        raise ValueError("다른 사용자의 파일입니다")
+    _check_week(week_no)
+    if course_id is not None:
+        course = session.get(Course, course_id)
+        if course is None or course.user_id != user.id:
+            raise ValueError("과목을 찾을 수 없습니다")
+    event = latest_event(session, file)
+    if event is None:
+        # 자동 분류를 거치지 않은 파일(예: 예전 데이터): 제안 = 그때의 분류로 보고 기록을 만든다
+        event = record_classification(
+            session,
+            user_id=user.id,
+            method=ClassificationMethod.RULE,
+            file_id=file.id,
+            suggested_course_id=file.course_id,
+            suggested_week=file.week_no,
+        )
+    decide_classification(session, event, final_course_id=course_id, final_week=week_no)
+    if course_id is None:
+        file.term_id = None
+    session.commit()
+    return event
+
+
+def confirm_file(session: Session, user: User, file: File) -> ClassificationEvent:
+    """지금 놓인 자리 그대로 확정("맞아요"). 아직 안 고쳤다면 = 제안 수락."""
+    return correct_file(session, user, file, file.course_id, file.week_no)

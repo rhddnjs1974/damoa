@@ -86,6 +86,7 @@
 | httpx | 0.28.1 | BSD-3-Clause | 가능 | Canvas REST API 호출 | 런타임 |
 | pg8000 | 1.31.6 | BSD-3-Clause | 가능 | PostgreSQL 드라이버 (LGPL인 psycopg 대신) | 런타임 |
 | python-multipart | 0.0.32 | Apache-2.0 | 가능 | 파일 업로드 파싱 | 런타임 |
+| pypdf | 7.1.0 | BSD-3-Clause | 가능 | 업로드한 PDF의 본문 추출(자동 분류). 하위 의존성 없음 | 런타임 |
 | pytest | 9.2.0 | MIT | 가능 | 테스트 | 개발 |
 | pip-licenses | 5.5.5 | MIT | 가능 | 라이선스 보고서 생성 | 개발 |
 
