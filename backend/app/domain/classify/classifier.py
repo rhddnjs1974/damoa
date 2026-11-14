@@ -8,6 +8,7 @@
    그리고 사용자가 이미 그 과목에 넣어 둔 파일의 본문(쓸수록 좋아진다)
 5. 파일 날짜가 그 과목 학기 기간 안 / 그 과목 과제 마감 근처
 날짜 신호(5)는 다른 근거가 있을 때만 더한다. 날짜만으로는 같은 학기 과목 여럿을 구분할 수 없다.
+6. 같이 올린 파일(classify_batch): 분류 못 한 파일은 같은 묶음에서 확신 있게 넣은 파일을 따른다(조건은 아래)
 
 주차: 파일 이름의 "N주차" → 맞은 eClass 항목의 주차 → 맞은 과제 마감일 → 파일 날짜의 학기 주차 순.
 점수가 THRESHOLD보다 낮으면 분류하지 않는다(사용자가 직접 넣는다. 그것도 수정으로 센다).
@@ -50,6 +51,15 @@ DUE_WINDOW_BEFORE = timedelta(days=4)  # 마감 4일 전부터
 DUE_WINDOW_AFTER = timedelta(days=1)  # 마감 하루 뒤까지(늦은 제출)
 TERM_GRACE = timedelta(days=14)  # 학기 끝난 뒤 2주(기말 과제·정리)까지는 그 학기로 본다
 MAX_WEEK = 20
+# 같이 올린 파일(한 번에 끌어 놓은 묶음). 11/14 내 파일 dev 실측: 같은 묶음에서 확신 0.5 이상으로 넣은 파일이
+# 가리키는 과목은 분류 못 한 동료 파일의 정답과 26쌍 모두 일치. 확신이 낮은 파일까지 쓰면 36:16, 수정 시각
+# 10분 이내만으로는 29:17, 파일 이름 골격(Q1 ~ Q11)만으로는 0:9라 쓰지 않는다.
+# 다른 과목 파일을 섞어 올린 묶음(다운로드 폴더)에서는 확신 있는 파일 하나가 나머지를 끌어가 틀림이 6% → 36%가
+# 됐다. 그래서 확신 있는 파일이 묶음의 절반 이상이거나, 그 파일과 수정 시각이 가까운 파일만 넣는다
+BATCH_ANCHOR_CONFIDENCE = 0.5
+BATCH_MIN_SHARE = 0.5
+BATCH_NEAR = timedelta(minutes=60)
+BATCH_CONFIDENCE = 0.4  # 묶음 근거로만 넣은 파일의 확신도(화면에서 확인을 권하는 수준)
 
 _ALIAS_TOKEN = re.compile(r"^([A-Za-z]{2,6})\d{0,3}$")  # "DM", "MLP", "cg01" → cg
 _SPLIT = re.compile(r"[_\-\s\.]+")
@@ -347,3 +357,65 @@ def _pick_week(stem: str, c: CourseCandidate, s: _Score, file_date: datetime) ->
         if week is not None:
             return week, f"파일 날짜 기준 학기 {week}주차"
     return None, None
+
+
+@dataclass(frozen=True)
+class BatchFile:
+    filename: str
+    text: str
+    file_date: datetime
+
+
+def classify_batch(
+    files: Sequence[BatchFile],
+    candidates: Sequence[CourseCandidate],
+    tfidf: TfIdf | None = None,
+) -> list[Suggestion]:
+    """한 번에 올린 파일 묶음을 분류한다. 먼저 하나씩 분류하고, 묶음 근거를 더한다."""
+    results = [classify(f.filename, f.text, f.file_date, candidates, tfidf) for f in files]
+    return apply_batch_context(files, results, candidates)
+
+
+def apply_batch_context(
+    files: Sequence[BatchFile],
+    results: Sequence[Suggestion],
+    candidates: Sequence[CourseCandidate],
+) -> list[Suggestion]:
+    """같이 올린 파일 중 확신 있게 넣은 파일이 모두 한 과목을 가리키면, 분류 못 한 파일도 그 과목에 넣는다.
+
+    사진·압축 파일처럼 본문이 없는 파일은 혼자서는 근거가 없지만, 같은 폴더에서 함께 끌어 놓은 강의 자료가
+    있으면 같은 과목일 가능성이 높다. 다만 다음 중 하나일 때만 넣는다.
+    - 확신 있는 파일이 묶음의 절반 이상(한 과목 폴더를 통째로 끌어 놓은 경우)
+    - 확신 있는 파일과 수정 시각이 BATCH_NEAR 이내(같은 때 만든·받은 파일)
+    확신 있는 파일들이 서로 다른 과목을 가리키면(여러 과목을 섞어 올림) 아무것도 바꾸지 않는다.
+    """
+    out = list(results)
+    anchor_idx = [i for i, r in enumerate(results) if r.course_id is not None and r.confidence >= BATCH_ANCHOR_CONFIDENCE]
+    if not anchor_idx or len({results[i].course_id for i in anchor_idx}) != 1:
+        return out
+    course = next(c for c in candidates if c.id == results[anchor_idx[0]].course_id)
+    whole_batch = len(anchor_idx) / len(results) >= BATCH_MIN_SHARE
+    for i, (f, r) in enumerate(zip(files, results, strict=True)):
+        if r.course_id is not None:
+            continue
+        near = [j for j in anchor_idx if abs(files[j].file_date - f.file_date) <= BATCH_NEAR]
+        if not (whole_batch or near):
+            continue
+        stem = PurePath(f.filename).stem
+        week, week_reason = _pick_week(stem, course, _Score(), f.file_date)
+        if whole_batch:
+            reason = f"같이 올린 파일 {len(results)}개 중 {len(anchor_idx)}개가 {course.name}(으)로 분류되어 함께 넣었습니다"
+        else:
+            reason = f"같이 올린 파일 중 수정 시각이 가까운 '{files[near[0]].filename}'이(가) {course.name}(으)로 분류되어 함께 넣었습니다"
+        reasons = [reason]
+        out[i] = Suggestion(
+            course_id=course.id,
+            course_name=course.name,
+            week_no=week,
+            confidence=BATCH_CONFIDENCE,
+            score=r.score,
+            reasons=reasons,
+            week_reason=week_reason,
+            ranking=r.ranking,
+        )
+    return out

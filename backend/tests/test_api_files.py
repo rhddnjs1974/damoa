@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -138,6 +139,21 @@ def test_unclassified_file_goes_to_inbox_and_assigning_it_counts_as_correction(
     metric = api.get("/api/metrics/classification").json()
     assert metric["auto_classified"] == 0 and metric["corrected"] == 1
 
+
+
+def test_files_dropped_together_share_context(api: TestClient, session: Session, courses: dict[str, Course]) -> None:
+    """한 번에 올린 파일은 묶음으로 분류한다. 사진은 같이 올린 이산수학 자료를 따라간다."""
+    results = upload(
+        api,
+        [("이산수학_3주차_필기.txt", "귀납법 정리".encode()), ("Q1.jpg", b"\xff\xd8\xffjpeg")],
+        [ms(2026, 9, 16), ms(2026, 9, 16)],
+    )
+    photo = results[1]
+    assert photo["file"]["course_id"] == str(courses["dm"].id)
+    assert photo["suggestion"]["confidence"] == 0.4
+    assert "같이 올린 파일" in photo["suggestion"]["reasons"][0]
+    event = session.scalars(sa.select(ClassificationEvent).where(ClassificationEvent.file_id == uuid.UUID(photo["file"]["id"]))).one()
+    assert (event.suggested_course_id, event.confidence) == (courses["dm"].id, 0.4)
 
 def test_course_detail_shows_weeks_with_items_and_files(api: TestClient, courses: dict[str, Course]) -> None:
     upload(api, [("DM_강의02-술어논리.txt", "술어".encode())], [ms(2026, 9, 10)])

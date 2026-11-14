@@ -9,10 +9,12 @@ from datetime import UTC, datetime
 
 from app.domain.classify import (
     AssignmentRef,
+    BatchFile,
     CourseCandidate,
     ItemRef,
     TfIdf,
     classify,
+    classify_batch,
     derive_aliases,
     name_similarity,
 )
@@ -328,3 +330,52 @@ def test_course_name_in_document_head() -> None:
     s = classify("report_final.pdf", "2026학년도 1학기 운영체제 프로젝트 1 보고서\n...", ts(2026, 10, 1), [os_course, other], tf)
     assert s.course_id == os_course.id
     assert any("본문 첫 부분에 과목명" in r for r in s.reasons)
+
+
+# --- 같이 올린 파일(묶음) -----------------------------------------------------
+
+
+def test_photos_dropped_with_course_files_follow_them() -> None:
+    """한 과목 폴더를 통째로 끌어 놓으면, 본문 없는 사진도 확신 있게 분류된 동료를 따라간다."""
+    cands, tfidf = setup_courses()
+    dm = by_name(cands, "이산수학")
+    files = [
+        BatchFile("이산수학_3주차_필기.pdf", "", ts(2026, 9, 16)),
+        BatchFile("DM_강의02-술어논리.pdf", "술어 논리", ts(2026, 9, 10)),
+        BatchFile("Q1.png", "", ts(2026, 10, 20)),
+    ]
+    a, b, photo = classify_batch(files, cands, tfidf)
+    assert a.course_id == b.course_id == dm.id
+    assert photo.course_id == dm.id and photo.confidence == 0.4
+    assert photo.reasons == ["같이 올린 파일 3개 중 2개가 이산수학 01분반(으)로 분류되어 함께 넣었습니다"]
+    assert photo.week_no == 8 and photo.week_reason == "파일 날짜 기준 학기 8주차"
+    # 혼자 올리면 근거가 없다
+    assert classify("Q1.png", "", ts(2026, 10, 20), cands, tfidf).course_id is None
+
+
+def test_mixed_batch_does_not_drag_other_files() -> None:
+    """여러 과목 파일을 섞어 올리면(확신 있는 파일이 서로 다른 과목) 묶음 근거를 쓰지 않는다."""
+    cands, tfidf = setup_courses()
+    files = [
+        BatchFile("이산수학_3주차_필기.pdf", "", ts(2026, 9, 16)),
+        BatchFile("scan_0012.pdf", "신경망 학습에서 손실함수와 정확도를 비교한 데이터셋 실험", ts(2026, 9, 16)),
+        BatchFile("IMG_0001.jpg", "", ts(2026, 9, 16)),
+    ]
+    a, b, photo = classify_batch(files, cands, tfidf)
+    assert {a.course_id, b.course_id} == {by_name(cands, "이산수학").id, by_name(cands, "머신러닝").id}
+    assert photo.course_id is None
+
+
+def test_one_anchor_in_a_big_batch_only_pulls_files_made_near_it() -> None:
+    """확신 있는 파일이 묶음의 절반이 안 되면, 그 파일과 수정 시각이 가까운 파일만 따라간다."""
+    cands, tfidf = setup_courses()
+    files = [
+        BatchFile("이산수학_3주차_필기.pdf", "", ts(2026, 9, 16, 10, 0)),
+        BatchFile("IMG_0001.jpg", "", ts(2026, 9, 16, 10, 40)),
+        BatchFile("IMG_0002.jpg", "", ts(2026, 9, 18)),
+        BatchFile("IMG_0003.jpg", "", ts(2026, 9, 20)),
+    ]
+    _, near, far1, far2 = classify_batch(files, cands, tfidf)
+    assert near.course_id == by_name(cands, "이산수학").id
+    assert "수정 시각이 가까운 '이산수학_3주차_필기.pdf'" in near.reasons[0]
+    assert far1.course_id is None and far2.course_id is None

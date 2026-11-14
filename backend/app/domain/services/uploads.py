@@ -20,7 +20,7 @@ from pathlib import Path, PurePath
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from app.domain.classify import Suggestion, classify, load_candidates
+from app.domain.classify import BatchFile, Suggestion, classify_batch, load_candidates
 from app.domain.models import (
     ClassificationEvent,
     ClassificationMethod,
@@ -111,7 +111,10 @@ def store_uploads(
     storage_dir: Path,
     now: datetime | None = None,
 ) -> list[UploadResult]:
-    """여러 파일을 한 번에 저장·분류하고 commit한다. 후보(과목 프로필)는 한 번만 만든다."""
+    """여러 파일을 한 번에 저장·분류하고 commit한다. 후보(과목 프로필)는 한 번만 만든다.
+
+    한 요청으로 온 파일은 사용자가 한 번에 끌어 놓은 묶음이므로 묶음으로 분류한다(classify_batch).
+    """
     if len(uploads) > MAX_FILES_PER_REQUEST:
         raise ValueError(f"한 번에 {MAX_FILES_PER_REQUEST}개까지 올릴 수 있습니다")
     for item in uploads:
@@ -121,9 +124,19 @@ def store_uploads(
     candidates, tfidf = load_candidates(session, user.id, now)
     courses = {c.id: c for c in session.scalars(sa.select(Course).where(Course.user_id == user.id)).all()}
 
+    filenames = [clean_filename(item.filename) for item in uploads]
+    extractions = [extract_text(name, item.data) for name, item in zip(filenames, uploads, strict=True)]
+    suggestions = classify_batch(
+        [
+            BatchFile(name, extracted.text, _file_date(item.modified_at, now))
+            for name, extracted, item in zip(filenames, extractions, uploads, strict=True)
+        ],
+        candidates,
+        tfidf,
+    )
+
     results: list[UploadResult] = []
-    for item in uploads:
-        filename = clean_filename(item.filename)
+    for item, filename, extracted, suggestion in zip(uploads, filenames, extractions, suggestions, strict=True):
         sha = hashlib.sha256(item.data).hexdigest()
         key = _storage_key(sha, filename)
         _write_blob(storage_dir, key, item.data)
@@ -131,8 +144,6 @@ def store_uploads(
             sa.select(File).where(File.user_id == user.id, File.sha256 == sha).order_by(File.created_at).limit(1)
         ).first()
 
-        extracted = extract_text(filename, item.data)
-        suggestion = classify(filename, extracted.text, _file_date(item.modified_at, now), candidates, tfidf)
         course = courses.get(suggestion.course_id) if suggestion.course_id is not None else None
 
         file = File(

@@ -3,11 +3,14 @@
 from app.domain.classify.classifier import (
     THRESHOLD,
     AssignmentRef,
+    BatchFile,
     CourseCandidate,
     ItemRef,
     Ranked,
     Suggestion,
+    apply_batch_context,
     classify,
+    classify_batch,
     derive_aliases,
 )
 from app.domain.classify.loader import load_candidates
@@ -16,12 +19,15 @@ from app.domain.classify.similarity import TfIdf, features, name_similarity, nor
 __all__ = [
     "THRESHOLD",
     "AssignmentRef",
+    "BatchFile",
     "CourseCandidate",
     "ItemRef",
     "Ranked",
     "Suggestion",
     "TfIdf",
+    "apply_batch_context",
     "classify",
+    "classify_batch",
     "derive_aliases",
     "features",
     "load_candidates",

@@ -21,6 +21,12 @@
   --show-wrong      틀린 파일과 고른 과목을 출력(파일 이름이 나오므로 남에게 보여 줄 때는 빼고 실행)
   --show-unclassified  분류 안 한 파일과 1위 후보를 출력
   --cache 경로.json   본문 추출 결과를 저장해 두고 다시 쓴다(분류기를 고치며 여러 번 돌릴 때). 본문이 들어 있으니 저장소 밖에 둘 것
+  --batch none|folder|mixed  한 번에 올리는 묶음을 어떻게 가정할지
+                    none: 하나씩 올림(기본)
+                    folder: 같은 폴더에서 고른 파일을 한 번에 끌어 놓음(폴더 이름은 분류기에 주지 않음)
+                    mixed: 같은 학기 여러 과목 파일을 섞어 --batch-size개씩 올림(다운로드 폴더를 한꺼번에 올리는 경우).
+                      묶음 근거가 다른 과목 파일을 끌어가지 않는지 보는 용도
+  --batch-size 5    mixed일 때 묶음 크기
 """
 
 from __future__ import annotations
@@ -28,6 +34,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import sys
 import time
 from collections import Counter, defaultdict
@@ -79,12 +86,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--show-wrong", action="store_true")
     parser.add_argument("--show-unclassified", action="store_true")
     parser.add_argument("--cache")
+    parser.add_argument("--batch", choices=["none", "folder", "mixed"], default="none")
+    parser.add_argument("--batch-size", type=int, default=5)
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
 
     from app.db import SessionLocal
-    from app.domain.classify import TfIdf, classify, load_candidates
+    from app.domain.classify import BatchFile, TfIdf, classify_batch, load_candidates
     from app.domain.services.demo import get_demo_user
     from app.integrations.extract import extract_text
 
@@ -124,6 +133,7 @@ def main(argv: list[str] | None = None) -> int:
                     "date": datetime.fromtimestamp(path.stat().st_mtime, tz=UTC),
                     "truth": by_name[course_name].id,
                     "truth_name": course_name,
+                    "term": by_name[course_name].term_name,
                 }
             )
     extract_s = time.perf_counter() - t0
@@ -134,34 +144,60 @@ def main(argv: list[str] | None = None) -> int:
 
     base_profiles = {c.id: c.profile_text for c in candidates}
 
+    def make_batches(items: list[dict]) -> list[list[dict]]:
+        if args.batch == "none":
+            return [[x] for x in items]
+        if args.batch == "folder":
+            groups: dict[Path, list[dict]] = defaultdict(list)
+            for x in items:
+                groups[x["path"].parent].append(x)
+            return list(groups.values())
+        rng = random.Random(20261114)
+        by_term: dict[str | None, list[dict]] = defaultdict(list)
+        for x in items:
+            by_term[x["term"]].append(x)
+        batches: list[list[dict]] = []
+        for term in sorted(by_term, key=str):
+            pool = by_term[term][:]
+            rng.shuffle(pool)
+            batches += [pool[i : i + args.batch_size] for i in range(0, len(pool), args.batch_size)]
+        return batches
+
     def run(mode: str) -> dict:
         for c in candidates:
             c.profile_text = base_profiles[c.id]
         tfidf = TfIdf({str(c.id): c.profile_text for c in candidates})
-        order = sorted(samples, key=lambda s: s["date"]) if mode == "learn" else samples
+        batches = make_batches(samples)
+        if mode == "learn":
+            batches = sorted(batches, key=lambda b: min(x["date"] for x in b))
         outcome: Counter[str] = Counter()
         per_course: dict[str, Counter[str]] = defaultdict(Counter)
         wrong: list[tuple[str, str, str]] = []
         unclassified: list[tuple[str, str, str]] = []
         t = time.perf_counter()
-        for i, s in enumerate(order):
-            result = classify(s["name"], s["text"], s["date"], candidates, tfidf)
-            if result.course_id is None:
-                kind = "unclassified"
-                hint = f"{result.ranking[0].course_name}({result.ranking[0].score})" if result.ranking else "-"
-                unclassified.append((s["truth_name"], str(s["path"].relative_to(root)), f"{s['method']} {len(s['text'])}자, 1위 {hint}"))
-            elif result.course_id == s["truth"]:
-                kind = "correct"
-            else:
-                kind = "wrong"
-                wrong.append((s["truth_name"], str(s["path"].relative_to(root)), result.course_name or ""))
-            outcome[kind] += 1
-            per_course[s["truth_name"]][kind] += 1
-            if mode == "learn" and s["text"]:
-                truth = next(c for c in candidates if c.id == s["truth"])
-                truth.profile_text += "\n" + s["text"][:20_000]
-                if (i + 1) % REBUILD_EVERY == 0:
-                    tfidf = TfIdf({str(c.id): c.profile_text for c in candidates})
+        added = 0
+        for batch in batches:
+            results = classify_batch([BatchFile(x["name"], x["text"], x["date"]) for x in batch], candidates, tfidf)
+            for s, result in zip(batch, results, strict=True):
+                if result.course_id is None:
+                    kind = "unclassified"
+                    hint = f"{result.ranking[0].course_name}({result.ranking[0].score})" if result.ranking else "-"
+                    unclassified.append((s["truth_name"], str(s["path"].relative_to(root)), f"{s['method']} {len(s['text'])}자, 1위 {hint}"))
+                elif result.course_id == s["truth"]:
+                    kind = "correct"
+                else:
+                    kind = "wrong"
+                    wrong.append((s["truth_name"], str(s["path"].relative_to(root)), result.course_name or ""))
+                outcome[kind] += 1
+                per_course[s["truth_name"]][kind] += 1
+            if mode == "learn":
+                for s in batch:
+                    added += 1  # 11/14 첫 측정과 같은 주기: 파일 수로 세고, 본문 있는 파일 차례에서만 다시 계산
+                    if s["text"]:
+                        truth = next(c for c in candidates if c.id == s["truth"])
+                        truth.profile_text += "\n" + s["text"][:20_000]
+                        if added % REBUILD_EVERY == 0:
+                            tfidf = TfIdf({str(c.id): c.profile_text for c in candidates})
         elapsed = time.perf_counter() - t
         return {"outcome": outcome, "per_course": per_course, "wrong": wrong, "unclassified": unclassified, "seconds": elapsed}
 
@@ -170,7 +206,7 @@ def main(argv: list[str] | None = None) -> int:
         o = r["outcome"]
         n = sum(o.values())
         placed = o["correct"] + o["wrong"]
-        print(f"\n== {label}")
+        print(f"\n== {label} | 묶음 {args.batch}")
         print(
             f"정답 {o['correct']}/{n} ({o['correct'] / n:.1%}) | 틀림 {o['wrong']} ({o['wrong'] / n:.1%}) | "
             f"분류 안 함 {o['unclassified']} ({o['unclassified'] / n:.1%}) | "
