@@ -1,0 +1,6 @@
+{
+  "status": "unauthorized",
+  "errors": [
+    {"message": "사용자에게 이 동작을 수행할 권한이 없음"}
+  ]
+}

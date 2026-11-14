@@ -1,0 +1,228 @@
+{
+  "@oxc-project/types@0.155.0": {
+    "licenses": "MIT",
+    "repository": "https://github.com/oxc-project/oxc",
+    "publisher": "Boshen and oxc contributors",
+    "path": "node_modules\\@oxc-project\\types",
+    "licenseFile": "node_modules\\@oxc-project\\types\\LICENSE"
+  },
+  "@oxlint/binding-win32-x64-msvc@1.90.0": {
+    "licenses": "MIT",
+    "repository": "https://github.com/oxc-project/oxc",
+    "publisher": "Boshen and oxc contributors",
+    "path": "node_modules\\@oxlint\\binding-win32-x64-msvc",
+    "licenseFile": "node_modules\\@oxlint\\binding-win32-x64-msvc\\README.md"
+  },
+  "@rolldown/binding-win32-x64-msvc@1.2.15": {
+    "licenses": "MIT",
+    "repository": "https://github.com/rolldown/rolldown",
+    "path": "node_modules\\@rolldown\\binding-win32-x64-msvc",
+    "licenseFile": "node_modules\\@rolldown\\binding-win32-x64-msvc\\README.md"
+  },
+  "@rolldown/pluginutils@1.0.1": {
+    "licenses": "MIT",
+    "repository": "https://github.com/rolldown/plugins",
+    "path": "node_modules\\@rolldown\\pluginutils",
+    "licenseFile": "node_modules\\@rolldown\\pluginutils\\LICENSE"
+  },
+  "@tanstack/query-core@5.105.0": {
+    "licenses": "MIT",
+    "repository": "https://github.com/TanStack/query",
+    "publisher": "tannerlinsley",
+    "path": "node_modules\\@tanstack\\query-core",
+    "licenseFile": "node_modules\\@tanstack\\query-core\\LICENSE"
+  },
+  "@tanstack/react-query@5.105.0": {
+    "licenses": "MIT",
+    "repository": "https://github.com/TanStack/query",
+    "publisher": "tannerlinsley",
+    "path": "node_modules\\@tanstack\\react-query",
+    "licenseFile": "node_modules\\@tanstack\\react-query\\LICENSE"
+  },
+  "@types/node@24.19.2": {
+    "licenses": "MIT",
+    "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+    "path": "node_modules\\@types\\node",
+    "licenseFile": "node_modules\\@types\\node\\LICENSE"
+  },
+  "@types/react-dom@19.3.0": {
+    "licenses": "MIT",
+    "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+    "path": "node_modules\\@types\\react-dom",
+    "licenseFile": "node_modules\\@types\\react-dom\\LICENSE"
+  },
+  "@types/react@19.3.0": {
+    "licenses": "MIT",
+    "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+    "path": "node_modules\\@types\\react",
+    "licenseFile": "node_modules\\@types\\react\\LICENSE"
+  },
+  "@typescript/typescript-win32-x64@7.0.2": {
+    "licenses": "Apache-2.0",
+    "repository": "https://github.com/microsoft/TypeScript",
+    "publisher": "Microsoft Corp.",
+    "path": "node_modules\\@typescript\\typescript-win32-x64",
+    "licenseFile": "node_modules\\@typescript\\typescript-win32-x64\\LICENSE"
+  },
+  "@vitejs/plugin-react@6.1.2": {
+    "licenses": "MIT",
+    "repository": "https://github.com/vitejs/vite-plugin-react",
+    "publisher": "Evan You",
+    "path": "node_modules\\@vitejs\\plugin-react",
+    "licenseFile": "node_modules\\@vitejs\\plugin-react\\LICENSE"
+  },
+  "cookie@1.1.1": {
+    "licenses": "MIT",
+    "repository": "https://github.com/jshttp/cookie",
+    "publisher": "Roman Shtylman",
+    "path": "node_modules\\cookie",
+    "licenseFile": "node_modules\\cookie\\LICENSE"
+  },
+  "csstype@3.2.3": {
+    "licenses": "MIT",
+    "repository": "https://github.com/frenic/csstype",
+    "publisher": "Fredrik Nicol",
+    "path": "node_modules\\csstype",
+    "licenseFile": "node_modules\\csstype\\LICENSE"
+  },
+  "detect-libc@2.1.2": {
+    "licenses": "Apache-2.0",
+    "repository": "https://github.com/lovell/detect-libc",
+    "publisher": "Lovell Fuller",
+    "path": "node_modules\\detect-libc",
+    "licenseFile": "node_modules\\detect-libc\\LICENSE"
+  },
+  "fdir@6.5.0": {
+    "licenses": "MIT",
+    "repository": "https://github.com/thecodrr/fdir",
+    "publisher": "thecodrr",
+    "path": "node_modules\\fdir",
+    "licenseFile": "node_modules\\fdir\\LICENSE"
+  },
+  "lightningcss-win32-x64-msvc@1.33.0": {
+    "licenses": "MPL-2.0",
+    "repository": "https://github.com/parcel-bundler/lightningcss",
+    "path": "node_modules\\lightningcss-win32-x64-msvc",
+    "licenseFile": "node_modules\\lightningcss-win32-x64-msvc\\LICENSE"
+  },
+  "lightningcss@1.33.0": {
+    "licenses": "MPL-2.0",
+    "repository": "https://github.com/parcel-bundler/lightningcss",
+    "path": "node_modules\\lightningcss",
+    "licenseFile": "node_modules\\lightningcss\\LICENSE"
+  },
+  "nanoid@3.3.20": {
+    "licenses": "MIT",
+    "repository": "https://github.com/ai/nanoid",
+    "publisher": "Andrey Sitnik",
+    "path": "node_modules\\nanoid",
+    "licenseFile": "node_modules\\nanoid\\LICENSE"
+  },
+  "oxlint@1.90.0": {
+    "licenses": "MIT",
+    "repository": "https://github.com/oxc-project/oxc",
+    "publisher": "Boshen and oxc contributors",
+    "path": "node_modules\\oxlint",
+    "licenseFile": "node_modules\\oxlint\\LICENSE"
+  },
+  "picocolors@1.1.1": {
+    "licenses": "ISC",
+    "repository": "https://github.com/alexeyraspopov/picocolors",
+    "publisher": "Alexey Raspopov",
+    "path": "node_modules\\picocolors",
+    "licenseFile": "node_modules\\picocolors\\LICENSE"
+  },
+  "picomatch@4.0.7": {
+    "licenses": "MIT",
+    "repository": "https://github.com/micromatch/picomatch",
+    "publisher": "Jon Schlinkert",
+    "path": "node_modules\\picomatch",
+    "licenseFile": "node_modules\\picomatch\\LICENSE"
+  },
+  "postcss@8.5.32": {
+    "licenses": "MIT",
+    "repository": "https://github.com/postcss/postcss",
+    "publisher": "Andrey Sitnik",
+    "path": "node_modules\\postcss",
+    "licenseFile": "node_modules\\postcss\\LICENSE"
+  },
+  "react-dom@19.3.1": {
+    "licenses": "MIT",
+    "repository": "https://github.com/react/react",
+    "path": "node_modules\\react-dom",
+    "licenseFile": "node_modules\\react-dom\\LICENSE"
+  },
+  "react-router-dom@7.18.5": {
+    "licenses": "MIT",
+    "repository": "https://github.com/remix-run/react-router",
+    "publisher": "Remix Software",
+    "path": "node_modules\\react-router-dom",
+    "licenseFile": "node_modules\\react-router-dom\\LICENSE.md"
+  },
+  "react-router@7.18.5": {
+    "licenses": "MIT",
+    "repository": "https://github.com/remix-run/react-router",
+    "publisher": "Remix Software",
+    "path": "node_modules\\react-router",
+    "licenseFile": "node_modules\\react-router\\LICENSE.md"
+  },
+  "react@19.3.1": {
+    "licenses": "MIT",
+    "repository": "https://github.com/react/react",
+    "path": "node_modules\\react",
+    "licenseFile": "node_modules\\react\\LICENSE"
+  },
+  "rolldown@1.2.15": {
+    "licenses": "MIT",
+    "repository": "https://github.com/rolldown/rolldown",
+    "path": "node_modules\\rolldown",
+    "licenseFile": "node_modules\\rolldown\\LICENSE"
+  },
+  "scheduler@0.28.0": {
+    "licenses": "MIT",
+    "repository": "https://github.com/react/react",
+    "path": "node_modules\\scheduler",
+    "licenseFile": "node_modules\\scheduler\\LICENSE"
+  },
+  "set-cookie-parser@2.7.3": {
+    "licenses": "MIT",
+    "repository": "https://github.com/nfriedly/set-cookie-parser",
+    "publisher": "Nathan Friedly",
+    "path": "node_modules\\set-cookie-parser",
+    "licenseFile": "node_modules\\set-cookie-parser\\LICENSE"
+  },
+  "source-map-js@1.2.2": {
+    "licenses": "BSD-3-Clause",
+    "repository": "https://github.com/7rulnik/source-map-js",
+    "publisher": "Valentin 7rulnik Semirulnik",
+    "path": "node_modules\\source-map-js",
+    "licenseFile": "node_modules\\source-map-js\\LICENSE"
+  },
+  "tinyglobby@0.2.17": {
+    "licenses": "MIT",
+    "repository": "https://github.com/SuperchupuDev/tinyglobby",
+    "publisher": "Superchupu",
+    "path": "node_modules\\tinyglobby",
+    "licenseFile": "node_modules\\tinyglobby\\LICENSE"
+  },
+  "typescript@7.0.2": {
+    "licenses": "Apache-2.0",
+    "repository": "https://github.com/microsoft/TypeScript",
+    "publisher": "Microsoft Corp.",
+    "path": "node_modules\\typescript",
+    "licenseFile": "node_modules\\typescript\\LICENSE"
+  },
+  "undici-types@7.24.6": {
+    "licenses": "MIT",
+    "repository": "https://github.com/nodejs/undici",
+    "path": "node_modules\\undici-types",
+    "licenseFile": "node_modules\\undici-types\\LICENSE"
+  },
+  "vite@8.3.5": {
+    "licenses": "MIT",
+    "repository": "https://github.com/vitejs/vite",
+    "publisher": "Evan You",
+    "path": "node_modules\\vite",
+    "licenseFile": "node_modules\\vite\\LICENSE.md"
+  }
+}

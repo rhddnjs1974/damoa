@@ -1,0 +1,161 @@
+"""공통 데이터 모델에서 쓰는 열거형(Enum).
+
+- DB에는 각 멤버의 "값"(문자열)이 저장된다. 예: Source.CANVAS → "canvas", Season.FALL → "FALL".
+- DB 쪽은 VARCHAR(32)이고 CHECK 제약이 없다 → 값을 추가할 때는 이 파일만 고치면 된다(마이그레이션 불필요).
+  값의 이름을 바꾸거나 지울 때는 기존 행을 고치는 마이그레이션이 필요하다.
+- SQLAlchemy를 import하지 않는 순수 파이썬 모듈이다(정규화 함수에서도 가져다 쓴다).
+"""
+
+from enum import StrEnum
+
+
+# ---------- 출처 ----------
+
+
+class Source(StrEnum):
+    """행이 어디서 왔는가. (소유 범위, source, external_id) 조합으로 중복을 막는다."""
+
+    CANVAS = "canvas"
+    MOODLE = "moodle"
+    MANUAL = "manual"  # 사용자가 다모아에서 직접 입력·업로드
+
+
+class LmsProvider(StrEnum):
+    """연동하는 LMS 종류. 값은 Source와 같은 문자열을 쓴다."""
+
+    CANVAS = "canvas"
+    MOODLE = "moodle"
+
+
+class ConnectionStatus(StrEnum):
+    ACTIVE = "ACTIVE"
+    ERROR = "ERROR"  # 마지막 동기화가 인증·권한 오류 등으로 실패
+    DISCONNECTED = "DISCONNECTED"  # 사용자가 연동 해제
+
+
+# ---------- 학사 ----------
+
+
+class Season(StrEnum):
+    """학기 구분. 정렬 순서는 SPRING(1학기) < SUMMER(여름) < FALL(2학기) < WINTER(겨울) < OTHER."""
+
+    SPRING = "SPRING"  # 1학기
+    SUMMER = "SUMMER"  # 여름·하계 계절학기
+    FALL = "FALL"  # 2학기
+    WINTER = "WINTER"  # 겨울·동계 계절학기
+    OTHER = "OTHER"  # "기본 학기", "Default Term" 등 해석 불가
+
+
+class ModuleItemKind(StrEnum):
+    """주차 모듈 안의 항목 종류. Canvas의 type 값을 LMS 중립 이름으로 옮긴 것."""
+
+    FILE = "FILE"
+    PAGE = "PAGE"
+    ASSIGNMENT = "ASSIGNMENT"
+    QUIZ = "QUIZ"
+    DISCUSSION = "DISCUSSION"
+    EXTERNAL_TOOL = "EXTERNAL_TOOL"  # 중앙대는 대부분 이것(LearningX 강의자료)
+    EXTERNAL_URL = "EXTERNAL_URL"
+    SUBHEADER = "SUBHEADER"
+    OTHER = "OTHER"
+
+
+class SubmissionState(StrEnum):
+    UNSUBMITTED = "UNSUBMITTED"
+    SUBMITTED = "SUBMITTED"
+    GRADED = "GRADED"
+    PENDING_REVIEW = "PENDING_REVIEW"
+    OTHER = "OTHER"
+
+
+class RelationType(StrEnum):
+    """과목 간 관계(우선순위 낮음)."""
+
+    PREREQUISITE = "PREREQUISITE"  # 선수과목
+    OVERLAP = "OVERLAP"  # 내용이 겹침
+    RELATED = "RELATED"
+
+
+class RelationSource(StrEnum):
+    MANUAL = "manual"
+    CATALOG = "catalog"  # 학교 교육과정표
+    AI = "ai"
+
+
+# ---------- 파일·산출물 ----------
+
+
+class FileOrigin(StrEnum):
+    LMS_SUBMISSION = "LMS_SUBMISSION"  # LMS 과제 제출물 첨부
+    USER_UPLOAD = "USER_UPLOAD"  # 사용자가 올린 학습 자료(필기 등)
+    PROFILE_EVIDENCE = "PROFILE_EVIDENCE"  # 자격증·수상 증빙
+    PROJECT = "PROJECT"  # 프로젝트·대외활동 자료
+
+
+class ArtifactKind(StrEnum):
+    """산출물 도구 종류. 새 도구를 추가하면 여기에 값을 더한다."""
+
+    VOCAB = "VOCAB"  # 단어장(카드는 vocab_cards)
+    FLOWCHART = "FLOWCHART"  # 순서도·플로우차트
+    MINDMAP = "MINDMAP"
+    OTHER = "OTHER"
+
+
+class QuizMethod(StrEnum):
+    """퀴즈 문제를 만든 방법."""
+
+    RULE = "rule"  # 카드에서 규칙으로 생성(비용 0)
+    AI = "ai"  # LLM 생성(ai_usage_logs에 비용 기록)
+
+
+# ---------- 프로젝트·프로필 ----------
+
+
+class ProjectKind(StrEnum):
+    TEAM_PROJECT = "TEAM_PROJECT"
+    PERSONAL_PROJECT = "PERSONAL_PROJECT"
+    EXTRACURRICULAR = "EXTRACURRICULAR"  # 대외활동
+    CONTEST = "CONTEST"  # 공모전
+
+
+class ProjectStatus(StrEnum):
+    PLANNED = "PLANNED"
+    IN_PROGRESS = "IN_PROGRESS"
+    COMPLETED = "COMPLETED"
+    ARCHIVED = "ARCHIVED"  # 대시보드에서 숨김
+
+
+class ProfileItemKind(StrEnum):
+    AWARD = "AWARD"  # 수상
+    CERTIFICATION = "CERTIFICATION"  # 자격증
+    LANGUAGE_SCORE = "LANGUAGE_SCORE"  # 어학 점수
+
+
+# ---------- 지표 로그 ----------
+
+
+class SyncStatus(StrEnum):
+    RUNNING = "RUNNING"
+    SUCCEEDED = "SUCCEEDED"
+    PARTIAL = "PARTIAL"  # 일부 과목 실패(errors에 기록)
+    FAILED = "FAILED"
+
+
+class ClassificationMethod(StrEnum):
+    """업로드 파일의 과목·주차를 제안한 방법(M2)."""
+
+    RULE = "rule"  # 파일명·날짜 규칙
+    AI = "ai"  # LLM
+
+
+class SearchResultKind(StrEnum):
+    """검색 결과로 클릭할 수 있는 대상의 종류(M3)."""
+
+    COURSE = "COURSE"
+    ASSIGNMENT = "ASSIGNMENT"
+    SUBMISSION = "SUBMISSION"
+    FILE = "FILE"
+    ARTIFACT = "ARTIFACT"
+    PROJECT = "PROJECT"
+    PROFILE_ITEM = "PROFILE_ITEM"
+    OTHER = "OTHER"

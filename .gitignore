@@ -1,0 +1,44 @@
+# ---- 비밀값: 절대 커밋 금지 ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+cookies.txt
+
+# ---- Python ----
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ---- 로컬 DB·업로드 파일 ----
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+storage/
+
+# ---- Node / 프론트엔드 ----
+node_modules/
+dist/
+dist-ssr/
+*.local
+*.tsbuildinfo
+npm-debug.log*
+
+# ---- 편집기·OS ----
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.log

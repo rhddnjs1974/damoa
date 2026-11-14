@@ -1,0 +1,121 @@
+[
+  {
+    "id": 501,
+    "name": "테스트 과제 1 (채점 완료)",
+    "description": "<p>합성 과제 설명</p>",
+    "course_id": 201,
+    "due_at": "2026-09-15T14:59:59Z",
+    "unlock_at": null,
+    "lock_at": null,
+    "points_possible": 100.0,
+    "grading_type": "points",
+    "submission_types": ["online_upload"],
+    "html_url": "https://canvas.test/courses/201/assignments/501",
+    "published": true,
+    "submission": {
+      "id": 7001,
+      "assignment_id": 501,
+      "user_id": 1001,
+      "workflow_state": "graded",
+      "submission_type": "online_upload",
+      "submitted_at": "2026-09-14T12:00:00Z",
+      "graded_at": "2026-09-20T03:00:00Z",
+      "score": 95.0,
+      "grade": "95",
+      "attempt": 1,
+      "late": false,
+      "missing": false,
+      "excused": null,
+      "attachments": [
+        {
+          "id": 9001,
+          "uuid": "FAKE-UUID-9001",
+          "display_name": "보고서_최종.pdf",
+          "filename": "report_final.pdf",
+          "content-type": "application/pdf",
+          "size": 123456,
+          "url": "https://canvas.test/files/9001/download?download_frd=1&verifier=FAKE",
+          "created_at": "2026-09-14T11:59:00Z",
+          "updated_at": "2026-09-14T11:59:00Z",
+          "mime_class": "pdf"
+        },
+        {
+          "id": 9002,
+          "display_name": "소스코드.zip",
+          "filename": "source.zip",
+          "content-type": "application/zip",
+          "size": 2048,
+          "url": "https://canvas.test/files/9002/download?download_frd=1&verifier=FAKE",
+          "created_at": "2026-09-14T11:59:30Z"
+        }
+      ]
+    }
+  },
+  {
+    "id": 502,
+    "name": "테스트 과제 2 (지각 제출)",
+    "description": null,
+    "course_id": 201,
+    "due_at": "2026-10-01T14:59:59Z",
+    "points_possible": 10,
+    "submission_types": ["online_upload", "online_text_entry"],
+    "html_url": "https://canvas.test/courses/201/assignments/502",
+    "published": true,
+    "submission": {
+      "id": 7002,
+      "assignment_id": 502,
+      "user_id": 1001,
+      "workflow_state": "submitted",
+      "submission_type": "online_upload",
+      "submitted_at": "2026-10-02T01:00:00+09:00",
+      "graded_at": null,
+      "score": null,
+      "grade": null,
+      "attempt": 2,
+      "late": true,
+      "missing": false,
+      "attachments": [
+        {
+          "id": 9003,
+          "display_name": "발표자료.pptx",
+          "content_type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          "size": 4096,
+          "url": "https://canvas.test/files/9003/download?download_frd=1&verifier=FAKE"
+        }
+      ]
+    }
+  },
+  {
+    "id": 503,
+    "name": "테스트 과제 3 (미제출)",
+    "course_id": 201,
+    "due_at": "2026-11-05T14:59:59Z",
+    "points_possible": 20,
+    "submission_types": ["online_upload"],
+    "html_url": "https://canvas.test/courses/201/assignments/503",
+    "published": true,
+    "submission": {
+      "id": 7003,
+      "assignment_id": 503,
+      "user_id": 1001,
+      "workflow_state": "unsubmitted",
+      "submission_type": null,
+      "submitted_at": null,
+      "graded_at": null,
+      "score": null,
+      "grade": null,
+      "attempt": null,
+      "late": false,
+      "missing": true
+    }
+  },
+  {
+    "id": 504,
+    "name": "테스트 출석 (제출 없음)",
+    "course_id": 201,
+    "due_at": null,
+    "points_possible": null,
+    "submission_types": ["none"],
+    "html_url": "https://canvas.test/courses/201/assignments/504"
+  }
+]

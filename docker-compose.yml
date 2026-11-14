@@ -1,0 +1,23 @@
+# 로컬 개발용 PostgreSQL 17. (Docker가 있는 PC에서만: docker compose up -d)
+# 아래 계정·비밀번호는 로컬 개발 전용 값이다. 외부에 노출되는 서버에서 쓰지 말 것.
+# 백엔드 접속: DATABASE_URL=postgresql+pg8000://damoa:damoa@localhost:5432/damoa
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: damoa
+      POSTGRES_PASSWORD: damoa
+      POSTGRES_DB: damoa
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - damoa-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U damoa -d damoa"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  damoa-pgdata:

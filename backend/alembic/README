@@ -1,0 +1,7 @@
+Alembic 마이그레이션 폴더 (backend 폴더에서 실행)
+
+- DB 주소: alembic.ini가 아니라 backend/.env 의 DATABASE_URL (app/config.py)
+- 새 마이그레이션 생성: alembic revision --autogenerate -m "설명"
+- 적용: alembic upgrade head
+- 모델은 app/domain/models/__init__.py 에서 import되어야 autogenerate가 인식한다.
+- alembic.ini는 ASCII만 쓴다(한국어 Windows에서 cp949로 읽혀 오류).

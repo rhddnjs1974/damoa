@@ -1,0 +1,46 @@
+[
+  {
+    "type": "submitting",
+    "context_type": "Course",
+    "course_id": 201,
+    "context_name": "테스트 자료구조 01분반",
+    "html_url": "https://canvas.test/courses/201/assignments/503#submit",
+    "ignore": "https://canvas.test/api/v1/users/self/todo/assignment_503/submitting?permanent=0",
+    "ignore_permanently": "https://canvas.test/api/v1/users/self/todo/assignment_503/submitting?permanent=1",
+    "assignment": {
+      "id": 503,
+      "name": "테스트 과제 3 (미제출)",
+      "course_id": 201,
+      "due_at": "2026-11-05T14:59:59Z",
+      "points_possible": 20,
+      "submission_types": ["online_upload"],
+      "html_url": "https://canvas.test/courses/201/assignments/503",
+      "has_submitted_submissions": false
+    }
+  },
+  {
+    "type": "submitting",
+    "context_type": "Course",
+    "course_id": 202,
+    "context_name": "테스트 알고리즘 02분반",
+    "html_url": "https://canvas.test/courses/202/quizzes/61",
+    "quiz": {
+      "id": 61,
+      "title": "테스트 퀴즈 1",
+      "due_at": "2026-11-03T14:59:59Z"
+    }
+  },
+  {
+    "type": "grading",
+    "context_type": "Course",
+    "course_id": 204,
+    "context_name": "테스트 학기없음 과목",
+    "needs_grading_count": 3,
+    "assignment": {
+      "id": 601,
+      "name": "조교 채점 과제",
+      "due_at": null,
+      "html_url": "https://canvas.test/courses/204/assignments/601"
+    }
+  }
+]

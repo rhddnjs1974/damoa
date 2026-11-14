@@ -1,0 +1,4 @@
+# 개발용 도구 (테스트, 라이선스 점검)
+-r requirements.txt
+pytest==9.2.0
+pip-licenses==5.5.5

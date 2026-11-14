@@ -1,0 +1,743 @@
+# 다모아 공통 데이터 모델
+
+인수인계 10절 요청 3 "LMS에 종속되지 않는 공통 모델"의 설계 문서입니다. 학기, 과목, 과제, 제출물, 업로드 파일, 산출물(단어장 등), 프로젝트, 프로필 항목과 평가 지표(M1~M4) 로그 테이블을 다룹니다.
+
+- 코드: `backend/app/domain/models/` (영역별 파일: `users.py`, `academic.py`, `files.py`, `artifacts.py`, `projects.py`, `profile.py`, `metrics.py`, 공통 조각 `base.py`, 열거형 `enums.py`)
+- 정규화 함수: `backend/app/domain/normalize/term.py` (학기명, 분반, 주차)
+- 마이그레이션: `backend/alembic/versions/73c283960847_initial_schema.py`(처음 23개 테이블), `5d60bc81a7b0_artifacts_is_public.py`(`artifacts.is_public` 추가)
+- 테스트: `backend/tests/test_models.py`, `backend/tests/test_term_normalize.py`
+
+이 문서의 테이블·컬럼 이름이 기준입니다. 다른 문서(`docs/architecture.md` 3절, 저장소 공통 스펙 4절)와 다르면 이 문서를 따릅니다.
+
+---
+
+## 1. 목적
+
+1. **LMS가 바뀌어도 같은 모양으로 저장한다.** 이번 학기에는 Canvas(중앙대 eClass)만 구현하지만, Moodle 계열 학교(인수인계 4.4)를 붙일 때 이 모델은 바뀌지 않아야 합니다. LMS별 차이는 어댑터(`app/integrations/lms/`)가 LMS 중립 DTO로 바꿀 때 흡수합니다.
+2. **LMS에 없는 것도 같은 자리에 둔다.** 사용자가 직접 올린 필기 자료, 직접 만든 단어장·순서도, 프로젝트, 자격증은 LMS와 무관하지만 과목·학기와 연결됩니다.
+3. **지표를 나중에 계산할 수 있게 처음부터 기록한다.** 인수인계 7절 "측정에 필요한 로그를 처음부터 심어 달라"에 따라 M1~M4 로그 테이블을 첫 마이그레이션에 넣었습니다.
+
+## 2. 설계 원칙
+
+| 원칙 | 내용 | 이유 |
+|---|---|---|
+| LMS 중립 | 테이블·컬럼 이름에 Canvas 용어를 쓰지 않는다. LMS 원문 값이 꼭 필요하면 `lms_state`, `submission_types`처럼 "원문"임을 밝힌 컬럼에만 둔다 | Moodle 어댑터를 추가해도 모델이 바뀌지 않게 |
+| `source` + `external_id` | 외부에서 온 행은 `source`(`canvas`/`moodle`/`manual`)와 `external_id`(LMS 쪽 id, 문자열)를 갖고 `(소유 범위, source, external_id)`가 유니크 | 동기화를 여러 번 돌려도 같은 과목·과제가 중복으로 생기지 않는다(있으면 갱신, 없으면 추가). 직접 입력한 행은 `source=manual`, `external_id=NULL`이라 여러 개 만들 수 있다 |
+| 다운로드 URL 미저장 | `files`에는 LMS 첨부의 다운로드 URL을 저장하지 않는다. 실물을 받았으면 `storage_key`(저장소 안 상대 경로)만, 안 받았으면 `NULL` | Canvas 첨부 URL에는 서명(`verifier=...`)이 붙어 있어 그 자체가 접근 권한이고, 시간이 지나면 만료된다. 저장해 봐야 못 쓰고 유출되면 위험하다. 다시 받아야 하면 동기화 때 API로 새 URL을 받는다 |
+| 토큰 미저장 | LMS 토큰·세션 쿠키는 DB에 저장하지 않는다(`lms_connections`에 토큰 컬럼 없음). 프로토타입은 `backend/.env`에서 읽는다 | 인수인계 4.5: 사용자에게 토큰 발급을 요구하는 방식은 Instructure API 정책 위반이고, 프로토타입은 팀원 본인 계정 한정. 정식 경로(학교 관리자 developer key, OAuth2)를 쓰게 되면 그때 암호화 저장 테이블을 따로 설계한다 |
+| 기본키 UUID | 모든 테이블의 PK는 `id`(UUID), 파이썬에서 `uuid4`로 만든다 | 공개 프로필 링크 등 밖으로 나가는 id가 순번이면 개수·순서가 드러난다. 여러 테이블을 가리키는 로그(`search_events.clicked_id`)도 같은 형식으로 담을 수 있다 |
+| 시각은 UTC | 모든 시각 컬럼은 `UTCDateTime` 타입(DB: `TIMESTAMP WITH TIME ZONE`). timezone 없는 값은 저장 시 오류, KST 값은 UTC로 바꿔 저장, 읽으면 항상 UTC | SQLite(테스트)와 PostgreSQL(운영)에서 똑같이 동작시키기 위해. 화면 표시는 프론트에서 KST로 바꾼다 |
+| 날짜만 필요한 값은 DATE | 프로젝트 기간, 자격증 취득·만료일 | 시간대 개념이 없는 "날짜" |
+| Enum은 문자열 | 파이썬 `StrEnum` + `sa.Enum(native_enum=False)` → DB에는 `VARCHAR(32)`, CHECK 없음 | PostgreSQL ENUM 타입을 만들지 않아 값 추가가 파이썬 코드 수정만으로 끝난다. 잘못된 문자열은 저장 전에 ORM이 거부한다 |
+| DB 중립 타입 | `Uuid`, `JSON`, `DateTime(timezone=True)`, `Numeric`만 사용 | 같은 코드를 SQLite 인메모리(테스트)와 PostgreSQL 17(개발·시연)에서 실행 |
+| 삭제 규칙 명시 | 모든 외래키에 `ON DELETE`를 적었다. "소속"이면 `CASCADE`, "참조"면 `SET NULL` | 과목을 지우면 과제·주차는 같이 지워지지만, 사용자 파일은 남고 분류만 풀린다. 지표 로그는 원본을 지워도 남는다 |
+| 이름 규칙 | 제약·인덱스 이름은 `app/db.py`의 naming convention(`pk_`, `fk_`, `uq_`, `ck_`, `ix_`)으로 고정 | 마이그레이션이 이름으로 제약을 찾기 때문 |
+
+열거형 값 표기: `source`·`provider`·`method`처럼 식별자 성격인 값은 소문자(`canvas`, `rule`), 상태·종류는 대문자(`GRADED`, `VOCAB`). 어댑터 DTO(`app/integrations/lms/base.py`)의 `LmsProvider`, `SubmissionState`, `ModuleItemKind` 값과 문자열이 같습니다.
+
+## 3. ERD
+
+공통 컬럼(`id`, `created_at`, `updated_at`)은 그림에서 생략했습니다.
+
+### 3.1 학사·파일·산출물·프로젝트·프로필
+
+```mermaid
+erDiagram
+  users ||--o{ lms_connections : "연동"
+  users ||--o{ terms : "소유"
+  users ||--o{ courses : "소유"
+  terms |o--o{ courses : "학기"
+  lms_connections |o--o{ courses : "가져옴"
+  courses ||--o{ course_modules : "주차"
+  course_modules ||--o{ module_items : "항목"
+  courses ||--o{ assignments : "과제"
+  assignments ||--o{ submissions : "제출"
+  users ||--o{ submissions : "제출자"
+  submissions ||--o{ submission_files : "첨부"
+  files ||--o{ submission_files : "첨부"
+  users ||--o{ files : "소유"
+  courses |o--o{ files : "분류"
+  terms |o--o{ files : "분류"
+  projects |o--o{ files : "자료"
+  users ||--o{ artifacts : "소유"
+  courses |o--o{ artifacts : "귀속"
+  projects |o--o{ artifacts : "귀속"
+  artifacts ||--o{ vocab_cards : "카드"
+  artifacts ||--o{ quiz_attempts : "퀴즈"
+  users ||--o{ projects : "소유"
+  courses |o--o{ projects : "관련 과목"
+  projects ||--o{ project_links : "링크"
+  users ||--o{ profile_items : "소유"
+  files |o--o{ profile_items : "증빙"
+  users ||--o| public_profiles : "공개 설정"
+  courses ||--o{ course_relations : "from / to"
+
+  terms {
+    uuid user_id FK
+    string source
+    string external_id
+    string name "원문"
+    int year
+    string season
+    int sort_key
+  }
+  courses {
+    uuid user_id FK
+    uuid term_id FK
+    uuid connection_id FK
+    string source
+    string external_id
+    string name "원문"
+    string section "01분반"
+    bool is_credit
+  }
+  assignments {
+    uuid course_id FK
+    string external_id
+    string title
+    datetime due_at
+    json submission_types
+  }
+  submissions {
+    uuid assignment_id FK
+    uuid user_id FK
+    string state
+    datetime submitted_at
+    bool late
+    bool missing
+  }
+  files {
+    uuid user_id FK
+    string origin
+    string filename
+    bigint size_bytes
+    string storage_key "URL 아님"
+    uuid course_id FK
+    int week_no
+    uuid project_id FK
+  }
+  artifacts {
+    uuid user_id FK
+    string kind
+    uuid course_id FK "둘 중 하나 이상"
+    uuid project_id FK "둘 중 하나 이상"
+    json content
+    bool is_public
+  }
+  projects {
+    uuid user_id FK
+    string kind
+    string template_key
+    json sections
+    bool is_public
+  }
+  profile_items {
+    uuid user_id FK
+    string kind
+    date expires_on
+    int notify_days_before
+    uuid evidence_file_id FK
+  }
+```
+
+### 3.2 지표 로그
+
+```mermaid
+erDiagram
+  users ||--o{ sync_runs : "M1"
+  lms_connections |o--o{ sync_runs : "M1"
+  users ||--o{ classification_events : "M2"
+  files |o--o{ classification_events : "M2"
+  courses |o--o{ classification_events : "제안/확정 과목"
+  users ||--o{ search_events : "M3"
+  users |o--o{ ai_usage_logs : "M4"
+  users |o--o{ event_logs : "일반"
+
+  sync_runs {
+    uuid connection_id FK
+    string status
+    int course_count
+    int assignment_count
+    json details
+    int verified_course_count "사람이 센 값"
+    int verified_assignment_count "사람이 센 값"
+    json verified_details
+  }
+  classification_events {
+    uuid file_id FK
+    uuid suggested_course_id FK
+    int suggested_week
+    string method
+    float confidence
+    uuid final_course_id FK
+    int final_week
+    bool accepted
+  }
+  search_events {
+    string query
+    int result_count
+    string clicked_kind
+    uuid clicked_id
+    int elapsed_ms
+    bool success
+    string experiment_tag
+  }
+  ai_usage_logs {
+    string feature
+    string provider
+    string model
+    int input_tokens
+    int output_tokens
+    decimal cost_usd
+  }
+```
+
+## 4. 테이블별 설명
+
+공통 컬럼 (모든 테이블):
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `id` | UUID, PK | 파이썬 `uuid4`로 생성 |
+| `created_at` | TIMESTAMPTZ (UTC) | 생성 시각 |
+| `updated_at` | TIMESTAMPTZ (UTC) | 수정 시각. ORM으로 UPDATE할 때 자동 갱신. **로그 테이블(`submission_files`, `quiz_attempts`, `sync_runs`, `classification_events`, `search_events`, `ai_usage_logs`, `event_logs`)에는 없음** |
+
+표기: `?` = NULL 허용, `→ 테이블` = 외래키(괄호 안은 ON DELETE), `enum` = VARCHAR(32)에 열거형 값 저장.
+
+### 4.1 사용자·연동
+
+**users** — 다모아 사용자. 로그인 방식이 미정이라 최소 정보만 둡니다.
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `display_name` | VARCHAR(100) | 화면 표시 이름 |
+| `email` | VARCHAR(255)?, 유니크 | 연락·로그인용(미정) |
+
+**lms_connections** — 사용자 한 명과 LMS 한 곳의 연동. 유니크 `(user_id, provider, base_url)`. 토큰·쿠키 컬럼 없음.
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `user_id` | → users (CASCADE) | |
+| `provider` | enum `LmsProvider` | `canvas` / `moodle` |
+| `base_url` | VARCHAR(255) | 예: `https://eclass3.cau.ac.kr` |
+| `external_user_id` | VARCHAR(64)? | LMS 쪽 내 사용자 id (`/users/self`의 id) |
+| `status` | enum `ConnectionStatus` | `ACTIVE` / `ERROR` / `DISCONNECTED` |
+| `last_synced_at` | TIMESTAMPTZ? | 마지막 동기화 완료 시각 |
+| `last_error` | VARCHAR(1000)? | 마지막 오류 요약. 토큰·쿠키·요청 헤더·서명 URL 금지 |
+
+### 4.2 학사
+
+**terms** — 학기. 유니크 `(user_id, source, external_id)`, 인덱스 `(user_id, sort_key)`.
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `user_id` | → users (CASCADE) | 학기는 사용자별로 둔다(LMS 학기 id를 사용자마다 따로 저장) |
+| `source`, `external_id` | enum, VARCHAR(64)? | 출처와 LMS 학기 id |
+| `name` | VARCHAR(100) | LMS 원문. 예: "2025년 2학기", "기본 학기" |
+| `year` | INTEGER? | `parse_term_name`으로 계산. 모르면 NULL |
+| `season` | enum `Season` | `SPRING`(1학기) / `SUMMER`(여름·하계 계절) / `FALL`(2학기) / `WINTER`(겨울·동계 계절) / `OTHER` |
+| `start_at`, `end_at` | TIMESTAMPTZ? | LMS가 주면 저장 |
+| `sort_key` | INTEGER | `연도×10 + 학기 순서`(1학기 1, 여름 2, 2학기 3, 겨울 4, 기타 9). 연도를 모르면 99999 → **오름차순이면 오래된 학기부터, 해석 못 한 학기는 맨 뒤** |
+
+**courses** — 과목(수강 단위). 비교과(예: 생활관 오리엔테이션)도 LMS에 있으면 과목으로 들어옵니다. 유니크 `(user_id, source, external_id)`.
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `user_id` | → users (CASCADE) | |
+| `term_id` | → terms (SET NULL)? | |
+| `connection_id` | → lms_connections (SET NULL)? | 어느 연동에서 왔는지 |
+| `source`, `external_id` | enum, VARCHAR(64)? | |
+| `name` | VARCHAR(255) | LMS 원문. 예: "캡스톤디자인(1) 07분반" |
+| `course_code` | VARCHAR(100)? | LMS 과목 코드 원문 |
+| `section` | VARCHAR(20)? | 분반. `split_section(name)`으로 추출, 두 자리로 맞춤("07분반") |
+| `is_credit` | BOOLEAN? | 학점 과목 여부. 판단 근거가 없으면 NULL(비교과 구분용) |
+| `lms_state` | VARCHAR(32)? | LMS 원문 상태값(Canvas `workflow_state`: available, completed 등) |
+| `start_at`, `end_at` | TIMESTAMPTZ? | |
+| `html_url` | VARCHAR(2048)? | LMS 과목 화면 주소(서명 없는 일반 주소) |
+
+**course_modules** — 과목의 주차 구조. 유니크 `(course_id, source, external_id)`.
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `course_id` | → courses (CASCADE) | |
+| `source`, `external_id` | enum, VARCHAR(64)? | |
+| `name` | VARCHAR(255) | 예: "lecture notes", "3주차" |
+| `position` | INTEGER? | LMS 표시 순서 |
+| `week_no` | INTEGER? | 어댑터가 준 주차(DTO `week_no`, Moodle 주별 섹션 등)가 우선, 없으면 `parse_week_no(name)`. "lecture notes"처럼 주차가 없으면 NULL |
+
+**module_items** — 모듈 안의 항목. 유니크 `(module_id, source, external_id)`. 동기화는 같은 과목 안에서 `(source, external_id)`로 찾고, 다른 모듈로 옮겨졌으면 `module_id`를 바꾼다(5절).
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `module_id` | → course_modules (CASCADE) | |
+| `source`, `external_id` | enum, VARCHAR(64)? | |
+| `title` | VARCHAR(500) | 예: "week3" |
+| `kind` | enum `ModuleItemKind` | `FILE`/`PAGE`/`ASSIGNMENT`/`QUIZ`/`DISCUSSION`/`EXTERNAL_TOOL`/`EXTERNAL_URL`/`SUBHEADER`/`OTHER` |
+| `position` | INTEGER? | |
+| `week_no` | INTEGER? | 어댑터가 준 주차 → `parse_week_no(title)`(예: "lecture notes" 안의 week1~week14) → 모듈의 `week_no` 순 |
+| `content_external_id` | VARCHAR(64)? | 항목이 가리키는 과제·파일의 LMS id(나중에 과제와 연결할 때) |
+| `external_url` | VARCHAR(2048)? | 외부 도구 주소(LearningX). 서명 없는 주소만 |
+| `html_url` | VARCHAR(2048)? | LMS 화면 주소 |
+
+**assignments** — 과제. 유니크 `(course_id, source, external_id)`, 인덱스 `due_at`.
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `course_id` | → courses (CASCADE) | |
+| `source`, `external_id` | enum, VARCHAR(64)? | |
+| `title` | VARCHAR(500) | |
+| `description` | TEXT? | LMS 원문(HTML일 수 있음 — 표시 전에 정화) |
+| `due_at` | TIMESTAMPTZ? | 마감 |
+| `points_possible` | FLOAT? | 배점 |
+| `submission_types` | JSON (list) | LMS 원문 값 목록. 예: `["online_upload"]` |
+| `html_url` | VARCHAR(2048)? | |
+
+**submissions** — 내 제출물. 과제 하나에 사용자당 한 행(LMS가 주는 최신 상태). 유니크 `(assignment_id, user_id)`, `(user_id, source, external_id)`.
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `assignment_id` | → assignments (CASCADE) | |
+| `user_id` | → users (CASCADE) | |
+| `source`, `external_id` | enum, VARCHAR(64)? | |
+| `state` | enum `SubmissionState` | `UNSUBMITTED`/`SUBMITTED`/`GRADED`/`PENDING_REVIEW`/`OTHER` |
+| `submitted_at`, `graded_at` | TIMESTAMPTZ? | |
+| `score` | FLOAT? | |
+| `grade` | VARCHAR(32)? | 원문 성적 표기 |
+| `late`, `missing` | BOOLEAN | 기본 false |
+
+**course_relations** — 과목 간 관계(우선순위 낮음, 테이블만 준비). 유니크 `(from_course_id, to_course_id, relation_type)`, CHECK `from_course_id <> to_course_id`.
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `from_course_id`, `to_course_id` | → courses (CASCADE) | 선수과목이면 from = 먼저 듣는 과목 |
+| `relation_type` | enum `RelationType` | `PREREQUISITE` / `OVERLAP` / `RELATED` |
+| `source` | enum `RelationSource` | `manual` / `catalog`(교육과정표) / `ai` |
+| `score` | FLOAT? | 연관도(0~1) |
+
+### 4.3 파일
+
+**files** — 업로드·동기화된 파일 한 개. 유니크 `(user_id, source, external_id)`, 인덱스 `(user_id, sha256)`, `course_id`, `term_id`, `project_id`.
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `user_id` | → users (CASCADE) | |
+| `origin` | enum `FileOrigin` | `LMS_SUBMISSION`(과제 제출 첨부) / `USER_UPLOAD`(필기 등 학습 자료) / `PROFILE_EVIDENCE`(자격증 증빙) / `PROJECT` |
+| `filename` | VARCHAR(255) | 표시용 이름 |
+| `content_type` | VARCHAR(255)? | MIME 타입 |
+| `size_bytes` | BIGINT? | 크기. **M4 저장 용량 계산에 사용** |
+| `storage_key` | VARCHAR(512)? | `STORAGE_DIR` 안 상대 경로. 실물을 받지 않았으면 NULL. **다운로드 URL을 넣지 않는다** |
+| `source`, `external_id` | enum(기본 `manual`), VARCHAR(64)? | LMS 첨부면 `canvas` + 첨부 id |
+| `sha256` | VARCHAR(64)? | 내용 해시(hex). 같은 파일 중복 업로드 확인 |
+| `course_id` | → courses (SET NULL)? | **현재(확정된) 분류 결과**. 제안·확정 이력은 `classification_events` |
+| `term_id` | → terms (SET NULL)? | 학기. 과목이 있으면 그 과목의 학기와 같게 둔다(동기화가 만들 때, 분류 확정 `decide_classification`이 과목을 정할 때 함께 맞춤). 과목 없이 학기만 아는 경우에도 쓴다 |
+| `week_no` | INTEGER? | 확정된 주차 |
+| `project_id` | → projects (SET NULL)? | 프로젝트 자료 |
+
+**submission_files** — 제출물과 첨부 파일의 연결(다대다). 유니크 `(submission_id, file_id)`. 보통은 `Submission.files` 관계로 다룹니다.
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `submission_id` | → submissions (CASCADE) | |
+| `file_id` | → files (CASCADE) | |
+
+### 4.4 산출물
+
+**artifacts** — 단어장·순서도·마인드맵 등 산출물. **CHECK `ck_artifacts_course_or_project`: `course_id`와 `project_id` 중 하나 이상 필수**(인수인계 5.4 "도구들이 과목에 귀속된다").
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `user_id` | → users (CASCADE) | 만든 사람 |
+| `kind` | enum `ArtifactKind` | `VOCAB` / `FLOWCHART` / `MINDMAP` / `OTHER`. 도구를 추가하면 `enums.py`에 값만 더한다 |
+| `title` | VARCHAR(255) | |
+| `course_id` | → courses (CASCADE)? | 과목을 지우면 그 과목의 산출물도 지워진다 |
+| `project_id` | → projects (CASCADE)? | |
+| `week_no` | INTEGER? | 과목 안 주차 |
+| `content` | JSON (dict) | 도구별 본문. 예: 순서도·마인드맵 `{"version": 1, "nodes": [...], "edges": [...]}`. 단어장은 카드를 여기 두지 않고 `vocab_cards`에 |
+| `is_public` | BOOLEAN (DB 기본값 false) | 공개 프로필(포트폴리오)에 표시 여부. 인수인계 5.3 "쌓인 내용이 포트폴리오로", 6절 C안. 두 번째 마이그레이션 `5d60bc81a7b0`에서 추가 |
+
+**vocab_cards** — 단어장 카드. 인덱스 `(artifact_id, position)`(순서 바꾸기 쉽게 유니크는 걸지 않음).
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `artifact_id` | → artifacts (CASCADE) | |
+| `term` | VARCHAR(500) | 단어·용어 |
+| `definition` | TEXT | 뜻 |
+| `example` | TEXT? | 예문 |
+| `position` | INTEGER | 표시 순서(0부터) |
+
+**quiz_attempts** — 단어장 퀴즈 1회 풀이. CHECK `0 <= correct <= total`.
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `artifact_id` | → artifacts (CASCADE) | |
+| `user_id` | → users (CASCADE) | |
+| `method` | enum `QuizMethod` | `rule`(카드에서 규칙으로 생성, 비용 0) / `ai`(LLM 생성 — 비용은 `ai_usage_logs`) |
+| `total`, `correct` | INTEGER | 문항 수, 맞힌 수 |
+| `started_at` | TIMESTAMPTZ | |
+| `finished_at` | TIMESTAMPTZ? | 중도 이탈이면 NULL |
+| `details` | JSON (list) | 문항별 결과. 예: `[{"card_id": "...", "correct": true}]` |
+
+### 4.5 프로젝트
+
+**projects** — 프로젝트·대외활동·공모전. CHECK `start_date <= end_date`(둘 다 있을 때).
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `user_id` | → users (CASCADE) | |
+| `kind` | enum `ProjectKind` | `TEAM_PROJECT` / `PERSONAL_PROJECT` / `EXTRACURRICULAR`(대외활동) / `CONTEST`(공모전) |
+| `title` | VARCHAR(255) | |
+| `template_key` | VARCHAR(64) | 사용한 템플릿(예: `team_project_v1`). 템플릿이 `sections`의 키 목록을 정한다 |
+| `summary` | TEXT? | 한 줄 소개 |
+| `role` | VARCHAR(255)? | 내 역할 |
+| `start_date`, `end_date` | DATE? | |
+| `status` | enum `ProjectStatus` | `PLANNED` / `IN_PROGRESS`(기본) / `COMPLETED` / `ARCHIVED`(대시보드에서 숨김) |
+| `related_course_id` | → courses (SET NULL)? | 수업 프로젝트면 그 과목 |
+| `sections` | JSON (list) | 템플릿 본문. 예: `[{"key": "goal", "title": "목표", "body": "..."}]` |
+| `is_public` | BOOLEAN | 공개 프로필에 표시 여부(기본 false) |
+
+**project_links** — 외부 링크(GitHub, 노션, 발표 영상). 주소만 저장하고 크롤링하지 않습니다(인수인계 1절, 5.2).
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `project_id` | → projects (CASCADE) | |
+| `label` | VARCHAR(255) | 표시 이름 |
+| `url` | VARCHAR(2048) | |
+| `position` | INTEGER | 표시 순서 |
+
+### 4.6 프로필
+
+**profile_items** — 수상·자격증·어학 점수. CHECK `acquired_on <= expires_on`, `notify_days_before >= 0`.
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `user_id` | → users (CASCADE) | |
+| `kind` | enum `ProfileItemKind` | `AWARD` / `CERTIFICATION` / `LANGUAGE_SCORE` |
+| `title` | VARCHAR(255) | 예: "정보처리기사", "TOEIC" |
+| `issuer` | VARCHAR(255)? | 발급·주최 기관 |
+| `acquired_on` | DATE? | 취득일 |
+| `expires_on` | DATE? (인덱스) | 만료일. 없으면 NULL |
+| `score` | VARCHAR(50)? | 점수·등급. "900", "IH"처럼 숫자가 아닐 수 있어 문자열 |
+| `evidence_file_id` | → files (SET NULL)? | 증빙 파일(`origin=PROFILE_EVIDENCE`) |
+| `notify_days_before` | INTEGER? | 만료 며칠 전에 알릴지. NULL이면 알림 없음 |
+| `expiry_notified_at` | TIMESTAMPTZ? | 만료 알림을 보낸 시각(중복 알림 방지). 만료일을 고치면 NULL로 되돌린다 |
+| `is_public` | BOOLEAN | 공개 프로필 표시 여부 |
+
+만료 알림 대상: `expires_on - notify_days_before일 <= 오늘` 이고 `expiry_notified_at IS NULL`. 날짜 빼기 문법이 DB마다 달라서, 후보(`expires_on`, `notify_days_before`가 있고 아직 알리지 않은 행)만 DB에서 고르고 마지막 비교는 파이썬에서 합니다(`test_profile_expiry_notification_rule` 참고).
+
+**public_profiles** — 공개 프로필 링크(사용자당 하나). 무엇을 보일지는 각 항목의 `is_public`이 정합니다: `profile_items`(수상·자격증·어학), `projects`, `artifacts`(산출물). 과목·제출 파일은 아직 공개 대상이 아닙니다(9절 13번).
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `user_id` | → users (CASCADE), 유니크 | |
+| `slug` | VARCHAR(64), 유니크 | 공개 주소의 일부. 예: `/p/{slug}` |
+| `is_enabled` | BOOLEAN | 공개 여부(기본 false) |
+| `headline` | VARCHAR(255)? | 한 줄 소개 |
+
+### 4.7 지표 로그
+
+계산 방법은 6절에 있습니다. 로그 행에는 토큰·쿠키·비밀번호·LLM 프롬프트와 응답 원문을 넣지 않습니다.
+
+**sync_runs (M1)** — LMS 동기화 1회 = 한 행. 인덱스 `(connection_id, started_at)`, `user_id`.
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `user_id` | → users (CASCADE) | |
+| `connection_id` | → lms_connections (SET NULL)? | 연동을 지워도 측정 기록은 남김 |
+| `started_at` | TIMESTAMPTZ | 시작(기본 현재) |
+| `finished_at` | TIMESTAMPTZ? | 종료 |
+| `status` | enum `SyncStatus` | `RUNNING` / `SUCCEEDED` / `PARTIAL`(일부 과목 실패) / `FAILED` |
+| `term_count`, `course_count`, `assignment_count`, `submission_count`, `module_count`, `file_count` | INTEGER (기본 0) | 이번 동기화에서 LMS로부터 받아 저장한 개수. `file_count`는 제출 첨부 메타데이터 수 |
+| `errors` | JSON (list) | 예: `[{"stage": "assignments", "course_external_id": "123", "error": "LmsPermissionError"}]` |
+| `details` | JSON (dict) | 과목별 개수(시스템). 형식: `{"courses": [{"external_id": "123", "name": "...", "assignment_count": 5}]}` |
+| `verified_course_count`, `verified_assignment_count` | INTEGER? | **사람이 eClass 화면에서 직접 센 값** |
+| `verified_details` | JSON? | 과목별로 사람이 센 값. 형식: `{"courses": [{"external_id": "123", "assignment_count": 5}]}` |
+| `verified_at` | TIMESTAMPTZ? | 센 시각 |
+| `verification_note` | VARCHAR(500)? | 누가·어떻게 셌는지(실명 대신 역할로) |
+
+**classification_events (M2)** — 파일 하나에 대한 분류 제안 1회 = 한 행. CHECK `0 <= confidence <= 1`.
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `user_id` | → users (CASCADE) | |
+| `file_id` | → files (SET NULL)? | 파일을 지워도 측정 기록은 남김 |
+| `suggested_course_id` | → courses (SET NULL)? | 시스템이 제안한 과목 |
+| `suggested_week` | INTEGER? | 제안한 주차(시점) |
+| `method` | enum `ClassificationMethod` | `rule`(파일명·날짜 규칙) / `ai` |
+| `confidence` | FLOAT? | 0~1 |
+| `final_course_id` | → courses (SET NULL)? | 사용자가 최종 확정한 과목 = 정답 |
+| `final_week` | INTEGER? | 확정한 주차 |
+| `accepted` | BOOLEAN? | 제안을 고치지 않고 수락했는가 |
+| `experiment_tag` | VARCHAR(64)? (인덱스) | 측정 실험 구분. 예: `m2-2026-11` |
+| `decided_at` | TIMESTAMPTZ? | 확정 시각. NULL이면 아직 미확정 |
+
+**search_events (M3)** — 검색 1회 = 한 행. 인덱스 `(user_id, started_at)`, `session_key`, `experiment_tag`.
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `user_id` | → users (CASCADE) | 검색어는 개인 정보이므로 탈퇴 시 함께 삭제 |
+| `session_key` | VARCHAR(64)? | 같은 과제(찾기 시도) 안에서 검색어를 여러 번 바꾼 경우 묶는 키(프론트가 생성) |
+| `query` | VARCHAR(500) | 검색어 |
+| `filters` | JSON (dict) | 학기·과목 필터 등 |
+| `result_count` | INTEGER | 결과 개수 |
+| `clicked_kind`, `clicked_id` | enum `SearchResultKind`?, UUID? | 클릭한 결과(여러 테이블을 가리키므로 FK 없음) |
+| `clicked_rank` | INTEGER? | 결과 목록에서 몇 번째였는지(1부터) |
+| `target_kind`, `target_id` | enum?, UUID? | 실험 과제에서 "찾아야 하는 자료". 클릭과 같으면 성공 |
+| `started_at` | TIMESTAMPTZ | 검색 시작 |
+| `ended_at` | TIMESTAMPTZ? | 클릭 또는 포기 시각 |
+| `elapsed_ms` | INTEGER? | 소요 시간(밀리초) |
+| `success` | BOOLEAN? | 성공 여부 |
+| `experiment_tag` | VARCHAR(64)? | 예: `m3-damoa`, `m3-gdrive`(구글 드라이브 비교값, 관찰자가 직접 입력) |
+
+**ai_usage_logs (M4)** — LLM 호출마다(실패 포함) 한 행. CHECK 토큰·비용 0 이상. 인덱스 `(user_id, created_at)`, `feature`.
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `user_id` | → users (SET NULL)? | 탈퇴해도 전체 비용 합계는 남김 |
+| `feature` | VARCHAR(64) | 어떤 기능이 불렀는지. 예: `vocab_quiz`, `classify_file` |
+| `provider`, `model` | VARCHAR(32), VARCHAR(128) | 제공사·모델 이름 |
+| `input_tokens`, `output_tokens` | INTEGER | 토큰 수 |
+| `cost_usd` | NUMERIC(12,6) | **호출 시점 단가로 계산한 비용**(나중에 단가가 바뀌어도 기록은 그대로) |
+| `latency_ms` | INTEGER? | 응답 시간 |
+| `success` | BOOLEAN | 성공 여부 |
+| `error` | VARCHAR(500)? | 오류 종류만(키·프롬프트 금지) |
+| `request_id` | VARCHAR(128)? | 제공사 요청 id(청구 내역 대조용) |
+
+**event_logs** — 일반 사용 로그(화면·기능 사용). 인덱스 `(name, created_at)`, `user_id`.
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `user_id` | → users (SET NULL)? | |
+| `name` | VARCHAR(100) | 예: `artifact.created`, `course.opened` |
+| `props` | JSON (dict) | 부가 정보. 개인정보·비밀값 금지 |
+
+## 5. Canvas 응답 → 공통 모델
+
+인수인계 4.2에서 실제로 응답을 확인한 엔드포인트 기준입니다. 가운데 열은 어댑터가 돌려주는 LMS 중립 DTO(`app/integrations/lms/base.py`)이고, 동기화 서비스(`app/domain/services/`)가 DTO를 이 표대로 공통 모델에 넣습니다. "(문서 기준)"은 인수인계에 적히지 않았고 Canvas API 문서만 보고 적은 필드라 실측 확인이 필요합니다.
+
+| Canvas 응답 필드 | DTO | 공통 모델 | 비고 |
+|---|---|---|---|
+| `GET /api/v1/users/self` → `id` | `LmsUser.external_id` | `lms_connections.external_user_id` | |
+| `/users/self` → `name` | `LmsUser.name` | (저장 안 함) | 실명은 저장하지 않는다. `users.display_name`은 사용자가 정한다 |
+| `GET /api/v1/courses?include[]=term` → `term.id` | `LmsTerm.external_id` | `terms.external_id` (`source=canvas`) | |
+| `term.name` ("2025년 2학기") | `LmsTerm.name` | `terms.name` + `parse_term_name` → `year`, `season`, `sort_key` | "기본 학기"·"Default Term"은 `OTHER`, 맨 뒤 정렬 |
+| `term.start_at`, `term.end_at` (문서 기준) | `LmsTerm.start_at/end_at` | `terms.start_at/end_at` | |
+| `courses[].id` | `LmsCourse.external_id` | `courses.external_id` | |
+| `courses[].name` ("이산수학 01분반") | `LmsCourse.name` | `courses.name` + `split_section` → `courses.section` | 원문은 그대로 두고 분반만 따로 저장 |
+| `courses[].course_code` | `LmsCourse.course_code` | `courses.course_code` | |
+| `courses[].start_at`, `end_at` | `LmsCourse.start_at/end_at` | `courses.start_at/end_at` | |
+| `courses[].workflow_state` | `LmsCourse.state` | `courses.lms_state` | 원문 그대로 |
+| (과목 화면 주소) | `LmsCourse.html_url` | `courses.html_url` | |
+| `GET /courses/:id/assignments?include[]=submission` → `id`, `name`, `description` | `LmsAssignment.external_id/title/description` | `assignments.external_id/title/description` | |
+| `due_at` | `LmsAssignment.due_at` | `assignments.due_at` | UTC로 저장 |
+| `points_possible` (문서 기준) | `LmsAssignment.points_possible` | `assignments.points_possible` | |
+| `submission_types` | `LmsAssignment.submission_types` | `assignments.submission_types` | 원문 목록 |
+| `html_url` (문서 기준) | `LmsAssignment.html_url` | `assignments.html_url` | |
+| `unlock_at`, `lock_at`, `published` (문서 기준) | `LmsAssignment.*` | (저장 안 함) | 필요해지면 컬럼 추가 |
+| `submission.id` | `LmsSubmission.external_id` | `submissions.external_id` | |
+| `submission.workflow_state` (submitted/graded 등) | `LmsSubmission.state` (정규화) | `submissions.state` | unsubmitted→`UNSUBMITTED`, submitted→`SUBMITTED`, graded→`GRADED`, pending_review→`PENDING_REVIEW`, 그 밖→`OTHER` |
+| `submission.submitted_at` | `LmsSubmission.submitted_at` | `submissions.submitted_at` | |
+| `submission.graded_at`, `score`, `grade`, `late`, `missing` (문서 기준) | `LmsSubmission.*` | `submissions.*` 같은 이름 | `excused`, `attempt`는 저장 안 함 |
+| `submission.attachments[].id` (문서 기준) | `LmsAttachment.external_id` | `files.external_id` (`source=canvas`, `origin=LMS_SUBMISSION`) | 과제의 과목·학기를 `files.course_id/term_id`에 함께 기록 |
+| `attachments[].display_name` | `LmsAttachment.filename` | `files.filename` | |
+| `attachments[].content-type` | `LmsAttachment.content_type` | `files.content_type` | Canvas 원문 키는 하이픈 표기(`content-type`)로 알려져 있음(문서 기준) |
+| `attachments[].size` (문서 기준) | `LmsAttachment.size_bytes` | `files.size_bytes` | |
+| `attachments[].url` (다운로드 URL, `verifier` 포함) | `LmsAttachment.download_url` | **저장 안 함** | 받으면 `storage_key`·`sha256`만 기록. 제출물과는 `submission_files`로 연결 |
+| `GET /courses/:id/modules?include[]=items` → `id`, `name`, `position` | `LmsModule.*` | `course_modules.external_id/name/position` + `parse_week_no(name)` → `week_no` | 예: "lecture notes" → `week_no=NULL`. Canvas는 주차 힌트(`LmsModule.week_no`)를 주지 않는다 |
+| `items[].id`, `title`, `position` | `LmsModuleItem.*` | `module_items.external_id/title/position` + `parse_week_no(title)` → `week_no` | 예: "week3" → 3 |
+| `items[].type` (ExternalTool 등) | `LmsModuleItem.kind` (정규화) | `module_items.kind` | File→`FILE`, Page→`PAGE`, Assignment→`ASSIGNMENT`, Quiz→`QUIZ`, Discussion→`DISCUSSION`, ExternalTool→`EXTERNAL_TOOL`, ExternalUrl→`EXTERNAL_URL`, SubHeader→`SUBHEADER`, 그 밖→`OTHER` |
+| `items[].external_url` (LearningX 주소) | `LmsModuleItem.external_url` | `module_items.external_url` | 서명 없는 주소. 실물(강의자료)은 401이라 받을 수 없음(인수인계 4.3) |
+| `items[].html_url`, `content_id` (문서 기준) | `LmsModuleItem.html_url/content_external_id` | `module_items.html_url/content_external_id` | |
+| `GET /courses/:id/folders` | (사용 안 함) | (저장 안 함) | "course files" 폴더 하나뿐이고 파일 목록은 401 |
+| `GET /users/self/todo` | `LmsTodoItem` | (별도 저장 안 함) | "이번 주 마감"은 `assignments.due_at` + `submissions.state`로 계산. todo 응답은 동기화 결과 대조용 |
+| `GET /courses/:id/files` | `list_course_files` → `LmsNotSupportedError` | — | 학생 권한 401(인수인계 4.3). 강의자료는 사용자 업로드(`files.origin=USER_UPLOAD`)로 대체 |
+
+동기화 시 주의:
+- 같은 행을 찾는 키: 학기·과목은 `(user_id, source, external_id)`, 주차·과제는 `(course_id, source, external_id)`, 제출물은 `(assignment_id, user_id)`, 첨부 파일은 `(user_id, source, external_id)`.
+- 모듈 항목은 **과목 범위**에서 `(source, external_id)`로 찾는다(`course_modules`를 조인해 같은 과목 안에서). Canvas 모듈 항목 id는 과목 안에서 유일하고, 교수가 항목을 다른 모듈(주차)로 옮겨도 id가 그대로이기 때문이다. 찾으면 `module_id`를 새 모듈로 옮긴다(같은 항목이 두 주차에 생기지 않음). DB 유니크 제약은 그대로 `(module_id, source, external_id)`다.
+- Canvas id는 숫자지만 `external_id`는 문자열로 저장한다(Moodle 등 다른 LMS의 id 형식과 맞추기 위해).
+- DTO의 `raw`(원본 JSON)는 다운로드 URL·개인정보가 들어 있을 수 있어 DB·로그에 저장하지 않는다.
+
+## 6. 지표별 기록 위치 (M1~M4)
+
+목표 숫자는 아직 정하지 않았습니다(인수인계 7절). 아래는 "무엇을 언제 기록하고, 어떻게 계산하는가"입니다. 계산식은 `backend/tests/test_models.py`의 `test_m1_*`~`test_m4_*`에서 합성 데이터로 검증했습니다.
+
+| 지표 | 기록 테이블·컬럼 | 언제 기록하나 | 계산 방법 |
+|---|---|---|---|
+| **M1 동기화 정확도** | `sync_runs`: `course_count`, `assignment_count`, `details` / `verified_course_count`, `verified_assignment_count`, `verified_details`, `verified_at`, `verification_note` | 동기화 시작 시 `status=RUNNING` 행 생성 → 끝나면 개수·`details`·`errors`·`status`·`finished_at` 기록(동기화 서비스). 측정할 때 사람이 eClass 화면에서 과목 수와 과목별 과제 수를 세어 `verified_*`에 입력 | (가) 개수 일치율 = `min(동기화 개수, 실제 개수) / max(동기화 개수, 실제 개수)`를 과목·과제 각각. (나) 과목별 일치율 = `verified_details`에 있는 과목 중 `details`의 과제 수가 정확히 같은 과목의 비율. (나)가 더 엄격하다 |
+| **M2 자동 분류 정확도** | `classification_events`: `suggested_course_id`, `suggested_week`, `method`, `confidence` / `final_course_id`, `final_week`, `accepted`, `decided_at`, `experiment_tag` | 파일을 올려 분류를 제안할 때 행 생성 → 사용자가 확정(수락·수정)하면 `final_*`·`accepted`·`decided_at`을 채우고 `files.course_id/week_no`도 갱신(과목을 정하면 `files.term_id`도 그 과목의 학기로) | 분모 = `decided_at IS NOT NULL`인 행(실험이면 `experiment_tag`로 거름). 과목 정확도 = `final_course_id = suggested_course_id` 비율. **과목+시점 정확도** = 과목 일치 그리고 `final_week IS NOT DISTINCT FROM suggested_week`(주차가 둘 다 없음도 일치로 봄. SQLAlchemy `is_not_distinct_from` — PostgreSQL `IS NOT DISTINCT FROM`, SQLite `IS`) 비율 |
+| **M3 검색 성공률·소요 시간** | `search_events`: `query`, `result_count`, `clicked_*`, `target_*`, `started_at`, `ended_at`, `elapsed_ms`, `success`, `session_key`, `experiment_tag` | 검색 실행 시 행 생성 → 결과를 클릭하면 `clicked_*`·`ended_at`·`elapsed_ms`·`success`, 포기하면 `success=false`. 실험 과제는 `target_*`를 미리 채워 `clicked`와 같을 때만 성공. 구글 드라이브 비교값은 관찰자가 잰 시간을 `experiment_tag='m3-gdrive'`로 직접 입력 | 성공률 = `experiment_tag`별 `success=true` 비율. 소요 시간 = 과제 단위(`session_key`별 `max(ended_at) - min(started_at)`, 묶음이 없으면 `elapsed_ms`)의 중앙값·평균. 중앙값은 SQLite에 함수가 없어 파이썬에서 계산 |
+| **M4 사용자 1인당 월 비용** | `ai_usage_logs`: `user_id`, `feature`, `provider`, `model`, `input_tokens`, `output_tokens`, `cost_usd`, `created_at` / `files.size_bytes`, `files.storage_key` | **AI 호출마다**(실패 포함): `app/integrations/llm/`이 토큰·지연·성공 여부를 측정해 돌려주고 `app/domain/services/`가 `cost_usd`(= 입력 토큰 × 입력 단가 + 출력 토큰 × 출력 단가, 호출 시점 단가)와 함께 저장. 저장 용량은 파일을 저장할 때 `size_bytes` 기록 | 사용자 u의 월 m 비용 = `Σ cost_usd`(u, m) + (`Σ size_bytes` where `storage_key IS NOT NULL`) / 10⁹ × GB-월 단가. 실물이 없는 LMS 첨부 메타데이터는 용량에서 제외. 1인당 평균 = 그 달 총비용 / 그 달 활동 사용자 수(`event_logs` 또는 `ai_usage_logs`에 기록이 있는 사용자). 기능별 비용은 `feature`로 묶는다 |
+
+공통 주의:
+- 실험 측정과 평소 사용을 섞지 않도록 `experiment_tag`를 쓴다(M2, M3).
+- 시각은 모두 UTC로 저장되므로 "월" 경계를 KST로 자를지 UTC로 자를지 측정 전에 정한다(테스트는 UTC).
+- M4 단가(LLM 토큰 단가, 저장소 GB-월 단가)는 DB에 없다. 측정 보고서에 그 시점의 단가와 출처를 함께 적는다.
+
+## 7. 저장소 공통 스펙 4절 대비 바꾼 점
+
+테이블 이름은 스펙 4절 그대로입니다. 컬럼은 아래만 다릅니다.
+
+| 테이블 | 바꾼 점 | 이유 |
+|---|---|---|
+| `lms_connections` | `last_error` 추가, 유니크 `(user_id, provider, base_url)` | 연동 오류 표시, 같은 LMS 중복 연동 방지 |
+| `courses` | `html_url` 추가 | "eClass에서 열기" 링크 |
+| `course_modules`, `module_items` | `source`, `external_id` 추가. 항목에 `position`, `week_no`, `content_external_id` 추가 | 재동기화 시 중복 방지, "lecture notes" 안 week1~week14처럼 항목 제목에 주차가 있는 경우 |
+| `submissions` | 유니크 `(assignment_id, user_id)` 추가 | 과제당 내 제출물 한 행 |
+| `files` | `source`를 NULL 불가(기본 `manual`)로 | 모든 행의 출처가 분명해야 유니크 키가 동작 |
+| `artifacts` | `user_id` 추가, `course_id`/`project_id`는 ON DELETE CASCADE, `is_public` 추가(두 번째 마이그레이션) | 소유자 조회·권한 확인. CHECK(둘 중 하나 이상) 때문에 SET NULL을 쓸 수 없음. 산출물을 공개 프로필(포트폴리오)에 보이기 위해(인수인계 5.3, C안) |
+| `quiz_attempts` | `details`(문항별 결과) 추가 | 틀린 단어 다시 풀기 등 |
+| `profile_items` | `user_id`(스펙에 빠져 있었음), `expiry_notified_at` 추가, `score`는 문자열 | 만료 알림 중복 방지, "IH" 같은 등급 |
+| `course_relations` | 유니크·CHECK(자기 자신 금지) 추가 | |
+| `sync_runs` | `user_id` 추가, 개수 컬럼 이름을 `*_count`로(`term_count`, `file_count` 추가), `details`·`verified_details`·`verified_at`·`verification_note` 추가, `connection_id`는 SET NULL | 과목별 M1 계산, 연동을 지워도 측정 기록 유지 |
+| `classification_events` | `user_id`, `experiment_tag` 추가, `file_id`는 NULL 허용 + SET NULL | 파일을 지워도 M2 기록 유지 |
+| `search_events` | `session_key`, `filters`, `clicked_rank`, `target_kind`, `target_id` 추가 | 과제 단위 소요 시간, 실험 과제의 성공 판정 |
+| `ai_usage_logs` | `request_id` 추가, `user_id`는 SET NULL | 청구 내역 대조, 탈퇴 후에도 총비용 유지 |
+| 열거형 값 | `QuizMethod`·`ClassificationMethod`·`RelationSource`는 소문자(`rule`, `ai`, `manual`) — 스펙 표기 그대로. `ProjectStatus` 값은 `PLANNED/IN_PROGRESS/COMPLETED/ARCHIVED`, `SyncStatus`는 `RUNNING/SUCCEEDED/PARTIAL/FAILED`로 정함 | 스펙에 값이 없던 것 |
+
+## 8. 사용법
+
+```python
+from app.domain.models import Course, Term, Source, Season
+from app.domain.normalize import parse_term_name, split_section, parse_week_no
+
+parsed = parse_term_name("2026년 하계계절학기")  # year=2026, season=SUMMER, sort_key=20262
+base, section = split_section("캡스톤디자인(1) 07분반")  # ("캡스톤디자인(1)", "07분반")
+parse_week_no("Week 03")  # 3
+```
+
+- 시각은 `datetime.now(timezone.utc)` 또는 `app.domain.models.utcnow()`. `datetime.utcnow()`(timezone 없음)는 저장 시 오류.
+- JSON 컬럼은 최상위 수정(`artifact.content["nodes"] = ...`, `assignment.submission_types.append(...)`)만 자동 감지한다. 안쪽 객체를 고쳤으면 새 dict/list를 다시 대입한다.
+- 학기 목록: `select(Term).where(Term.user_id == uid).order_by(Term.sort_key, Term.name)` → 오래된 학기부터, 해석 못 한 학기는 맨 뒤. 최근 학기부터 보려면 `order_by(Term.year.is_(None), Term.sort_key.desc())`.
+
+마이그레이션 (backend 폴더에서):
+
+```bash
+.venv/Scripts/python.exe -m alembic upgrade head      # 테이블 만들기
+.venv/Scripts/python.exe -m alembic downgrade base    # 전부 지우기
+# 모델을 고친 뒤
+.venv/Scripts/python.exe -m alembic revision --autogenerate -m "무엇을 바꿨는지"
+```
+
+- 자동 생성된 파일은 반드시 읽고 고친다. 현재 `alembic/env.py`에는 `UTCDateTime`을 DB 타입으로 바꿔 적는 설정이 없어서, 시각 컬럼이 `app.domain.models.base.UTCDateTime(timezone=True)`로 찍힌다(import가 없어 실행 시 오류). `sa.DateTime(timezone=True)`로 바꿔 적을 것.
+- `tests/test_models.py::test_alembic_migration_matches_models`가 "마이그레이션을 끝까지 적용한 DB = 현재 모델"인지 검사한다. 모델만 고치고 마이그레이션을 안 만들면 이 테스트가 실패한다.
+
+## 9. 열린 질문
+
+1. **여러 학교(LMS 인스턴스) 연동**: 유니크 키가 `(user_id, source, external_id)`라서, 한 사용자가 서로 다른 Canvas 두 곳을 연동하면 id가 겹칠 수 있다. 이번 학기는 중앙대 한 곳이라 문제없지만, 다른 학교를 붙일 때는 키에 `connection_id`를 넣거나 `source`를 학교 단위로 나눠야 한다.
+2. **"기본 학기"(기타 6과목)**: 학기명으로는 연도를 알 수 없어 맨 뒤로 보낸다. 과목의 `start_at`으로 학기를 추정할지는 동기화 서비스에서 정할 일이다. 어댑터 DTO의 `LmsTerm.is_default`는 지금 저장하지 않는다.
+3. **`is_credit`(학점 과목 여부)**: Canvas 응답만으로 판단할 근거를 확인하지 못했다. 지금은 NULL로 두고, 사용자가 직접 표시하거나 과목 코드 규칙을 찾으면 채운다.
+4. **M1 실제 값 입력 방법**: `verified_*`를 누가 어떤 화면(관리 API, 스크립트)으로 입력할지 정해지지 않았다. 또 개수 일치는 내용(마감일 등)의 정확도까지 보장하지 않는다. 필요하면 과제 몇 개의 마감일을 화면과 대조한 결과를 `verification_note`에 적는다.
+5. **M2 정답 기준**: 지금은 "사용자가 확정한 값 = 정답"이다. 사용자가 확인 없이 수락만 누르면 정확도가 부풀려진다. 측정 실험에서는 파일별 정답표를 미리 만들어 `final_*`에 정답을 넣는 방식을 권한다.
+6. **M4 단가**: LLM 제공사·모델이 미정이고(`LLM_PROVIDER=none`), 저장소도 로컬 디스크다. 단가표를 코드 어디에 둘지는 LLM 연동 담당이 정한다.
+7. **같은 파일 중복**: 같은 파일을 여러 과제에 냈으면 Canvas 첨부 id가 달라 `files` 행이 여러 개 생긴다. 저장 용량을 `sha256` 기준으로 한 번만 셀지 정해야 한다.
+8. **산출물 삭제 범위**: 과목과 프로젝트 둘 다에 연결된 산출물도 과목을 지우면 함께 지워진다(CASCADE). 과목 삭제 기능을 만들 때 경고를 띄울지 정한다.
+9. **SQLite의 금액 정밀도**: `NUMERIC(12,6)`은 PostgreSQL에서는 정확하지만 SQLite에서는 실수로 저장돼 아주 작은 반올림 오차가 생길 수 있다. M4 보고는 PostgreSQL 기준으로 한다.
+10. **한국어 검색**: 아직 전문 검색 인덱스가 없다(M3). 처음에는 `LIKE`로 시작하고, 느리면 PostgreSQL 확장(pg_trgm 등)을 검토한다. 확장을 쓰게 되면 라이선스를 LICENSES.md에 기록한다.
+11. **사용자·로그인 모델**: 로그인 방식이 정해지면 `users`에 컬럼이 추가된다. 정식 LMS 연동(OAuth2)을 쓰게 되면 토큰 암호화 저장 테이블을 따로 설계해야 한다.
+12. **산출물 도구 추가**: "그 외 1~2개 추가 검토 중"(인수인계 5.4)인 도구는 `ArtifactKind`에 값을 추가하면 된다(DB 변경 없음). 본문 형식은 `content`의 `version`으로 구분한다.
+13. **공개 프로필에 과목·제출 파일도 보일지**: 지금 공개할 수 있는 것은 `profile_items`·`projects`·`artifacts`(`is_public`)뿐이다. 과목 목록이나 과제 제출 파일까지 포트폴리오에 넣을지는 C안을 고를 때 팀이 정한다. 넣는다면 `courses`(또는 고른 `files`)에 `is_public`(기본 false)을 마이그레이션으로 추가한다. 제출 파일에는 교수 자료·성적·다른 학생 이름이 섞일 수 있어 기본 비공개가 맞다.
+
+## 10. 동기화와 지표 기록
+
+동기화·지표 기록 담당이 덧붙인 절입니다. 위 1~9절의 모델을 실제로 채우는 코드를 설명합니다.
+
+| 하는 일 | 코드 | 테스트 |
+|---|---|---|
+| LMS 동기화 + M1 기록(`sync_runs`) | `app/domain/services/lms_sync.py`의 `sync(session, user, connection, adapter)` | `tests/test_lms_sync.py` |
+| M2 분류·M3 검색·일반 로그 기록 | `app/domain/services/metrics.py` | `tests/test_metrics_service.py` |
+| M4 AI 호출 기록(`ai_usage_logs`) | `app/domain/services/ai_usage.py`의 `call_llm(...)` | `tests/test_ai_usage.py` |
+| LLM 인터페이스·단가표·가짜 클라이언트 | `app/integrations/llm/base.py`, `usage.py`, `fake.py` (DB 없음) | 〃 |
+| 경계 규칙(domain → httpx·구체 어댑터 금지, LLM은 `call_llm`으로만) | — | `tests/test_boundaries.py` |
+
+### 10.1 동기화 흐름
+
+1. `sync_runs`에 `RUNNING` 행을 만들고 바로 commit한다. 중간에 실패해도 "실패한 동기화"가 기록으로 남는다.
+2. `get_current_user` → `lms_connections.external_user_id`. 실명은 저장하지 않는다.
+3. `list_courses` → 학기·과목 upsert 후 commit. 학기는 `parse_term_name`으로 `year`·`season`·`sort_key`를 계산한다. 어댑터가 `is_default=True`로 표시한 학기(Default Term)는 이름과 상관없이 연도 없음·`OTHER`·맨 뒤.
+4. 과목마다 과제(내 제출물·첨부 메타데이터 포함)와 주차(모듈·항목)를 upsert하고 **과목 단위로 commit**한다.
+5. 개수·`details`·`errors`·`status`·`finished_at`과 연동 상태를 기록하고 commit한다.
+
+동기화 서비스는 어댑터 인터페이스(`integrations/lms/base.py`)만 import한다. `domain/` 전체가 httpx와 구체 어댑터(`canvas/`·`moodle/`·`registry`)를 import하지 않는지는 `tests/test_boundaries.py`가 검사한다. 어댑터는 호출하는 쪽(API 라우터 등)이 `registry.get_adapter(...)`로 만들어 넘긴다.
+
+같은 행을 찾는 키는 5절 "동기화 시 주의"와 같다. 두 번 돌려도 행이 늘지 않고 바뀐 값만 갱신된다(값이 같으면 UPDATE도 없음). 그 밖의 규칙:
+
+- **첨부 파일은 메타데이터만** 저장한다(`files.origin=LMS_SUBMISSION`, `storage_key=NULL`). 다운로드하지 않으며 다운로드 URL과 DTO `raw`는 저장하지 않는다. 주소 컬럼에 `verifier`·`token`·`signature` 같은 query가 붙어 오면 query를 버리고 저장한다.
+- 첨부 파일의 `course_id`·`term_id`는 **처음 만들 때만** 채운다. 사용자가 다른 과목으로 옮긴 분류를 다음 동기화가 덮어쓰지 않는다.
+- `courses.is_credit`은 건드리지 않는다(사용자가 정한 값 보존).
+- 접근이 제한된 과목(`access_restricted`, Canvas는 기간이 지난 과목에 `id`만 준다)이나 이름이 비어 오는 과목은 **이미 아는 값을 지우지 않는다**: 이름·분반·학기(`term_id`)·`course_code`·`lms_state`·`start_at`·`end_at`은 처음 만들 때만 채우고, 다시 동기화할 때는 `connection_id`·`html_url`만 갱신한다. 그래야 지난 학기 과목이 학기 목록에서 빠지지 않는다(A안). 처음 보는 과목이면 `course_code` 또는 "과목 {id}"로 이름을 채운다. 이런 과목은 과제·주차를 요청하지 않는다(어차피 권한 오류).
+- 주차 번호(`course_modules.week_no`, `module_items.week_no`)는 어댑터가 DTO에 `week_no`를 직접 주면 그 값을 쓴다(예: Moodle 주별 형식 과목의 섹션 번호 — 섹션 이름이 "9월 1일 - 9월 7일"처럼 날짜라 이름으로는 알 수 없다). 없으면 이름에서 추출한다. 항목은 항목 힌트 → 항목 제목("week3") → 모듈 주차("3주차" 모듈 안의 "강의자료") 순이다. Canvas 어댑터는 힌트를 주지 않는다.
+- 모듈 항목이 다른 모듈로 옮겨지면 새 행을 만들지 않고 옮긴다(5절 "동기화 시 주의").
+- LMS에서 사라진 과목·과제·주차를 지우거나 표시하지는 않는다(10.6 1번: 마감 계산 때 거르는 방법 포함).
+
+### 10.2 오류 처리와 `status`
+
+| 상황 | 처리 | `sync_runs.status` | `lms_connections` |
+|---|---|---|---|
+| 오류 없음 | | `SUCCEEDED` | `ACTIVE`, `last_synced_at` 갱신, `last_error` 비움 |
+| 과목 하나의 과제·주차 단계에서 `LmsPermissionError`, `LmsNotSupportedError`, `LmsRateLimitError`, `LmsTimeoutError` 등 `LmsError` | `errors`에 기록하고 다음 단계·과목으로 진행 | `PARTIAL` | `ACTIVE`, `last_error`에 건수 |
+| 어댑터에 기능이 없음(`supports()`가 False) | 그 단계를 건너뛰고 `details.skipped_stages`에 적음(오류 아님) | 영향 없음 | |
+| `LmsAuthError`(토큰·쿠키 없음/만료), 어느 단계든 | 즉시 중단. 진행 중이던 과목만 되돌리고 앞서 commit한 과목은 남김 | `FAILED` | `ERROR`, "다시 연결 필요" |
+| 과목 목록 자체를 못 받음(인증 외 `LmsError`) | 중단 | `FAILED` | `ERROR` |
+| 예상하지 못한 예외(DB 오류, 버그) | 되돌린 뒤 run을 `FAILED`로 기록하고 **예외를 다시 던짐** | `FAILED` | `ERROR` |
+
+`errors` 한 건의 형식:
+
+```json
+{"stage": "modules", "course_external_id": "202", "error": "LmsPermissionError",
+ "status_code": 401, "path": "/api/v1/courses/202/modules", "message": "Canvas 권한 없음(401)"}
+```
+
+`stage`는 `current_user` / `courses` / `assignments` / `modules` / `attachments` / `internal`. `message`·`path`는 어댑터가 비밀값·query 없이 만든 것만 쓴다. `internal`(LMS 오류가 아닌 예외)은 SQL 파라미터가 섞일 수 있어 `error`(예외 종류)만 남긴다.
+
+### 10.3 `sync_runs.details` 형식 (4.7절 형식을 확장)
+
+```json
+{
+  "courses": [
+    {"external_id": "202", "name": "이산수학 01분반", "term": "2025년 2학기",
+     "assignment_count": 3, "submission_count": 2, "file_count": 0,
+     "module_count": null, "module_item_count": null},
+    {"external_id": "606", "name": "과목 606", "term": null, "access_restricted": true,
+     "assignment_count": null, "submission_count": null, "file_count": null,
+     "module_count": null, "module_item_count": null}
+  ],
+  "module_item_count": 5,
+  "created": {"courses": 6, "assignments": 4, "files": 2},
+  "skipped_stages": []
+}
+```
+
+- 과목별 개수가 `null`이면 그 단계를 **가져오지 못한 것**(오류·건너뜀)이고, `0`은 가져왔는데 0개라는 뜻이다. M1 (나) 과목별 일치율을 계산할 때 `null`인 과목은 분모에서 뺀다.
+- `created`는 이번 실행에서 새로 만든 행 수(테이블 이름별)다. 같은 데이터로 다시 돌리면 `{}`라서 멱등성을 바로 확인할 수 있다.
+- 실행 전체의 `*_count` 컬럼은 이번에 LMS에서 받아 저장(새로 만들기 + 갱신)한 개수다. `file_count`는 제출 첨부 메타데이터 수.
+
+### 10.4 지표 기록 도우미
+
+| 지표 | 함수 | 하는 일 |
+|---|---|---|
+| M2 | `record_classification(session, user_id=, method=, file_id=, suggested_course_id=, suggested_week=, confidence=, experiment_tag=)` | 분류를 제안할 때 한 행 |
+| M2 | `decide_classification(session, event, final_course_id=, final_week=)` | 사용자가 확정할 때. `accepted`(과목·주차가 제안 그대로인지), `decided_at`을 채우고 `files.course_id/week_no`도 갱신. 과목을 정하면 `files.term_id`도 그 과목의 학기로 맞춘다(다른 학기 과목으로 옮겨도 학기별 화면이 어긋나지 않게). 과목을 비우면 `term_id`는 그대로 |
+| M3 | `start_search(session, user_id=, query=, result_count=, target_kind=, target_id=, session_key=, experiment_tag=)` | 검색 실행 때 한 행 |
+| M3 | `finish_search(session, event, clicked_kind=, clicked_id=, clicked_rank=)` | 클릭 또는 포기 때. `elapsed_ms`와 `success`(target이 있으면 클릭이 target과 같을 때만) |
+| 일반 | `log_event(session, name, user_id=, props=)` | `event_logs` 한 행. `token`·`cookie`·`password` 등이 들어간 키는 거부 |
+
+이 함수들은 flush만 한다. commit은 호출하는 라우터·서비스가 한다.
+
+### 10.5 M4: AI 호출 기록
+
+- LLM을 쓰는 기능은 `client.complete()`를 직접 부르지 말고 **항상 `call_llm(session, client, feature=..., user_id=..., prompt=...)`** 을 거친다. 이 규칙은 테스트가 강제한다: `tests/test_boundaries.py`가 `app/` 전체에서 `.complete(` 호출을 찾아, `domain/services/ai_usage.py`와 `integrations/llm/` 밖에 있으면 실패시킨다. 성공·실패 모두 `ai_usage_logs`에 한 행(토큰, 지연 시간, 성공 여부, 예외 종류, 제공사 요청 id)을 남기고, 실패면 기록 후 원래 예외를 다시 던진다.
+- 기본은 기록 직후 commit한다. 호출자가 오류 뒤에 rollback해도 실패 기록이 남게 하기 위해서다(세션에 있던 호출자의 다른 변경도 함께 commit된다). 한 트랜잭션으로 묶으려면 `commit=False`(flush만 함, commit은 호출자 책임).
+- 비용 = 입력 토큰 × 입력 단가 + 출력 토큰 × 출력 단가(100만 토큰당 USD, 소수 6자리 반올림). 단가표는 `app/integrations/llm/usage.py`의 `MODEL_PRICES`다. 지금은 모델이 정해지지 않아 자리 표시 항목만 있다(`TODO: 공식 가격표에서 채울 것`). 값을 넣을 때는 출처 URL과 확인 날짜가 필수다(`ModelPrice`가 검사).
+- **단가를 모르는 모델은 `cost_usd = NULL`** 로 저장하고 경고 로그를 남긴다. 0이나 추정값을 넣으면 M4 비용이 실제보다 적게 보이기 때문이다. 이를 위해 `ai_usage_logs.cost_usd`를 NULL 허용으로 바꿨다(모델·초기 마이그레이션 모두. 4.7절 표의 `NUMERIC(12,6)`은 이제 `NUMERIC(12,6)?`).
+- M4를 보고할 때 `SUM(cost_usd)`는 NULL 행을 빼고 더한다. 그래서 `COUNT(*) WHERE cost_usd IS NULL`(단가 미확인 호출 수)을 함께 적는다. 0이 아니면 그 달 비용은 "최소값"이다.
+- 실패한 호출의 토큰 수는 제공사가 오류에 적어 준 경우(`LlmError.input_tokens` 등)만 기록하고, 모르면 0이다.
+
+### 10.6 아직 하지 않은 것
+
+1. **LMS에서 사라진 행 정리**: 과목·과제·주차·항목이 LMS 목록에서 빠져도 DB에는 그대로 남는다. 과목도 마찬가지라, 수강 정정으로 뺀 과목은 `lms_state='available'`·`connection_id`가 남고 그 과목의 미제출 과제도 남는다. 과거 자료 보존(A안)에는 맞지만 **"이번 주 마감"(10.6 4번)을 계산할 때 뺀 과목의 과제가 미제출 마감으로 섞인다.**
+   - 지금 쓸 수 있는 방법: 마지막으로 성공한 `sync_runs`(`status` = `SUCCEEDED`/`PARTIAL`)의 `details.courses[].external_id`가 그 실행에서 LMS가 준 과목 전체다. 마감·이번 학기 조회는 이 목록에 있는 과목으로 거른다.
+   - 정식 해결(데이터 모델 담당과 협의): `courses`(가능하면 `assignments`도)에 `last_seen_run_id`를 추가해 동기화가 채우고, 조회는 최신 성공 실행에서 본 행만 쓴다. 이 컬럼은 실행마다 값이 바뀌므로 "값이 같으면 UPDATE 없음"(10.1) 규칙의 예외가 된다.
+2. **제출 파일 실물 다운로드**: 지금은 메타데이터만 저장한다. 내려받으려면 동기화 직후 `adapter.download_attachment()`로 받아 `STORAGE_DIR`에 저장하고 `storage_key`·`sha256`·`size_bytes`를 채우는 단계를 따로 만든다(URL이 금방 만료되므로 과제 목록을 받은 직후에).
+3. **기본 학기(기타) 과목의 학기 추정**: 과목 `start_at`으로 학기를 추정하지 않고 맨 뒤에 둔다(9절 2번).
+4. **todo**: `list_todo`는 부르지 않는다. "이번 주 마감"은 `assignments.due_at` + `submissions.state`로 계산한다.
+5. **동기화 API·화면**: `sync()`를 부르는 라우터와 M1 `verified_*` 입력 방법은 아직 없다(9절 4번).

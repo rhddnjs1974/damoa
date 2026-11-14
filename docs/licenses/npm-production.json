@@ -1,0 +1,75 @@
+{
+  "@tanstack/query-core@5.105.0": {
+    "licenses": "MIT",
+    "repository": "https://github.com/TanStack/query",
+    "publisher": "tannerlinsley",
+    "path": "node_modules\\@tanstack\\query-core",
+    "licenseFile": "node_modules\\@tanstack\\query-core\\LICENSE"
+  },
+  "@tanstack/react-query@5.105.0": {
+    "licenses": "MIT",
+    "repository": "https://github.com/TanStack/query",
+    "publisher": "tannerlinsley",
+    "path": "node_modules\\@tanstack\\react-query",
+    "licenseFile": "node_modules\\@tanstack\\react-query\\LICENSE"
+  },
+  "@types/react@19.3.0": {
+    "licenses": "MIT",
+    "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+    "path": "node_modules\\@types\\react",
+    "licenseFile": "node_modules\\@types\\react\\LICENSE"
+  },
+  "cookie@1.1.1": {
+    "licenses": "MIT",
+    "repository": "https://github.com/jshttp/cookie",
+    "publisher": "Roman Shtylman",
+    "path": "node_modules\\cookie",
+    "licenseFile": "node_modules\\cookie\\LICENSE"
+  },
+  "csstype@3.2.3": {
+    "licenses": "MIT",
+    "repository": "https://github.com/frenic/csstype",
+    "publisher": "Fredrik Nicol",
+    "path": "node_modules\\csstype",
+    "licenseFile": "node_modules\\csstype\\LICENSE"
+  },
+  "react-dom@19.3.1": {
+    "licenses": "MIT",
+    "repository": "https://github.com/react/react",
+    "path": "node_modules\\react-dom",
+    "licenseFile": "node_modules\\react-dom\\LICENSE"
+  },
+  "react-router-dom@7.18.5": {
+    "licenses": "MIT",
+    "repository": "https://github.com/remix-run/react-router",
+    "publisher": "Remix Software",
+    "path": "node_modules\\react-router-dom",
+    "licenseFile": "node_modules\\react-router-dom\\LICENSE.md"
+  },
+  "react-router@7.18.5": {
+    "licenses": "MIT",
+    "repository": "https://github.com/remix-run/react-router",
+    "publisher": "Remix Software",
+    "path": "node_modules\\react-router",
+    "licenseFile": "node_modules\\react-router\\LICENSE.md"
+  },
+  "react@19.3.1": {
+    "licenses": "MIT",
+    "repository": "https://github.com/react/react",
+    "path": "node_modules\\react",
+    "licenseFile": "node_modules\\react\\LICENSE"
+  },
+  "scheduler@0.28.0": {
+    "licenses": "MIT",
+    "repository": "https://github.com/react/react",
+    "path": "node_modules\\scheduler",
+    "licenseFile": "node_modules\\scheduler\\LICENSE"
+  },
+  "set-cookie-parser@2.7.3": {
+    "licenses": "MIT",
+    "repository": "https://github.com/nfriedly/set-cookie-parser",
+    "publisher": "Nathan Friedly",
+    "path": "node_modules\\set-cookie-parser",
+    "licenseFile": "node_modules\\set-cookie-parser\\LICENSE"
+  }
+}

@@ -1,0 +1,322 @@
+[
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "MIT",
+    "License-Metadata": "UNKNOWN",
+    "Name": "alembic",
+    "URL": "https://alembic.sqlalchemy.org",
+    "Version": "1.20.1"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "MIT",
+    "License-Metadata": "UNKNOWN",
+    "Name": "annotated-doc",
+    "URL": "https://github.com/fastapi/annotated-doc",
+    "Version": "0.0.5"
+  },
+  {
+    "License-Classifier": "MIT License",
+    "License-Expression": "MIT",
+    "License-Metadata": "UNKNOWN",
+    "Name": "annotated-types",
+    "URL": "https://github.com/annotated-types/annotated-types",
+    "Version": "0.8.0"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "MIT",
+    "License-Metadata": "UNKNOWN",
+    "Name": "anyio",
+    "URL": "https://anyio.readthedocs.io/en/stable/versionhistory.html",
+    "Version": "4.15.1"
+  },
+  {
+    "License-Classifier": "MIT License",
+    "License-Expression": "UNKNOWN",
+    "License-Metadata": "MIT",
+    "Name": "asn1crypto",
+    "URL": "https://github.com/wbond/asn1crypto",
+    "Version": "1.5.1"
+  },
+  {
+    "License-Classifier": "Mozilla Public License 2.0 (MPL 2.0)",
+    "License-Expression": "UNKNOWN",
+    "License-Metadata": "MPL-2.0",
+    "Name": "certifi",
+    "URL": "https://github.com/certifi/python-certifi",
+    "Version": "2026.10.23"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "BSD-3-Clause",
+    "License-Metadata": "UNKNOWN",
+    "Name": "click",
+    "URL": "https://github.com/pallets/click/",
+    "Version": "8.5.0"
+  },
+  {
+    "License-Classifier": "BSD License",
+    "License-Expression": "UNKNOWN",
+    "License-Metadata": "UNKNOWN",
+    "Name": "colorama",
+    "URL": "https://github.com/tartley/colorama",
+    "Version": "0.4.6"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "MIT",
+    "License-Metadata": "UNKNOWN",
+    "Name": "fastapi",
+    "URL": "https://github.com/fastapi/fastapi",
+    "Version": "0.162.0"
+  },
+  {
+    "License-Classifier": "MIT License",
+    "License-Expression": "UNKNOWN",
+    "License-Metadata": "MIT",
+    "Name": "h11",
+    "URL": "https://github.com/python-hyper/h11",
+    "Version": "0.16.0"
+  },
+  {
+    "License-Classifier": "BSD License",
+    "License-Expression": "BSD-3-Clause",
+    "License-Metadata": "UNKNOWN",
+    "Name": "httpcore",
+    "URL": "https://www.encode.io/httpcore/",
+    "Version": "1.0.9"
+  },
+  {
+    "License-Classifier": "BSD License",
+    "License-Expression": "UNKNOWN",
+    "License-Metadata": "BSD-3-Clause",
+    "Name": "httpx",
+    "URL": "https://github.com/encode/httpx",
+    "Version": "0.28.1"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "BSD-3-Clause",
+    "License-Metadata": "UNKNOWN",
+    "Name": "idna",
+    "URL": "https://github.com/kjd/idna",
+    "Version": "3.20"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "MIT",
+    "License-Metadata": "UNKNOWN",
+    "Name": "iniconfig",
+    "URL": "https://github.com/pytest-dev/iniconfig",
+    "Version": "2.3.1"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "MIT",
+    "License-Metadata": "UNKNOWN",
+    "Name": "Mako",
+    "URL": "https://www.makotemplates.org/",
+    "Version": "1.4.3"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "BSD-3-Clause",
+    "License-Metadata": "UNKNOWN",
+    "Name": "MarkupSafe",
+    "URL": "https://github.com/pallets/markupsafe/",
+    "Version": "3.0.4"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "Apache-2.0",
+    "License-Metadata": "UNKNOWN",
+    "Name": "opentelemetry-api",
+    "URL": "https://github.com/open-telemetry/opentelemetry-python/tree/main/opentelemetry-api",
+    "Version": "1.45.1"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "Apache-2.0 OR BSD-2-Clause",
+    "License-Metadata": "UNKNOWN",
+    "Name": "packaging",
+    "URL": "https://github.com/pypa/packaging",
+    "Version": "26.3"
+  },
+  {
+    "License-Classifier": "BSD License",
+    "License-Expression": "UNKNOWN",
+    "License-Metadata": "BSD 3-Clause License",
+    "Name": "pg8000",
+    "URL": "https://codeberg.org/tlocke/pg8000",
+    "Version": "1.31.6"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "MIT",
+    "License-Metadata": "UNKNOWN",
+    "Name": "pip",
+    "URL": "https://pip.pypa.io/",
+    "Version": "26.2.2"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "MIT",
+    "License-Metadata": "UNKNOWN",
+    "Name": "pip-licenses",
+    "URL": "https://github.com/raimon49/pip-licenses",
+    "Version": "5.5.5"
+  },
+  {
+    "License-Classifier": "MIT License",
+    "License-Expression": "UNKNOWN",
+    "License-Metadata": "MIT",
+    "Name": "pluggy",
+    "URL": "https://github.com/pytest-dev/pluggy",
+    "Version": "1.7.0"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "BSD-3-Clause",
+    "License-Metadata": "UNKNOWN",
+    "Name": "prettytable",
+    "URL": "https://github.com/prettytable/prettytable",
+    "Version": "3.18.0"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "MIT",
+    "License-Metadata": "UNKNOWN",
+    "Name": "pydantic",
+    "URL": "https://github.com/pydantic/pydantic",
+    "Version": "2.14.1"
+  },
+  {
+    "License-Classifier": "MIT License",
+    "License-Expression": "MIT",
+    "License-Metadata": "UNKNOWN",
+    "Name": "pydantic-settings",
+    "URL": "https://github.com/pydantic/pydantic-settings",
+    "Version": "2.16.2"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "MIT",
+    "License-Metadata": "UNKNOWN",
+    "Name": "pydantic_core",
+    "URL": "https://github.com/pydantic",
+    "Version": "2.50.1"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "BSD-2-Clause",
+    "License-Metadata": "UNKNOWN",
+    "Name": "Pygments",
+    "URL": "https://pygments.org",
+    "Version": "2.21.0"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "MIT",
+    "License-Metadata": "UNKNOWN",
+    "Name": "pytest",
+    "URL": "https://docs.pytest.org/en/latest/",
+    "Version": "9.2.0"
+  },
+  {
+    "License-Classifier": "Apache Software License; BSD License",
+    "License-Expression": "UNKNOWN",
+    "License-Metadata": "Dual License",
+    "Name": "python-dateutil",
+    "URL": "https://github.com/dateutil/dateutil",
+    "Version": "3.0.0"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "UNKNOWN",
+    "License-Metadata": "BSD-3-Clause",
+    "Name": "python-dotenv",
+    "URL": "https://github.com/theskumar/python-dotenv",
+    "Version": "1.2.4"
+  },
+  {
+    "License-Classifier": "Apache Software License",
+    "License-Expression": "Apache-2.0",
+    "License-Metadata": "UNKNOWN",
+    "Name": "python-multipart",
+    "URL": "https://github.com/Kludex/python-multipart",
+    "Version": "0.0.32"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "MIT-0",
+    "License-Metadata": "UNKNOWN",
+    "Name": "scramp",
+    "URL": "https://codeberg.org/tlocke/scramp",
+    "Version": "1.5.0"
+  },
+  {
+    "License-Classifier": "MIT License",
+    "License-Expression": "UNKNOWN",
+    "License-Metadata": "MIT",
+    "Name": "six",
+    "URL": "https://github.com/benjaminp/six",
+    "Version": "1.17.0"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "MIT",
+    "License-Metadata": "UNKNOWN",
+    "Name": "SQLAlchemy",
+    "URL": "https://www.sqlalchemy.org",
+    "Version": "2.1.6"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "BSD-3-Clause",
+    "License-Metadata": "UNKNOWN",
+    "Name": "starlette",
+    "URL": "https://github.com/Kludex/starlette",
+    "Version": "1.10.0"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "MIT",
+    "License-Metadata": "UNKNOWN",
+    "Name": "typing-inspection",
+    "URL": "https://github.com/pydantic/typing-inspection",
+    "Version": "0.4.4"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "PSF-2.0",
+    "License-Metadata": "UNKNOWN",
+    "Name": "typing_extensions",
+    "URL": "https://github.com/python/typing_extensions",
+    "Version": "4.16.0"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "UNKNOWN",
+    "License-Metadata": "Apache-2.0",
+    "Name": "tzdata",
+    "URL": "https://github.com/python/tzdata",
+    "Version": "2026.6"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "BSD-3-Clause",
+    "License-Metadata": "UNKNOWN",
+    "Name": "uvicorn",
+    "URL": "https://uvicorn.dev/",
+    "Version": "0.54.0"
+  },
+  {
+    "License-Classifier": "MIT License",
+    "License-Expression": "UNKNOWN",
+    "License-Metadata": "UNKNOWN",
+    "Name": "wcwidth",
+    "URL": "https://github.com/jquast/wcwidth",
+    "Version": "0.9.4"
+  }
+]

@@ -1,0 +1,52 @@
+[
+  {
+    "id": 801,
+    "name": "lecture notes",
+    "position": 1,
+    "unlock_at": null,
+    "require_sequential_progress": false,
+    "state": "unlocked",
+    "items_count": 9,
+    "items_url": "https://canvas.test/api/v1/courses/201/modules/801/items",
+    "items": [
+      {"id": 9101, "module_id": 801, "position": 1, "title": "week1", "indent": 0, "type": "ExternalTool", "content_id": 41,
+       "html_url": "https://canvas.test/courses/201/modules/items/9101",
+       "url": "https://canvas.test/api/v1/courses/201/external_tools/sessionless_launch?launch_type=module_item&module_item_id=9101",
+       "external_url": "https://canvas.test/learningx/lti/lecture_attendance/items/view/1", "new_tab": false},
+      {"id": 9102, "module_id": 801, "position": 2, "title": "week2", "indent": 0, "type": "ExternalTool", "content_id": 41,
+       "html_url": "https://canvas.test/courses/201/modules/items/9102",
+       "external_url": "https://canvas.test/learningx/lti/lecture_attendance/items/view/2"},
+      {"id": 9103, "module_id": 801, "position": 3, "title": "참고 자료", "indent": 0, "type": "SubHeader"},
+      {"id": 9104, "module_id": 801, "position": 4, "title": "강의계획서.pdf", "indent": 1, "type": "File", "content_id": 9500,
+       "html_url": "https://canvas.test/courses/201/modules/items/9104",
+       "url": "https://canvas.test/api/v1/courses/201/files/9500"},
+      {"id": 9105, "module_id": 801, "position": 5, "title": "과목 안내", "indent": 1, "type": "Page",
+       "html_url": "https://canvas.test/courses/201/pages/intro", "page_url": "intro"},
+      {"id": 9106, "module_id": 801, "position": 6, "title": "외부 참고 링크", "indent": 1, "type": "ExternalUrl",
+       "html_url": "https://canvas.test/courses/201/modules/items/9106", "external_url": "https://example.com/reference"},
+      {"id": 9107, "module_id": 801, "position": 7, "title": "테스트 과제 1 (채점 완료)", "indent": 0, "type": "Assignment", "content_id": 501,
+       "html_url": "https://canvas.test/courses/201/modules/items/9107"},
+      {"id": 9108, "module_id": 801, "position": 8, "title": "테스트 퀴즈 1", "indent": 0, "type": "Quiz", "content_id": 61,
+       "html_url": "https://canvas.test/courses/201/modules/items/9108"},
+      {"id": 9109, "module_id": 801, "position": 9, "title": "질문 게시판", "indent": 0, "type": "Discussion", "content_id": 71,
+       "html_url": "https://canvas.test/courses/201/modules/items/9109"}
+    ]
+  },
+  {
+    "id": 802,
+    "name": "항목이 많은 모듈",
+    "position": 2,
+    "state": "unlocked",
+    "items_count": 3,
+    "items_url": "https://canvas.test/api/v1/courses/201/modules/802/items"
+  },
+  {
+    "id": 803,
+    "name": "빈 모듈",
+    "position": 3,
+    "state": "locked",
+    "unlock_at": "2026-12-01T00:00:00Z",
+    "items_count": 0,
+    "items_url": "https://canvas.test/api/v1/courses/201/modules/803/items"
+  }
+]

@@ -1,0 +1,326 @@
+{
+  "_설명": "backend/requirements.txt에서 시작한 의존성 = runtime, requirements-dev.txt에만 있는 것 = dev_only, 둘 다 아닌 설치 패키지(pip 등) = tooling. scripts/check_licenses.py가 생성.",
+  "python": "3.13.3",
+  "platform": "win32",
+  "runtime": {
+    "alembic": {
+      "name": "alembic",
+      "version": "1.20.1",
+      "direct": true,
+      "required_by": []
+    },
+    "annotated-doc": {
+      "name": "annotated-doc",
+      "version": "0.0.5",
+      "direct": false,
+      "required_by": [
+        "fastapi"
+      ]
+    },
+    "annotated-types": {
+      "name": "annotated-types",
+      "version": "0.8.0",
+      "direct": false,
+      "required_by": [
+        "pydantic"
+      ]
+    },
+    "anyio": {
+      "name": "anyio",
+      "version": "4.15.1",
+      "direct": false,
+      "required_by": [
+        "httpx",
+        "starlette"
+      ]
+    },
+    "asn1crypto": {
+      "name": "asn1crypto",
+      "version": "1.5.1",
+      "direct": false,
+      "required_by": [
+        "scramp"
+      ]
+    },
+    "certifi": {
+      "name": "certifi",
+      "version": "2026.10.23",
+      "direct": false,
+      "required_by": [
+        "httpcore",
+        "httpx"
+      ]
+    },
+    "click": {
+      "name": "click",
+      "version": "8.5.0",
+      "direct": false,
+      "required_by": [
+        "uvicorn"
+      ]
+    },
+    "fastapi": {
+      "name": "fastapi",
+      "version": "0.162.0",
+      "direct": true,
+      "required_by": []
+    },
+    "h11": {
+      "name": "h11",
+      "version": "0.16.0",
+      "direct": false,
+      "required_by": [
+        "httpcore",
+        "uvicorn"
+      ]
+    },
+    "httpcore": {
+      "name": "httpcore",
+      "version": "1.0.9",
+      "direct": false,
+      "required_by": [
+        "httpx"
+      ]
+    },
+    "httpx": {
+      "name": "httpx",
+      "version": "0.28.1",
+      "direct": true,
+      "required_by": []
+    },
+    "idna": {
+      "name": "idna",
+      "version": "3.20",
+      "direct": false,
+      "required_by": [
+        "anyio",
+        "httpx"
+      ]
+    },
+    "mako": {
+      "name": "Mako",
+      "version": "1.4.3",
+      "direct": false,
+      "required_by": [
+        "alembic"
+      ]
+    },
+    "markupsafe": {
+      "name": "MarkupSafe",
+      "version": "3.0.4",
+      "direct": false,
+      "required_by": [
+        "mako"
+      ]
+    },
+    "opentelemetry-api": {
+      "name": "opentelemetry-api",
+      "version": "1.45.1",
+      "direct": false,
+      "required_by": [
+        "fastapi"
+      ]
+    },
+    "pg8000": {
+      "name": "pg8000",
+      "version": "1.31.6",
+      "direct": true,
+      "required_by": []
+    },
+    "pydantic": {
+      "name": "pydantic",
+      "version": "2.14.1",
+      "direct": false,
+      "required_by": [
+        "fastapi",
+        "pydantic-settings"
+      ]
+    },
+    "pydantic-core": {
+      "name": "pydantic_core",
+      "version": "2.50.1",
+      "direct": false,
+      "required_by": [
+        "pydantic"
+      ]
+    },
+    "pydantic-settings": {
+      "name": "pydantic-settings",
+      "version": "2.16.2",
+      "direct": true,
+      "required_by": []
+    },
+    "python-dateutil": {
+      "name": "python-dateutil",
+      "version": "3.0.0",
+      "direct": false,
+      "required_by": [
+        "pg8000"
+      ]
+    },
+    "python-dotenv": {
+      "name": "python-dotenv",
+      "version": "1.2.4",
+      "direct": false,
+      "required_by": [
+        "pydantic-settings"
+      ]
+    },
+    "python-multipart": {
+      "name": "python-multipart",
+      "version": "0.0.32",
+      "direct": true,
+      "required_by": []
+    },
+    "scramp": {
+      "name": "scramp",
+      "version": "1.5.0",
+      "direct": false,
+      "required_by": [
+        "pg8000"
+      ]
+    },
+    "six": {
+      "name": "six",
+      "version": "1.17.0",
+      "direct": false,
+      "required_by": [
+        "python-dateutil"
+      ]
+    },
+    "sqlalchemy": {
+      "name": "SQLAlchemy",
+      "version": "2.1.6",
+      "direct": true,
+      "required_by": [
+        "alembic"
+      ]
+    },
+    "starlette": {
+      "name": "starlette",
+      "version": "1.10.0",
+      "direct": false,
+      "required_by": [
+        "fastapi"
+      ]
+    },
+    "typing-extensions": {
+      "name": "typing_extensions",
+      "version": "4.16.0",
+      "direct": false,
+      "required_by": [
+        "alembic",
+        "anyio",
+        "fastapi",
+        "opentelemetry-api",
+        "pydantic",
+        "pydantic-core",
+        "pydantic-settings",
+        "sqlalchemy",
+        "typing-inspection"
+      ]
+    },
+    "typing-inspection": {
+      "name": "typing-inspection",
+      "version": "0.4.4",
+      "direct": false,
+      "required_by": [
+        "fastapi",
+        "pydantic",
+        "pydantic-settings"
+      ]
+    },
+    "tzdata": {
+      "name": "tzdata",
+      "version": "2026.6",
+      "direct": false,
+      "required_by": [
+        "python-dateutil"
+      ]
+    },
+    "uvicorn": {
+      "name": "uvicorn",
+      "version": "0.54.0",
+      "direct": true,
+      "required_by": []
+    }
+  },
+  "dev_only": {
+    "colorama": {
+      "name": "colorama",
+      "version": "0.4.6",
+      "direct": false,
+      "required_by": [
+        "pytest"
+      ]
+    },
+    "iniconfig": {
+      "name": "iniconfig",
+      "version": "2.3.1",
+      "direct": false,
+      "required_by": [
+        "pytest"
+      ]
+    },
+    "packaging": {
+      "name": "packaging",
+      "version": "26.3",
+      "direct": false,
+      "required_by": [
+        "pytest"
+      ]
+    },
+    "pip-licenses": {
+      "name": "pip-licenses",
+      "version": "5.5.5",
+      "direct": true,
+      "required_by": []
+    },
+    "pluggy": {
+      "name": "pluggy",
+      "version": "1.7.0",
+      "direct": false,
+      "required_by": [
+        "pytest"
+      ]
+    },
+    "prettytable": {
+      "name": "prettytable",
+      "version": "3.18.0",
+      "direct": false,
+      "required_by": [
+        "pip-licenses"
+      ]
+    },
+    "pygments": {
+      "name": "Pygments",
+      "version": "2.21.0",
+      "direct": false,
+      "required_by": [
+        "pytest"
+      ]
+    },
+    "pytest": {
+      "name": "pytest",
+      "version": "9.2.0",
+      "direct": true,
+      "required_by": []
+    },
+    "wcwidth": {
+      "name": "wcwidth",
+      "version": "0.9.4",
+      "direct": false,
+      "required_by": [
+        "prettytable"
+      ]
+    }
+  },
+  "tooling": {
+    "pip": {
+      "name": "pip",
+      "version": "26.2.2",
+      "direct": false,
+      "required_by": []
+    }
+  }
+}

@@ -1,0 +1,628 @@
+"""LMS 동기화 서비스 (자체 구현): 어댑터 DTO → 공통 모델, 그리고 M1 기록(sync_runs).
+
+흐름
+1. sync_runs에 RUNNING 행을 만들고 바로 commit한다(중간에 실패해도 "실패한 동기화"가 기록으로 남게).
+2. get_current_user → lms_connections.external_user_id
+3. list_courses → 학기(terms)·과목(courses) upsert 후 commit.
+   학기명은 app/domain/normalize의 parse_term_name으로 연도·학기 구분·정렬 키를 계산한다.
+4. 과목마다 list_assignments(내 제출물·첨부 메타데이터 포함)와 list_modules(주차·항목)를 upsert하고
+   과목 단위로 commit한다.
+5. 개수·details·errors·status·finished_at을 sync_runs에 기록하고 commit한다.
+
+규칙
+- 같은 행을 찾는 키는 (소유 범위, source, external_id). 여러 번 돌려도 행이 늘지 않고 바뀐 값만 갱신된다(멱등).
+- 첨부 파일은 메타데이터만 저장한다. 다운로드하지 않고, 다운로드 URL과 DTO.raw는 저장하지 않는다.
+- 과목 단위 오류(권한 없음·미지원·요청 한도·시간 초과 등 LmsError)는 errors에 적고 다음으로 넘어간다 → PARTIAL.
+- LmsAuthError(토큰·쿠키 없음/만료)는 바로 중단한다 → FAILED, 연동 상태 ERROR(다시 연결 필요).
+- 이 모듈은 어댑터 인터페이스(app/integrations/lms/base.py)만 안다. canvas/나 httpx를 import하지 않는다.
+- 이 함수는 commit한다(동기화 1회가 하나의 작업 단위). 호출 전에 세션에 다른 미완료 작업을 두지 말 것.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections import Counter
+from dataclasses import dataclass, field
+from typing import Any, TypeVar
+from urllib.parse import parse_qsl, urlsplit, urlunsplit
+
+import sqlalchemy as sa
+from sqlalchemy.orm import Session
+
+from app.domain.models import (
+    Assignment,
+    ConnectionStatus,
+    Course,
+    CourseModule,
+    File,
+    FileOrigin,
+    LmsConnection,
+    ModuleItem,
+    ModuleItemKind,
+    Season,
+    Source,
+    Submission,
+    SubmissionFile,
+    SubmissionState,
+    SyncRun,
+    SyncStatus,
+    Term,
+    User,
+    utcnow,
+)
+from app.domain.normalize import UNKNOWN_TERM_SORT_KEY, parse_term_name, parse_week_no, split_section
+from app.integrations.lms.base import (
+    LmsAdapter,
+    LmsAssignment,
+    LmsAuthError,
+    LmsCapability,
+    LmsCourse,
+    LmsError,
+    LmsModule,
+    LmsTerm,
+)
+
+__all__ = ["sync"]
+
+logger = logging.getLogger(__name__)
+
+ModelT = TypeVar("ModelT")
+
+# 저장하면 안 되는 query 파라미터(서명·토큰). 이런 값이 붙은 주소는 query를 버리고 저장한다.
+_SECRET_QUERY_KEYS = frozenset({"verifier", "access_token", "token", "signature", "sig", "key"})
+
+AUTH_FAILED_MESSAGE = "LMS 인증 실패(토큰·쿠키 없음, 오류 또는 만료) — 다시 연결이 필요합니다"
+
+
+# ---------------------------------------------------------------------------
+# 작은 도우미
+# ---------------------------------------------------------------------------
+
+
+def _clip(text: str | None, limit: int) -> str | None:
+    """DB 컬럼 길이에 맞춰 자른다(PostgreSQL은 길이를 넘으면 오류)."""
+    if text is None:
+        return None
+    return text[:limit]
+
+
+def _ext(value: str | None) -> str | None:
+    """외부 id 정리. 빈 문자열은 None(=식별 불가)."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    return value or None
+
+
+def _safe_url(url: str | None) -> str | None:
+    """서명·토큰이 든 query를 버린 주소. 컬럼 길이(2048)를 넘으면 저장하지 않는다."""
+    if not url:
+        return None
+    parts = urlsplit(url)
+    if parts.query:
+        keys = {key.lower() for key, _ in parse_qsl(parts.query, keep_blank_values=True)}
+        if keys & _SECRET_QUERY_KEYS:
+            url = urlunsplit(parts._replace(query=""))
+    return url if len(url) <= 2048 else None
+
+
+def _upsert(
+    session: Session,
+    model: type[ModelT],
+    keys: dict[str, Any],
+    values: dict[str, Any],
+    created: Counter[str],
+    *,
+    defaults: dict[str, Any] | None = None,
+    lookup: sa.Select[Any] | None = None,
+) -> ModelT:
+    """keys로 기존 행을 찾아 values로 갱신하고, 없으면 만든다.
+
+    defaults는 새로 만들 때만 쓰는 값(사용자가 나중에 고칠 수 있는 값을 덮어쓰지 않기 위해).
+    lookup을 주면 keys 대신 그 조회문으로 기존 행을 찾는다(예: 다른 모듈로 옮겨진 모듈 항목).
+    값이 같으면 대입하지 않는다 → 바뀐 것이 없으면 UPDATE도, updated_at 변경도 없다.
+    """
+    query = lookup if lookup is not None else sa.select(model).filter_by(**keys)
+    row = session.scalars(query.limit(1)).first()
+    if row is None:
+        row = model(**keys, **(defaults or {}), **values)
+        session.add(row)
+        session.flush()  # id를 받고, 같은 실행 안의 다음 조회에서 보이게 한다(autoflush=False 대비)
+        created[model.__tablename__] += 1  # type: ignore[attr-defined]
+        return row
+    for name, value in values.items():
+        if getattr(row, name) != value:
+            setattr(row, name, value)
+    return row
+
+
+@dataclass
+class _CourseResult:
+    """과목 하나를 처리한 결과. commit에 성공한 뒤에만 전체 합계에 더한다."""
+
+    detail: dict[str, Any]
+    assignments: int = 0
+    submissions: int = 0
+    files: int = 0
+    modules: int = 0
+    module_items: int = 0
+    created: Counter[str] = field(default_factory=Counter)
+
+
+@dataclass
+class _RunState:
+    errors: list[dict[str, Any]] = field(default_factory=list)
+    course_details: list[dict[str, Any]] = field(default_factory=list)
+    skipped_stages: list[str] = field(default_factory=list)
+    created: Counter[str] = field(default_factory=Counter)
+    term_count: int = 0
+    course_count: int = 0
+    assignment_count: int = 0
+    submission_count: int = 0
+    module_count: int = 0
+    module_item_count: int = 0
+    file_count: int = 0
+    courses_listed: bool = False
+
+    def record(self, stage: str, exc: BaseException, course_external_id: str | None = None) -> None:
+        """errors에 한 건 추가. 메시지는 어댑터가 비밀값·query 없이 만든 것만 쓴다."""
+        entry: dict[str, Any] = {"stage": stage, "error": type(exc).__name__}
+        if course_external_id is not None:
+            entry["course_external_id"] = course_external_id
+        if isinstance(exc, LmsError):
+            if exc.status_code is not None:
+                entry["status_code"] = exc.status_code
+            if exc.path:
+                entry["path"] = _clip(exc.path, 300)
+            entry["message"] = _clip(str(exc), 300)
+        # LmsError가 아닌 예외(DB 오류 등)는 메시지에 SQL 파라미터가 섞일 수 있어 종류만 남긴다
+        self.errors.append(entry)
+
+    def add_course(self, result: _CourseResult) -> None:
+        self.assignment_count += result.assignments
+        self.submission_count += result.submissions
+        self.file_count += result.files
+        self.module_count += result.modules
+        self.module_item_count += result.module_items
+        self.created.update(result.created)
+        self.course_details.append(result.detail)
+
+
+def _call(state: _RunState, stage: str, course_external_id: str | None, fn: Any, *args: Any) -> Any:
+    """어댑터 호출. LmsAuthError는 기록 후 다시 던지고(중단), 다른 LmsError는 기록 후 None."""
+    try:
+        return fn(*args)
+    except LmsAuthError as exc:
+        state.record(stage, exc, course_external_id)
+        raise
+    except LmsError as exc:
+        state.record(stage, exc, course_external_id)
+        return None
+
+
+# ---------------------------------------------------------------------------
+# 진입점
+# ---------------------------------------------------------------------------
+
+
+def sync(session: Session, user: User, connection: LmsConnection, adapter: LmsAdapter) -> SyncRun:
+    """한 사용자의 LMS 연동 하나를 동기화하고, 기록한 SyncRun(M1)을 돌려준다.
+
+    반환된 run.status: SUCCEEDED(오류 없음) / PARTIAL(일부 과목·단계 실패, errors 참고) /
+    FAILED(인증 실패 또는 과목 목록을 못 받음). 예상하지 못한 예외(DB 오류 등)는 run을 FAILED로
+    기록한 뒤 다시 던진다.
+    """
+    if user.id is None or connection.user_id != user.id:
+        raise ValueError("connection이 이 사용자의 연동이 아닙니다(먼저 user·connection을 저장하세요)")
+    if str(connection.provider) != str(adapter.provider):
+        raise ValueError(f"연동 종류({connection.provider})와 어댑터({adapter.provider})가 다릅니다")
+    if connection.status == ConnectionStatus.DISCONNECTED:
+        raise ValueError("연동 해제된 연결은 동기화하지 않습니다")
+    source = Source(str(adapter.provider))
+
+    run = SyncRun(user_id=user.id, connection_id=connection.id, status=SyncStatus.RUNNING, started_at=utcnow())
+    session.add(run)
+    session.commit()
+
+    state = _RunState()
+    try:
+        _sync_all(session, user, connection, adapter, source, state)
+    except LmsAuthError:
+        # 진행 중이던 과목만 되돌린다(이미 commit한 과목은 남는다). 오류는 _call이 기록했다.
+        session.rollback()
+        _finish(session, run, connection, state, SyncStatus.FAILED, ConnectionStatus.ERROR, AUTH_FAILED_MESSAGE)
+        return run
+    except Exception as exc:
+        session.rollback()
+        state.record("internal", exc)
+        try:
+            _finish(
+                session,
+                run,
+                connection,
+                state,
+                SyncStatus.FAILED,
+                ConnectionStatus.ERROR,
+                f"동기화 중 예기치 않은 오류({type(exc).__name__})",
+            )
+        except Exception:  # DB 자체가 안 되는 경우 등 — 원래 예외를 살린다
+            logger.exception("sync_runs 실패 기록을 저장하지 못했습니다")
+            session.rollback()
+        raise
+
+    if not state.courses_listed:
+        status, message = SyncStatus.FAILED, "과목 목록을 가져오지 못했습니다"
+        conn_status = ConnectionStatus.ERROR
+    elif state.errors:
+        status, message = SyncStatus.PARTIAL, f"일부 항목을 가져오지 못했습니다({len(state.errors)}건)"
+        conn_status = ConnectionStatus.ACTIVE
+    else:
+        status, message, conn_status = SyncStatus.SUCCEEDED, None, ConnectionStatus.ACTIVE
+    _finish(session, run, connection, state, status, conn_status, message)
+    return run
+
+
+def _finish(
+    session: Session,
+    run: SyncRun,
+    connection: LmsConnection,
+    state: _RunState,
+    status: SyncStatus,
+    connection_status: ConnectionStatus,
+    last_error: str | None,
+) -> None:
+    run.status = status
+    run.finished_at = utcnow()
+    run.term_count = state.term_count
+    run.course_count = state.course_count
+    run.assignment_count = state.assignment_count
+    run.submission_count = state.submission_count
+    run.module_count = state.module_count
+    run.file_count = state.file_count
+    run.errors = list(state.errors)
+    run.details = {
+        "courses": list(state.course_details),
+        "module_item_count": state.module_item_count,
+        "created": dict(state.created),  # 이번 실행에서 새로 생긴 행 수(재실행이면 0 → 멱등 확인용)
+        "skipped_stages": list(state.skipped_stages),
+    }
+    connection.status = connection_status
+    connection.last_error = _clip(last_error, 1000)
+    if status != SyncStatus.FAILED:
+        connection.last_synced_at = run.finished_at
+    session.commit()
+
+
+# ---------------------------------------------------------------------------
+# 단계별 처리
+# ---------------------------------------------------------------------------
+
+
+def _sync_all(
+    session: Session,
+    user: User,
+    connection: LmsConnection,
+    adapter: LmsAdapter,
+    source: Source,
+    state: _RunState,
+) -> None:
+    lms_user = _call(state, "current_user", None, adapter.get_current_user)
+    if lms_user is not None and _ext(lms_user.external_id):
+        connection.external_user_id = _clip(_ext(lms_user.external_id), 64)
+    # 실명(lms_user.name)은 저장하지 않는다(docs/data-model.md 5절)
+
+    courses: list[LmsCourse] | None = _call(state, "courses", None, adapter.list_courses)
+    if courses is None:
+        return
+    state.courses_listed = True
+
+    # 1) 학기·과목 upsert (과목 목록 순서 유지, 같은 id가 두 번 오면 처음 것만)
+    created: Counter[str] = Counter()
+    term_cache: dict[tuple[str, str | None], Term] = {}
+    synced: list[tuple[LmsCourse, Course]] = []
+    seen: set[str] = set()
+    for dto in courses:
+        external_id = _ext(dto.external_id)
+        if external_id is None or external_id in seen:
+            continue
+        seen.add(external_id)
+        term = _upsert_term(session, user, source, dto.term, term_cache, created)
+        course = _upsert_course(session, user, connection, source, dto, external_id, term, created)
+        synced.append((dto, course))
+    session.commit()
+    state.term_count = len(term_cache)  # 이번에 받은 서로 다른 학기 수
+    state.course_count = len(synced)
+    state.created.update(created)
+
+    do_assignments = adapter.supports(LmsCapability.ASSIGNMENTS)
+    do_modules = adapter.supports(LmsCapability.MODULES)
+    if not do_assignments:
+        state.skipped_stages.append("assignments")
+    if not do_modules:
+        state.skipped_stages.append("modules")
+
+    # 2) 과목별 과제·제출물·첨부·주차 → 과목 단위 commit
+    for dto, course in synced:
+        result = _sync_course(session, user, adapter, source, dto, course, state, do_assignments, do_modules)
+        session.commit()
+        state.add_course(result)
+
+
+def _upsert_term(
+    session: Session,
+    user: User,
+    source: Source,
+    term: LmsTerm | None,
+    cache: dict[tuple[str, str | None], Term],
+    created: Counter[str],
+) -> Term | None:
+    if term is None:
+        return None
+    name = (term.name or "").strip()
+    external_id = _ext(term.external_id)
+    if external_id is None and not name:
+        return None  # 식별할 수 없는 학기 → 과목은 학기 없음으로
+
+    cache_key = ("id", external_id) if external_id else ("name", name)
+    if cache_key in cache:
+        return cache[cache_key]
+
+    if term.is_default:
+        # LMS '기본 학기'(학기 미지정 과목 묶음): 이름과 상관없이 연도 모름·맨 뒤
+        year, season, sort_key = None, Season.OTHER, UNKNOWN_TERM_SORT_KEY
+    else:
+        parsed = parse_term_name(name)
+        year, season, sort_key = parsed.year, parsed.season, parsed.sort_key
+
+    keys: dict[str, Any] = {"user_id": user.id, "source": source, "external_id": external_id}
+    if external_id is None:
+        keys["name"] = _clip(name, 100)  # id가 없으면 이름으로 같은 학기를 찾는다
+    values: dict[str, Any] = {
+        "year": year,
+        "season": season,
+        "sort_key": sort_key,
+        "start_at": term.start_at,
+        "end_at": term.end_at,
+    }
+    if external_id is not None:
+        values["name"] = _clip(name, 100)
+    row = _upsert(session, Term, keys, values, created)
+    cache[cache_key] = row
+    return row
+
+
+def _upsert_course(
+    session: Session,
+    user: User,
+    connection: LmsConnection,
+    source: Source,
+    dto: LmsCourse,
+    external_id: str,
+    term: Term | None,
+    created: Counter[str],
+) -> Course:
+    values: dict[str, Any] = {
+        "connection_id": connection.id,
+        "html_url": _safe_url(dto.html_url),
+    }
+    details: dict[str, Any] = {
+        "term_id": term.id if term is not None else None,
+        "course_code": _clip(dto.course_code, 100),
+        "lms_state": _clip(dto.state, 32),
+        "start_at": dto.start_at,
+        "end_at": dto.end_at,
+    }
+    defaults: dict[str, Any] = {}
+    name = (dto.name or "").strip()
+    if name and not dto.access_restricted:
+        values.update(details)
+        values["name"] = _clip(name, 255)
+        values["section"] = _clip(split_section(name)[1], 20)
+    else:
+        # 접근 제한 과목(Canvas는 id만 줌) 등 정보가 비어 오는 경우: 이미 아는 이름·학기·과목 코드·
+        # 상태·기간은 지우지 않고(지난 학기 조회 A안), 처음 보는 과목이면 받은 값과 대체 이름으로 만든다
+        defaults.update(details)
+        defaults["name"] = _clip(name or dto.course_code or f"과목 {external_id}", 255)
+        if name:
+            defaults["section"] = _clip(split_section(name)[1], 20)
+    # is_credit은 LMS로 알 수 없어 건드리지 않는다(사용자가 정한 값 보존)
+    return _upsert(
+        session,
+        Course,
+        {"user_id": user.id, "source": source, "external_id": external_id},
+        values,
+        created,
+        defaults=defaults,
+    )
+
+
+def _sync_course(
+    session: Session,
+    user: User,
+    adapter: LmsAdapter,
+    source: Source,
+    dto: LmsCourse,
+    course: Course,
+    state: _RunState,
+    do_assignments: bool,
+    do_modules: bool,
+) -> _CourseResult:
+    external_id = course.external_id or ""
+    detail: dict[str, Any] = {
+        "external_id": external_id,
+        "name": course.name,
+        "term": dto.term.name if dto.term is not None else None,
+        # None = 이 단계를 가져오지 못함(오류·건너뜀). 0 = 가져왔는데 0개. M1 비교 때 None은 제외한다.
+        "assignment_count": None,
+        "submission_count": None,
+        "file_count": None,
+        "module_count": None,
+        "module_item_count": None,
+    }
+    result = _CourseResult(detail=detail)
+    if dto.access_restricted:
+        # 기간이 지나 상세가 막힌 과목: 요청해 봐야 권한 오류만 나므로 건너뛴다(오류로 세지 않음)
+        detail["access_restricted"] = True
+        return result
+
+    if do_assignments:
+        assignments = _call(state, "assignments", external_id, adapter.list_assignments, external_id)
+        if assignments is not None:
+            _save_assignments(session, user, source, course, assignments, state, result)
+            detail["assignment_count"] = result.assignments
+            detail["submission_count"] = result.submissions
+            detail["file_count"] = result.files
+
+    if do_modules:
+        modules = _call(state, "modules", external_id, adapter.list_modules, external_id)
+        if modules is not None:
+            _save_modules(session, source, course, modules, result)
+            detail["module_count"] = result.modules
+            detail["module_item_count"] = result.module_items
+    return result
+
+
+def _save_assignments(
+    session: Session,
+    user: User,
+    source: Source,
+    course: Course,
+    assignments: list[LmsAssignment],
+    state: _RunState,
+    result: _CourseResult,
+) -> None:
+    for dto in assignments:
+        external_id = _ext(dto.external_id)
+        if external_id is None:
+            continue
+        assignment = _upsert(
+            session,
+            Assignment,
+            {"course_id": course.id, "source": source, "external_id": external_id},
+            {
+                "title": _clip(dto.title or "(제목 없음)", 500),
+                "description": dto.description,
+                "due_at": dto.due_at,
+                "points_possible": dto.points_possible,
+                "submission_types": list(dto.submission_types),
+                "html_url": _safe_url(dto.html_url),
+            },
+            result.created,
+        )
+        result.assignments += 1
+
+        sub = dto.submission
+        if sub is None:
+            continue  # 응답에 제출물 정보가 없음(제출 대상이 아닌 과제 등)
+        submission = _upsert(
+            session,
+            Submission,
+            {"assignment_id": assignment.id, "user_id": user.id},
+            {
+                "source": source,
+                "external_id": _clip(_ext(sub.external_id), 64),
+                "state": SubmissionState(str(sub.state)),
+                "submitted_at": sub.submitted_at,
+                "graded_at": sub.graded_at,
+                "score": sub.score,
+                "grade": _clip(sub.grade, 32),
+                "late": bool(sub.late),
+                "missing": bool(sub.missing),
+            },
+            result.created,
+        )
+        result.submissions += 1
+
+        for attachment in sub.attachments:
+            attachment_id = _ext(attachment.external_id)
+            if attachment_id is None:
+                state.record(
+                    "attachments", LmsError("첨부 파일 id가 없어 건너뜀"), course.external_id
+                )
+                continue
+            # 메타데이터만. download_url은 서명된 단기 URL이라 저장하지 않는다(다운로드도 여기서 안 함)
+            file = _upsert(
+                session,
+                File,
+                {"user_id": user.id, "source": source, "external_id": _clip(attachment_id, 64)},
+                {
+                    "filename": _clip(attachment.filename or "(이름 없음)", 255),
+                    "content_type": _clip(attachment.content_type, 255),
+                    "size_bytes": attachment.size_bytes,
+                },
+                result.created,
+                # 분류(과목·학기)는 처음 만들 때만 채운다 → 사용자가 옮긴 분류를 덮어쓰지 않는다
+                defaults={
+                    "origin": FileOrigin.LMS_SUBMISSION,
+                    "course_id": course.id,
+                    "term_id": course.term_id,
+                },
+            )
+            _upsert(
+                session,
+                SubmissionFile,
+                {"submission_id": submission.id, "file_id": file.id},
+                {},
+                result.created,
+            )
+            result.files += 1
+
+
+def _save_modules(
+    session: Session,
+    source: Source,
+    course: Course,
+    modules: list[LmsModule],
+    result: _CourseResult,
+) -> None:
+    for dto in modules:
+        external_id = _ext(dto.external_id)
+        if external_id is None:
+            continue
+        # LMS가 주차 번호를 직접 주면(예: Moodle 주별 형식의 섹션 번호) 그 값, 없으면 이름에서 추출
+        module_week = dto.week_no if dto.week_no is not None else parse_week_no(dto.name)
+        module = _upsert(
+            session,
+            CourseModule,
+            {"course_id": course.id, "source": source, "external_id": external_id},
+            {"name": _clip(dto.name or "", 255), "position": dto.position, "week_no": module_week},
+            result.created,
+        )
+        result.modules += 1
+
+        for item in dto.items:
+            item_id = _ext(item.external_id)
+            if item_id is None:
+                continue
+            # 주차: LMS가 준 값 → 항목 제목("week3") → 모듈 주차("3주차" 모듈 안의 "강의자료") 순
+            week = item.week_no if item.week_no is not None else parse_week_no(item.title)
+            item_key = _clip(item_id, 64)
+            # 항목 id는 과목 안에서 유일하고, 교수가 항목을 다른 모듈(주차)로 옮겨도 그대로다.
+            # 그래서 모듈이 아니라 과목 범위에서 찾아 module_id를 옮긴다(같은 항목이 두 주차에 생기지 않게).
+            lookup = (
+                sa.select(ModuleItem)
+                .join(CourseModule, ModuleItem.module_id == CourseModule.id)
+                .where(
+                    CourseModule.course_id == course.id,
+                    ModuleItem.source == source,
+                    ModuleItem.external_id == item_key,
+                )
+            )
+            _upsert(
+                session,
+                ModuleItem,
+                {"source": source, "external_id": item_key},
+                {
+                    "module_id": module.id,
+                    "title": _clip(item.title or "", 500),
+                    "kind": ModuleItemKind(str(item.kind)),
+                    "position": item.position,
+                    "week_no": week if week is not None else module_week,
+                    "content_external_id": _clip(_ext(item.content_external_id), 64),
+                    "external_url": _safe_url(item.external_url),
+                    "html_url": _safe_url(item.html_url),
+                },
+                result.created,
+                lookup=lookup,
+            )
+            result.module_items += 1

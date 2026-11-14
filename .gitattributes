@@ -1,0 +1,5 @@
+# 줄바꿈은 LF로 통일 (.editorconfig와 같게). Windows 스크립트만 CRLF
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf

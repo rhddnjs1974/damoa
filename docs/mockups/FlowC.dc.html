@@ -1,0 +1,1209 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>C안 · 산출물이 쌓여 프로필이 되는 흐름</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0;font-family:'IBM Plex Sans KR',system-ui,sans-serif;color:#17181C;background:#F6F6F3;font-size:15px;line-height:1.55}
+a{color:#2350C8}a:hover{color:#1B3E9C}
+button{font-family:inherit}
+input,select{font-family:inherit}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid #2350C8;outline-offset:2px}
+.demo-bar button:focus-visible{outline-color:#FFFFFF}
+button:disabled{cursor:not-allowed}
+</style>
+</helmet>
+<div ref="{{ rootRef }}" style="min-height: 100vh; display: flex; flex-direction: column; background: #F6F6F3">
+
+  <div class="demo-bar" style="position: sticky; top: 0; z-index: 40; background: #17181C; color: #FFFFFF; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 16px">
+    <p style="margin: 0; font-size: 14px; font-weight: 700; flex: 1 1 200px; min-width: 0">C안 · 산출물이 쌓여 프로필이 되는 흐름</p>
+    <div role="group" aria-label="시연 단계 바로 가기" style="display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; flex: 10 1 auto">
+      <sc-for list="{{ steps }}" as="step" hint-placeholder-count="5">
+        <button type="button" onClick="{{ step.jump }}" aria-current="{{ step.ariaCur }}" style="min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid {{ step.bd }}; background: {{ step.bg }}; color: {{ step.fg }}; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">{{ step.label }}</button>
+      </sc-for>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; flex: 1 1 auto">
+      <span role="timer" style="display: inline-flex; align-items: baseline; gap: 6px; min-width: 112px; justify-content: flex-end; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; color: {{ timer.color }}"><span style="font-size: 12px; font-weight: 500; color: #C9CED8">경과</span>{{ timer.text }}</span>
+      <button type="button" aria-pressed="{{ src }}" onClick="{{ toggleSrc }}" style="min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid {{ srcBtn.bd }}; background: {{ srcBtn.bg }}; color: {{ srcBtn.fg }}; font-size: 13px; font-weight: 600; cursor: pointer">출처 표시</button>
+      <button type="button" onClick="{{ resetAll }}" style="min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,.45); background: transparent; color: #FFFFFF; font-size: 13px; font-weight: 600; cursor: pointer">처음부터</button>
+    </div>
+  </div>
+
+  <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 8px 16px; background: #FFFFFF; border-bottom: 1px solid #DEDED7; font-size: 13px; color: #4A4D55">
+      <span style="font-weight: 600; color: #17181C">출처</span>
+      <span style="display: inline-flex; align-items: center; gap: 6px"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span>학교 LMS에서 가져온 데이터</span>
+      <span style="display: inline-flex; align-items: center; gap: 6px"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #E8EEFC; color: #1B3E9C; border: 1px solid #B9C8F0; white-space: nowrap">다모아</span>자체 구현 기능</span>
+      <span style="display: inline-flex; align-items: center; gap: 6px"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #FCEFE3; color: #8A3F07; border: 1px solid #F2C9A5; white-space: nowrap">직접 입력</span>사용자가 입력하거나 올린 것</span>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ s.connect }}" hint-placeholder-val="{{ true }}">
+    <div style="flex: 1 0 auto; display: flex; justify-content: center; align-items: flex-start; padding: 56px 16px">
+      <div style="width: 100%; max-width: 560px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px; padding: 32px clamp(20px, 5vw, 32px)">
+
+        <sc-if value="{{ s.start }}" hint-placeholder-val="{{ true }}">
+          <div style="display: flex; flex-direction: column; gap: 16px">
+            <p style="margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -0.01em">다모아</p>
+            <h1 style="margin: 0; font-size: 22px; font-weight: 700; line-height: 1.4">대학 생활의 기록을 과목 단위로 모읍니다</h1>
+            <p style="margin: 0; color: #4A4D55">과목과 과제는 학교 LMS에서 가져오고, 프로젝트와 수상·자격은 직접 더해 한 장의 프로필로 엮습니다.</p>
+            <button type="button" onClick="{{ go.school }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; margin-top: 8px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">학교 계정 연동하기</button>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ s.school }}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; flex-direction: column; gap: 16px">
+            <div>
+              <button type="button" onClick="{{ go.start }}" style="display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 8px 0 0; border: 0; background: transparent; color: #4A4D55; font-size: 14px; font-weight: 600; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>이전</button>
+            </div>
+            <h1 style="margin: 0; font-size: 22px; font-weight: 700">학교를 선택하세요</h1>
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <button type="button" onClick="{{ go.consent }}" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 64px; padding: 12px 16px; border: 1px solid #2350C8; border-radius: 8px; background: #FFFFFF; color: #17181C; cursor: pointer; text-align: left">
+                <span style="display: flex; flex-direction: column"><span style="font-size: 15px; font-weight: 600">중앙대학교</span><span style="font-size: 13px; color: #4A4D55">eClass (Canvas)</span></span>
+                <span style="display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: #1B3E9C">선택<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+              </button>
+              <button type="button" disabled="{{ true }}" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 64px; padding: 12px 16px; border: 1px solid #DEDED7; border-radius: 8px; background: #EFEFEA; color: #63666E; text-align: left">
+                <span style="display: flex; flex-direction: column"><span style="font-size: 15px; font-weight: 600">서울대학교</span><span style="font-size: 13px">eTL (Canvas 계열)</span></span>
+                <span style="padding: 2px 8px; border-radius: 999px; border: 1px solid #DEDED7; background: #FFFFFF; font-size: 12px; font-weight: 600; color: #63666E">준비 중</span>
+              </button>
+              <button type="button" disabled="{{ true }}" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 64px; padding: 12px 16px; border: 1px solid #DEDED7; border-radius: 8px; background: #EFEFEA; color: #63666E; text-align: left">
+                <span style="display: flex; flex-direction: column"><span style="font-size: 15px; font-weight: 600">연세대학교</span><span style="font-size: 13px">LearnUs (Moodle 계열)</span></span>
+                <span style="padding: 2px 8px; border-radius: 999px; border: 1px solid #DEDED7; background: #FFFFFF; font-size: 12px; font-weight: 600; color: #63666E">준비 중</span>
+              </button>
+            </div>
+            <p style="margin: 0; font-size: 13px; color: #63666E">LMS별 연동부를 어댑터로 분리해 두었습니다. 이번 학기에는 Canvas만 지원합니다.</p>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ s.consent }}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; flex-direction: column; gap: 16px">
+            <div>
+              <button type="button" onClick="{{ go.school }}" style="display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 8px 0 0; border: 0; background: transparent; color: #4A4D55; font-size: 14px; font-weight: 600; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>이전</button>
+            </div>
+            <h1 style="margin: 0; font-size: 22px; font-weight: 700; line-height: 1.4">중앙대학교 통합 로그인 후 아래 정보를 가져옵니다</h1>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+              <span style="font-size: 13px; color: #63666E">가져오는 정보 (읽기 전용)</span>
+              <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if>
+            </div>
+            <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+              <li style="display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border-radius: 8px; background: #F6F6F3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2350C8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>수강 과목과 학기</li>
+              <li style="display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border-radius: 8px; background: #F6F6F3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2350C8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>과제·마감일·제출 여부</li>
+              <li style="display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border-radius: 8px; background: #F6F6F3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2350C8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>내가 제출한 파일</li>
+              <li style="display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border-radius: 8px; background: #F6F6F3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2350C8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>주차 구성</li>
+            </ul>
+            <p style="margin: 0; padding: 12px 14px; border-radius: 8px; background: #EFEFEA; font-size: 13px; color: #4A4D55">교수님이 올린 강의자료 원본은 가져오지 않습니다. 필요한 자료는 직접 올려 주세요.</p>
+            <button type="button" onClick="{{ go.login }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">로그인하고 연결</button>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ s.sync }}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; flex-direction: column; gap: 16px">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+              <sc-if value="{{ syncing }}" hint-placeholder-val="{{ true }}"><h1 style="margin: 0; font-size: 22px; font-weight: 700">eClass에서 기록을 가져오는 중</h1></sc-if>
+              <sc-if value="{{ syncDone }}" hint-placeholder-val="{{ false }}"><h1 style="margin: 0; font-size: 22px; font-weight: 700">기록을 모두 가져왔어요</h1></sc-if>
+              <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 14px">
+              <sc-for list="{{ bars }}" as="bar" hint-placeholder-count="4">
+                <div>
+                  <div style="display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 14px">
+                    <span style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600">
+                      <sc-if value="{{ bar.done }}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></sc-if>
+                      {{ bar.label }}
+                    </span>
+                    <span style="color: #4A4D55; font-variant-numeric: tabular-nums">{{ bar.count }} / {{ bar.totalText }}</span>
+                  </div>
+                  <div role="progressbar" aria-label="{{ bar.label }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ bar.pct }}" style="height: 8px; border-radius: 999px; background: #EFEFEA; overflow: hidden">
+                    <div style="width: {{ bar.pct }}%; height: 100%; border-radius: 999px; background: #2350C8"></div>
+                  </div>
+                </div>
+              </sc-for>
+            </div>
+            <sc-if value="{{ syncDone }}" hint-placeholder-val="{{ false }}">
+              <div style="display: flex; flex-direction: column; gap: 12px">
+                <p style="margin: 0; display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-radius: 8px; background: #E3F3F1; color: #0F766E; font-weight: 600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>동기화 완료 · 2021년 1학기부터 2026년 2학기까지</p>
+                <button type="button" onClick="{{ go.dashboard }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">정리된 과목과 프로젝트 보기</button>
+              </div>
+            </sc-if>
+          </div>
+        </sc-if>
+
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ s.inApp }}" hint-placeholder-val="{{ false }}">
+    <div style="flex: 1 0 auto; display: flex; flex-wrap: wrap; align-items: stretch">
+
+      <nav aria-label="주 메뉴" style="flex: 1 1 200px; max-width: 232px; box-sizing: border-box; background: #FFFFFF; border-right: 1px solid #DEDED7; padding: 20px 12px; display: flex; flex-direction: column; gap: 4px">
+        <div style="padding: 0 12px 16px">
+          <p style="margin: 0; font-size: 20px; font-weight: 700">다모아</p>
+          <p style="margin: 0; font-size: 12px; color: #63666E">대학 생활 기록</p>
+        </div>
+        <button type="button" onClick="{{ nav.home.go }}" aria-current="{{ nav.home.cur }}" style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: {{ nav.home.bg }}; color: {{ nav.home.fg }}; font-size: 15px; font-weight: {{ nav.home.fw }}; text-align: left; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>홈</button>
+        <button type="button" onClick="{{ nav.courses.go }}" aria-current="{{ nav.courses.cur }}" style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: {{ nav.courses.bg }}; color: {{ nav.courses.fg }}; font-size: 15px; font-weight: {{ nav.courses.fw }}; text-align: left; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>학기·과목</button>
+        <button type="button" onClick="{{ nav.projects.go }}" aria-current="{{ nav.projects.cur }}" style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: {{ nav.projects.bg }}; color: {{ nav.projects.fg }}; font-size: 15px; font-weight: {{ nav.projects.fw }}; text-align: left; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>프로젝트</button>
+        <button type="button" onClick="{{ nav.profile.go }}" aria-current="{{ nav.profile.cur }}" style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: {{ nav.profile.bg }}; color: {{ nav.profile.fg }}; font-size: 15px; font-weight: {{ nav.profile.fw }}; text-align: left; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>프로필</button>
+        <button type="button" onClick="{{ nav.settings.go }}" aria-current="{{ nav.settings.cur }}" style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: {{ nav.settings.bg }}; color: {{ nav.settings.fg }}; font-size: 15px; font-weight: {{ nav.settings.fw }}; text-align: left; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>설정</button>
+        <div style="margin-top: auto; padding: 16px 12px 0; display: flex; align-items: flex-start; gap: 6px; font-size: 12px; color: #4A4D55">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto; margin-top: 2px"><path d="M20 6 9 17l-5-5"/></svg>
+          <span>중앙대학교 eClass 연결됨 · 방금 동기화</span>
+        </div>
+      </nav>
+
+      <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 14px clamp(16px, 3vw, 32px); background: #FFFFFF; border-bottom: 1px solid #DEDED7">
+          <h1 style="margin: 0; flex: 1 1 auto; font-size: 22px; font-weight: 700">{{ pageTitle }}</h1>
+          <div style="display: flex; align-items: center; gap: 8px; flex: 0 1 280px; min-width: 0; height: 40px; padding: 0 12px; box-sizing: border-box; border: 1px solid #DEDED7; border-radius: 8px; background: #F6F6F3; color: #63666E">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input type="search" aria-label="과목·과제·자료 검색" placeholder="과목·과제·자료 검색" style="flex: 1; min-width: 0; border: 0; background: transparent; color: #17181C; font-size: 14px">
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600">
+            <span aria-hidden="true" style="display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 999px; background: #E8EEFC; color: #1B3E9C; font-size: 13px; font-weight: 700">이</span>이다모
+          </div>
+        </div>
+
+        <div style="width: 100%; max-width: 1040px; box-sizing: border-box; margin: 0 auto; padding: 24px clamp(16px, 3vw, 32px) 56px">
+
+          <sc-if value="{{ s.profileArea }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 20px; border-bottom: 1px solid #DEDED7">
+              <button type="button" onClick="{{ go.awards }}" aria-current="{{ tabs.awardsCur }}" style="min-height: 44px; margin-bottom: -1px; padding: 0 16px; border: 0; border-bottom: 2px solid {{ tabs.awardsBd }}; background: transparent; color: {{ tabs.awardsFg }}; font-size: 15px; font-weight: 600; cursor: pointer">수상·자격</button>
+              <button type="button" onClick="{{ go.profileTab }}" aria-current="{{ tabs.profileCur }}" style="min-height: 44px; margin-bottom: -1px; padding: 0 16px; border: 0; border-bottom: 2px solid {{ tabs.profileBd }}; background: transparent; color: {{ tabs.profileFg }}; font-size: 15px; font-weight: 600; cursor: pointer">프로필 페이지</button>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ s.dashboard }}" hint-placeholder-val="{{ true }}">
+            <div style="display: flex; flex-direction: column; gap: 24px">
+              <div>
+                <p style="margin: 0; font-size: 13px; color: #63666E">2026년 11월 2일 (월) · 2026년 2학기 9주차</p>
+                <h2 style="margin: 4px 0 0; font-size: 24px; font-weight: 700; line-height: 1.35">이다모 님의 과목과 프로젝트가 정리돼 있어요</h2>
+              </div>
+
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 16px 20px; border-radius: 12px; background: #E8EEFC">
+                <div style="flex: 1 1 280px; min-width: 0">
+                  <p style="margin: 0; font-weight: 600; color: #1B3E9C">다음 단계 · 수상과 자격을 더하면 프로필을 만들 수 있어요</p>
+                  <p style="margin: 4px 0 0; font-size: 13px; color: #1B3E9C">과목은 eClass에서, 프로젝트는 템플릿으로 이미 모였어요.</p>
+                </div>
+                <button type="button" onClick="{{ go.awardsForm }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">수상·자격 등록하기</button>
+              </div>
+
+              <section aria-labelledby="h-courses" style="background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px; padding: 20px clamp(16px, 3vw, 24px)">
+                <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
+                  <h2 id="h-courses" style="margin: 0; font-size: 18px; font-weight: 700">과목</h2>
+                  <button type="button" onClick="{{ allCourses }}" style="display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: #2350C8; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer">학기·과목 전체 보기<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></button>
+                </div>
+                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                  <p style="margin: 0; font-size: 22px; font-weight: 700">9개 학기 · 67개 과목 연동됨</p>
+                  <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if>
+                </div>
+                <p style="margin: 4px 0 0; font-size: 13px; color: #4A4D55">2021년 1학기부터 2026년 2학기까지 · 학기 정보가 없는 기록 6개 포함</p>
+
+                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px">
+                  <p style="margin: 0; font-size: 13px; font-weight: 600; color: #4A4D55">학기별 과목 수</p>
+                  <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #E8EEFC; color: #1B3E9C; border: 1px solid #B9C8F0; white-space: nowrap">다모아</span></sc-if>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; margin-top: 8px">
+                  <sc-for list="{{ semesters }}" as="sem" hint-placeholder-count="11">
+                    <div style="padding: 8px 10px; border-radius: 8px; border: 1px {{ sem.bdStyle }} {{ sem.bd }}; background: {{ sem.bg }}; color: {{ sem.fg }}">
+                      <p style="margin: 0; font-size: 12px; line-height: 1.4">{{ sem.label }}</p>
+                      <p style="margin: 2px 0 0; font-size: 14px; font-weight: 600">{{ sem.value }}</p>
+                    </div>
+                  </sc-for>
+                </div>
+
+                <div style="margin-top: 16px; padding-top: 16px; border-top: 1px solid #DEDED7">
+                  <p style="margin: 0; font-size: 13px; font-weight: 600; color: #4A4D55">이번 학기 학점 과목 · 2026년 2학기</p>
+                  <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px">
+                    <sc-for list="{{ termChips }}" as="chip" hint-placeholder-count="4">
+                      <span style="display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border-radius: 999px; background: #EFEFEA; color: #17181C; font-size: 14px; font-weight: 500">{{ chip.name }}</span>
+                    </sc-for>
+                  </div>
+                  <p style="margin: 8px 0 0; font-size: 13px; color: #63666E">비교과 4개(생활관 오리엔테이션, 법정의무교육 등)는 따로 모아 두었어요</p>
+                </div>
+              </section>
+
+              <section aria-labelledby="h-projects" style="background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px; padding: 20px clamp(16px, 3vw, 24px)">
+                <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px">
+                  <div style="flex: 1 1 260px; min-width: 0">
+                    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                      <h2 id="h-projects" style="margin: 0; font-size: 18px; font-weight: 700">프로젝트·대외활동</h2>
+                      <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #FCEFE3; color: #8A3F07; border: 1px solid #F2C9A5; white-space: nowrap">직접 입력</span></sc-if>
+                    </div>
+                    <p style="margin: 2px 0 0; font-size: 13px; color: #4A4D55">템플릿 섹션을 채우면 프로필에 그대로 들어가요</p>
+                  </div>
+                  <button type="button" onClick="{{ toggleTemplates }}" aria-expanded="{{ templateOpen }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 16px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px; font-weight: 600; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>새 프로젝트</button>
+                </div>
+
+                <sc-if value="{{ templateOpen }}" hint-placeholder-val="{{ false }}">
+                  <div style="margin-top: 16px; padding: 16px; border: 1px solid #DEDED7; border-radius: 12px; background: #F6F6F3">
+                    <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 8px">
+                      <div style="min-width: 0">
+                        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                          <p style="margin: 0; font-weight: 600">템플릿 고르기</p>
+                          <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #E8EEFC; color: #1B3E9C; border: 1px solid #B9C8F0; white-space: nowrap">다모아</span></sc-if>
+                        </div>
+                        <p style="margin: 2px 0 0; font-size: 13px; color: #4A4D55">형식이 없는 활동도 정해진 섹션만 채우면 정리돼요</p>
+                      </div>
+                      <button type="button" aria-label="템플릿 고르기 닫기" onClick="{{ toggleTemplates }}" style="display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 44px; height: 44px; border: 0; border-radius: 8px; background: transparent; color: #4A4D55; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+                    </div>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 12px">
+                      <sc-for list="{{ templates }}" as="tpl" hint-placeholder-count="4">
+                        <div style="display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid #DEDED7; border-radius: 12px; background: #FFFFFF">
+                          <p style="margin: 0; font-weight: 700">{{ tpl.name }}</p>
+                          <p style="margin: 0; font-size: 13px; color: #4A4D55">{{ tpl.desc }} · {{ tpl.count }}</p>
+                          <ol style="margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.7; color: #4A4D55">
+                            <sc-for list="{{ tpl.sections }}" as="tsec" hint-placeholder-count="7"><li>{{ tsec.name }}</li></sc-for>
+                          </ol>
+                          <button type="button" onClick="{{ tpl.pick }}" style="display: inline-flex; align-items: center; justify-content: center; min-height: 40px; margin-top: auto; padding: 0 12px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 14px; font-weight: 600; cursor: pointer">이 템플릿으로 만들기</button>
+                        </div>
+                      </sc-for>
+                    </div>
+                  </div>
+                </sc-if>
+
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 16px">
+                  <sc-for list="{{ projects }}" as="p" hint-placeholder-count="3">
+                    <button type="button" onClick="{{ p.open }}" style="display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-height: 44px; padding: 16px; border: 1px solid #DEDED7; border-radius: 12px; background: #FFFFFF; color: #17181C; font-size: 15px; text-align: left; cursor: pointer">
+                      <span style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px">
+                        <span style="padding: 2px 8px; border-radius: 999px; background: #EFEFEA; color: #4A4D55; font-size: 12px; font-weight: 600">{{ p.type }}</span>
+                        <sc-if value="{{ p.ongoing }}" hint-placeholder-val="{{ true }}"><span style="padding: 2px 8px; border-radius: 999px; background: #E8EEFC; color: #1B3E9C; font-size: 12px; font-weight: 600">진행 중</span></sc-if>
+                        <sc-if value="{{ p.done }}" hint-placeholder-val="{{ false }}"><span style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: #E3F3F1; color: #0F766E; font-size: 12px; font-weight: 600"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>완료 · 결과: {{ p.result }}</span></sc-if>
+                      </span>
+                      <span style="display: block; font-size: 17px; font-weight: 700">{{ p.name }}</span>
+                      <sc-if value="{{ p.hasCourse }}" hint-placeholder-val="{{ true }}">
+                        <span style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: #4A4D55">{{ p.course }} 연결<sc-if value="{{ p.srcCanvas }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if></span>
+                      </sc-if>
+                      <span style="display: block; font-size: 13px; color: #4A4D55">{{ p.period }}</span>
+                      <span style="display: block; margin-top: 4px">
+                        <span style="display: block; margin-bottom: 4px; font-size: 12px; color: #63666E">템플릿 {{ p.fillText }}</span>
+                        <span style="display: block; height: 6px; border-radius: 999px; background: #EFEFEA; overflow: hidden"><span style="display: block; width: {{ p.pct }}%; height: 100%; border-radius: 999px; background: #2350C8"></span></span>
+                      </span>
+                    </button>
+                  </sc-for>
+                </div>
+              </section>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ s.project }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 16px">
+              <div>
+                <button type="button" onClick="{{ go.dashboard }}" style="display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 8px 0 0; border: 0; background: transparent; color: #4A4D55; font-size: 14px; font-weight: 600; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>홈으로</button>
+              </div>
+
+              <section aria-labelledby="h-proj" style="background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px; padding: 20px clamp(16px, 3vw, 24px)">
+                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px">
+                  <span style="padding: 2px 8px; border-radius: 999px; background: #EFEFEA; color: #4A4D55; font-size: 12px; font-weight: 600">팀 프로젝트</span>
+                  <span style="padding: 2px 8px; border-radius: 999px; background: #E8EEFC; color: #1B3E9C; font-size: 12px; font-weight: 600">진행 중</span>
+                </div>
+                <h2 id="h-proj" style="margin: 8px 0 0; font-size: 26px; font-weight: 700">다모아</h2>
+                <p style="margin: 4px 0 0; color: #4A4D55">LMS에 흩어진 과목 기록을 모으고, 쌓인 기록을 프로필로 잇는 웹 서비스</p>
+                <dl style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 24px; margin: 16px 0 0">
+                  <div>
+                    <dt style="font-size: 12px; color: #63666E">연결 과목</dt>
+                    <dd style="margin: 2px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 600">캡스톤디자인(1) 07분반<sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if></dd>
+                  </div>
+                  <div>
+                    <dt style="font-size: 12px; color: #63666E">기간</dt>
+                    <dd style="margin: 2px 0 0; font-weight: 600">2026년 9월~ · 진행 중</dd>
+                  </div>
+                  <div>
+                    <dt style="font-size: 12px; color: #63666E">템플릿 · 팀 프로젝트</dt>
+                    <dd style="margin: 2px 0 0">
+                      <span style="display: block; font-weight: 600">{{ detail.fillText }}</span>
+                      <span style="display: block; height: 6px; margin-top: 6px; border-radius: 999px; background: #EFEFEA; overflow: hidden"><span style="display: block; width: {{ detail.pct }}%; height: 100%; border-radius: 999px; background: #2350C8"></span></span>
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start">
+
+                <section aria-labelledby="h-tpl" style="background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px; padding: 20px clamp(16px, 3vw, 24px)">
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px">
+                    <h3 id="h-tpl" style="margin: 0; font-size: 16px; font-weight: 700">템플릿 섹션</h3>
+                    <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #FCEFE3; color: #8A3F07; border: 1px solid #F2C9A5; white-space: nowrap">직접 입력</span></sc-if>
+                  </div>
+                  <div style="padding: 12px 0; border-top: 1px solid #DEDED7; margin-top: 8px">
+                    <p style="margin: 0; font-size: 13px; font-weight: 600; color: #63666E">개요</p>
+                    <p style="margin: 4px 0 0">Canvas LMS 기록을 과목 단위로 모으고, 쌓인 기록을 공개 프로필로 잇는 서비스</p>
+                  </div>
+                  <div style="padding: 12px 0; border-top: 1px solid #DEDED7">
+                    <p style="margin: 0; font-size: 13px; font-weight: 600; color: #63666E">내 역할</p>
+                    <p style="margin: 4px 0 0">화면 흐름 설계와 프론트엔드, LMS 연동 어댑터 인터페이스 정의</p>
+                  </div>
+                  <div style="padding: 12px 0; border-top: 1px solid #DEDED7">
+                    <p style="margin: 0; font-size: 13px; font-weight: 600; color: #63666E">기간</p>
+                    <p style="margin: 4px 0 0">2026년 9월 ~ 진행 중 (캡스톤디자인(1), 2026년 2학기)</p>
+                  </div>
+                  <div style="padding: 12px 0; border-top: 1px solid #DEDED7">
+                    <p style="margin: 0; font-size: 13px; font-weight: 600; color: #63666E">사용 기술</p>
+                    <p style="margin: 4px 0 0">Canvas LMS API · React · FastAPI · PostgreSQL (스택은 확정 전)</p>
+                  </div>
+                  <div style="padding: 12px 0; border-top: 1px solid #DEDED7">
+                    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                      <p style="margin: 0; font-size: 13px; font-weight: 600; color: #63666E">산출물</p>
+                      <sc-if value="{{ detail.noOutputs }}" hint-placeholder-val="{{ true }}"><span style="padding: 2px 8px; border-radius: 999px; background: #EFEFEA; color: #63666E; font-size: 12px; font-weight: 600">비어 있음</span></sc-if>
+                    </div>
+                    <sc-if value="{{ detail.noOutputs }}" hint-placeholder-val="{{ true }}"><p style="margin: 4px 0 0; font-size: 14px; color: #4A4D55">연결된 과목 산출물에서 골라 넣을 수 있어요</p></sc-if>
+                    <sc-if value="{{ detail.hasOutputs }}" hint-placeholder-val="{{ false }}">
+                      <ul style="margin: 4px 0 0; padding-left: 20px">
+                        <sc-for list="{{ detail.chosen }}" as="ch" hint-placeholder-count="1"><li>{{ ch.title }} · {{ ch.file }}</li></sc-for>
+                      </ul>
+                    </sc-if>
+                  </div>
+                  <div style="padding: 12px 0; border-top: 1px solid #DEDED7">
+                    <p style="margin: 0; font-size: 13px; font-weight: 600; color: #63666E">링크</p>
+                    <button type="button" onClick="{{ openGithub }}" style="display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0; border: 0; background: transparent; color: #2350C8; font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer">GitHub 저장소<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg></button>
+                    <p style="margin: 0; font-size: 13px; color: #63666E">외부 링크 · 내용을 가져오지 않음 (링크만 저장하고 크롤링하지 않아요)</p>
+                  </div>
+                  <div style="padding: 12px 0 0; border-top: 1px solid #DEDED7">
+                    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                      <p style="margin: 0; font-size: 13px; font-weight: 600; color: #63666E">회고</p>
+                      <span style="padding: 2px 8px; border-radius: 999px; background: #EFEFEA; color: #63666E; font-size: 12px; font-weight: 600">비어 있음</span>
+                    </div>
+                    <button type="button" onClick="{{ writeRetro }}" style="display: inline-flex; align-items: center; justify-content: center; min-height: 40px; margin-top: 8px; padding: 0 12px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 14px; font-weight: 600; cursor: pointer">회고 쓰기</button>
+                  </div>
+                </section>
+
+                <section aria-labelledby="h-out" style="background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px; padding: 20px clamp(16px, 3vw, 24px)">
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                    <h3 id="h-out" style="margin: 0; font-size: 16px; font-weight: 700">연결된 과목 산출물</h3>
+                    <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if>
+                  </div>
+                  <p style="margin: 4px 0 0; font-size: 13px; color: #4A4D55">캡스톤디자인(1) 07분반에 제출한 과제 파일이에요. 프로젝트 산출물로 바로 쓸 수 있어요.</p>
+                  <ul style="list-style: none; margin: 12px 0 0; padding: 0">
+                    <sc-for list="{{ outputs }}" as="o" hint-placeholder-count="3">
+                      <li style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 0; border-top: 1px solid #DEDED7">
+                        <div style="flex: 1 1 180px; min-width: 0">
+                          <p style="margin: 0; font-weight: 600">{{ o.title }}</p>
+                          <p style="margin: 2px 0 0; display: flex; align-items: center; gap: 4px; font-size: 13px; color: #0F766E"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>제출 완료 · {{ o.when }}</p>
+                          <p style="margin: 2px 0 0; font-size: 13px; color: #4A4D55">{{ o.file }}</p>
+                        </div>
+                        <button type="button" aria-pressed="{{ o.added }}" onClick="{{ o.toggle }}" style="min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid {{ o.btnBd }}; background: {{ o.btnBg }}; color: {{ o.btnFg }}; font-size: 13px; font-weight: 600; cursor: pointer">{{ o.btnLabel }}</button>
+                      </li>
+                    </sc-for>
+                  </ul>
+                  <p style="margin: 4px 0 0; font-size: 13px; color: #63666E">9주차 활동 보고(11월 4일 18:00 마감)는 아직 제출 전이라 목록에 없어요.</p>
+                  <p style="margin: 12px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px; border-radius: 8px; background: #F6F6F3; font-size: 13px; color: #4A4D55">이 프로젝트는 프로필의 프로젝트 섹션에 자동으로 들어가요<sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #E8EEFC; color: #1B3E9C; border: 1px solid #B9C8F0; white-space: nowrap">다모아</span></sc-if></p>
+                </section>
+              </div>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ s.awards }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 16px">
+              <div role="note" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 14px 16px; border-radius: 12px; background: #FCEFE3; color: #8A3F07">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>
+                <p style="margin: 0; flex: 1 1 260px; min-width: 0; font-weight: 600">TOEIC 성적이 127일 후(2027-03-09) 만료됩니다 · 만료 30일 전에 다시 알려 드릴게요</p>
+                <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #E8EEFC; color: #1B3E9C; border: 1px solid #B9C8F0; white-space: nowrap">다모아</span></sc-if>
+              </div>
+
+              <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+                <div style="min-width: 0">
+                  <h2 style="margin: 0; font-size: 20px; font-weight: 700">수상·자격 {{ awardCount }}건</h2>
+                  <p style="margin: 2px 0 0; font-size: 13px; color: #4A4D55">수상, 자격증, 어학 성적을 등록하면 만료일을 계산해 알려 드려요</p>
+                </div>
+                <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                  <button type="button" onClick="{{ openForm }}" aria-expanded="{{ formOpen }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 16px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px; font-weight: 600; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>등록</button>
+                  <button type="button" onClick="{{ go.makeProfile }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">프로필 만들기</button>
+                </div>
+              </div>
+
+              <sc-if value="{{ formOpen }}" hint-placeholder-val="{{ true }}">
+                <form onSubmit="{{ on.submit }}" aria-labelledby="h-form" style="display: flex; flex-direction: column; gap: 16px; background: #FFFFFF; border: 1px solid #2350C8; border-radius: 12px; padding: 20px clamp(16px, 3vw, 24px)">
+                  <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+                    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                      <h3 id="h-form" style="margin: 0; font-size: 18px; font-weight: 700">수상·자격 등록</h3>
+                      <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #FCEFE3; color: #8A3F07; border: 1px solid #F2C9A5; white-space: nowrap">직접 입력</span></sc-if>
+                    </div>
+                    <button type="button" aria-label="등록 닫기" onClick="{{ on.cancel }}" style="display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 44px; height: 44px; border: 0; border-radius: 8px; background: transparent; color: #4A4D55; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+                  </div>
+                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px">
+                    <div style="display: flex; flex-direction: column; gap: 6px">
+                      <label for="f-kind" style="font-size: 13px; font-weight: 600; color: #4A4D55">종류</label>
+                      <select id="f-kind" value="{{ form.kind }}" onChange="{{ on.kind }}" style="width: 100%; box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid #8C8F96; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px">
+                        <option value="수상">수상</option>
+                        <option value="자격증">자격증</option>
+                        <option value="어학">어학</option>
+                      </select>
+                    </div>
+                    <div style="display: flex; flex-direction: column; gap: 6px">
+                      <label for="f-name" style="font-size: 13px; font-weight: 600; color: #4A4D55">이름</label>
+                      <input id="f-name" type="text" value="{{ form.name }}" onChange="{{ on.name }}" style="width: 100%; box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid #8C8F96; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px">
+                    </div>
+                    <div style="display: flex; flex-direction: column; gap: 6px">
+                      <label for="f-org" style="font-size: 13px; font-weight: 600; color: #4A4D55">발급 기관</label>
+                      <input id="f-org" type="text" value="{{ form.org }}" onChange="{{ on.org }}" style="width: 100%; box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid #8C8F96; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px">
+                    </div>
+                    <div style="display: flex; flex-direction: column; gap: 6px">
+                      <label for="f-date" style="font-size: 13px; font-weight: 600; color: #4A4D55">취득·응시일</label>
+                      <input id="f-date" type="date" value="{{ form.date }}" onChange="{{ on.date }}" style="width: 100%; box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid #8C8F96; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px">
+                    </div>
+                    <sc-if value="{{ form.isLang }}" hint-placeholder-val="{{ true }}">
+                      <div style="display: flex; flex-direction: column; gap: 6px">
+                        <label for="f-score" style="font-size: 13px; font-weight: 600; color: #4A4D55">점수·등급</label>
+                        <input id="f-score" type="text" value="{{ form.score }}" onChange="{{ on.score }}" style="width: 100%; box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid #8C8F96; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px">
+                      </div>
+                    </sc-if>
+                    <div style="display: flex; flex-direction: column; gap: 6px">
+                      <label for="f-exp" style="font-size: 13px; font-weight: 600; color: #4A4D55">만료일</label>
+                      <input id="f-exp" type="date" value="{{ form.expiry }}" onChange="{{ on.expiry }}" aria-describedby="f-exp-help" style="width: 100%; box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid #8C8F96; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px">
+                      <sc-if value="{{ form.showHelper }}" hint-placeholder-val="{{ true }}">
+                        <p id="f-exp-help" style="margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: #1B3E9C">어학 성적 기본 유효기간 2년으로 채웠어요(수정 가능)<sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #E8EEFC; color: #1B3E9C; border: 1px solid #B9C8F0; white-space: nowrap">다모아</span></sc-if></p>
+                      </sc-if>
+                    </div>
+                  </div>
+
+                  <div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 32px">
+                    <div style="display: flex; align-items: center; gap: 10px; min-height: 44px">
+                      <input id="f-remind" type="checkbox" checked="{{ form.remind }}" onChange="{{ on.remind }}" style="width: 20px; height: 20px; margin: 0; accent-color: #2350C8">
+                      <label for="f-remind" style="font-size: 15px">만료 30일 전 알림</label>
+                    </div>
+                    <div style="display: flex; flex-direction: column; gap: 6px; flex: 1 1 260px; min-width: 0">
+                      <p style="margin: 0; font-size: 13px; font-weight: 600; color: #4A4D55">증빙 파일 (선택)</p>
+                      <sc-if value="{{ form.noFile }}" hint-placeholder-val="{{ true }}">
+                        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                          <button type="button" onClick="{{ on.file }}" style="display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px dashed #8C8F96; border-radius: 8px; background: #F6F6F3; color: #17181C; font-size: 14px; font-weight: 600; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 11-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8L13.2 3.2a3.7 3.7 0 0 1 5.2 5.2L9.9 16.9a1.8 1.8 0 0 1-2.6-2.6L15 6.6"/></svg>toeic_speaking_성적표.pdf</button>
+                          <span style="font-size: 12px; color: #63666E">목업용 예시 파일 · 누르면 첨부돼요</span>
+                        </div>
+                      </sc-if>
+                      <sc-if value="{{ form.hasFile }}" hint-placeholder-val="{{ false }}">
+                        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                          <span style="display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 8px; background: #E3F3F1; color: #0F766E; font-size: 14px; font-weight: 600"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>toeic_speaking_성적표.pdf 첨부됨</span>
+                          <button type="button" onClick="{{ on.file }}" style="min-height: 36px; padding: 0 10px; border: 0; background: transparent; color: #4A4D55; font-size: 13px; font-weight: 600; text-decoration: underline; cursor: pointer">빼기</button>
+                        </div>
+                      </sc-if>
+                    </div>
+                  </div>
+
+                  <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                    <button type="button" onClick="{{ on.submit }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">저장</button>
+                    <button type="button" onClick="{{ on.cancel }}" style="display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px; font-weight: 600; cursor: pointer">취소</button>
+                  </div>
+                </form>
+              </sc-if>
+
+              <div style="background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px; overflow: hidden">
+                <ul style="list-style: none; margin: 0; padding: 0">
+                  <sc-for list="{{ awardList }}" as="it" hint-placeholder-count="3">
+                    <li style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 16px clamp(16px, 3vw, 20px); border-top: {{ it.bt }}">
+                      <span style="flex: 0 0 auto; min-width: 52px; box-sizing: border-box; padding: 2px 8px; border-radius: 999px; background: #EFEFEA; color: #4A4D55; font-size: 12px; font-weight: 600; text-align: center">{{ it.kind }}</span>
+                      <div style="flex: 1 1 220px; min-width: 0">
+                        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px">
+                          <p style="margin: 0; font-size: 16px; font-weight: 600">{{ it.title }}</p>
+                          <sc-if value="{{ it.fresh }}" hint-placeholder-val="{{ false }}"><span style="padding: 2px 8px; border-radius: 999px; background: #E8EEFC; color: #1B3E9C; font-size: 12px; font-weight: 600">방금 추가</span></sc-if>
+                          <sc-if value="{{ it.srcDirect }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #FCEFE3; color: #8A3F07; border: 1px solid #F2C9A5; white-space: nowrap">직접 입력</span></sc-if>
+                        </div>
+                        <p style="margin: 2px 0 0; font-size: 13px; color: #4A4D55">{{ it.sub }}</p>
+                        <sc-if value="{{ it.file }}" hint-placeholder-val="{{ true }}"><p style="margin: 2px 0 0; display: flex; align-items: center; gap: 4px; font-size: 12px; color: #63666E"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 11-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8L13.2 3.2a3.7 3.7 0 0 1 5.2 5.2L9.9 16.9a1.8 1.8 0 0 1-2.6-2.6L15 6.6"/></svg>증빙 파일 1개</p></sc-if>
+                      </div>
+                      <div style="flex: 0 1 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right">
+                        <sc-if value="{{ it.hasExp }}" hint-placeholder-val="{{ true }}">
+                          <div style="display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px">
+                            <span style="font-size: 13px; color: #4A4D55">{{ it.expText }}</span>
+                            <span style="padding: 2px 8px; border-radius: 999px; background: {{ it.ddBg }}; color: {{ it.ddFg }}; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums">{{ it.dday }}</span>
+                            <sc-if value="{{ it.srcDamoa }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #E8EEFC; color: #1B3E9C; border: 1px solid #B9C8F0; white-space: nowrap">다모아</span></sc-if>
+                          </div>
+                          <sc-if value="{{ it.remind }}" hint-placeholder-val="{{ true }}"><span style="display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #63666E"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>만료 30일 전 알림</span></sc-if>
+                        </sc-if>
+                        <sc-if value="{{ it.noExp }}" hint-placeholder-val="{{ false }}"><span style="font-size: 13px; color: #63666E">{{ it.noExpText }}</span></sc-if>
+                      </div>
+                    </li>
+                  </sc-for>
+                </ul>
+              </div>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ s.profile }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 16px">
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 14px 16px; border-radius: 12px; background: #E8EEFC; color: #1B3E9C">
+                <div style="flex: 1 1 280px; min-width: 0">
+                  <p style="margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 600">과목·프로젝트·수상 기록에서 자동으로 구성했어요<sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #FFFFFF; color: #1B3E9C; border: 1px solid #B9C8F0; white-space: nowrap">다모아</span></sc-if></p>
+                  <p style="margin: 2px 0 0; font-size: 13px">항목마다 공개 여부를 정할 수 있어요. 비공개 항목은 공개 화면에 나오지 않아요.</p>
+                </div>
+                <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                  <button type="button" onClick="{{ go.preview }}" style="display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px; font-weight: 600; cursor: pointer">공개 화면 미리보기</button>
+                  <button type="button" onClick="{{ toggleShare }}" aria-expanded="{{ shareOpen }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>공유</button>
+                </div>
+              </div>
+
+              <sc-if value="{{ shareOpen }}" hint-placeholder-val="{{ false }}">
+                <section aria-labelledby="h-share" style="display: flex; flex-direction: column; gap: 14px; background: #FFFFFF; border: 1px solid #2350C8; border-radius: 12px; padding: 20px clamp(16px, 3vw, 24px)">
+                  <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+                    <h2 id="h-share" style="margin: 0; font-size: 18px; font-weight: 700">공유</h2>
+                    <button type="button" aria-label="공유 패널 닫기" onClick="{{ toggleShare }}" style="display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 44px; height: 44px; border: 0; border-radius: 8px; background: transparent; color: #4A4D55; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+                  </div>
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
+                    <div style="flex: 1 1 240px; min-width: 0">
+                      <p id="lbl-link" style="margin: 0; font-weight: 600">공개 링크</p>
+                      <p style="margin: 2px 0 0; font-size: 13px; color: #4A4D55">켜면 링크를 아는 사람 누구나 공개 항목을 볼 수 있어요</p>
+                    </div>
+                    <button type="button" aria-pressed="{{ linkOn }}" aria-labelledby="lbl-link" onClick="{{ toggleLink }}" style="display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: #17181C; font-size: 14px; font-weight: 600; cursor: pointer">
+                      <span aria-hidden="true" style="display: inline-flex; align-items: center; justify-content: {{ sw.justify }}; width: 44px; height: 24px; padding: 2px; box-sizing: border-box; border-radius: 999px; background: {{ sw.track }}"><span style="display: block; width: 20px; height: 20px; border-radius: 999px; background: #FFFFFF"></span></span>
+                      <span aria-hidden="true">{{ sw.text }}</span>
+                    </button>
+                  </div>
+                  <sc-if value="{{ linkOn }}" hint-placeholder-val="{{ false }}">
+                    <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                      <p style="margin: 0; flex: 1 1 260px; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; box-sizing: border-box; border: 1px solid #DEDED7; border-radius: 8px; background: #F6F6F3; font-size: 14px; overflow-wrap: anywhere"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4A4D55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>https://[서비스 도메인]/p/lee-damo</p>
+                      <button type="button" onClick="{{ copy }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; min-width: 96px; padding: 0 16px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px; font-weight: 600; cursor: pointer">
+                        <sc-if value="{{ copied }}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>복사됨</sc-if>
+                        <sc-if value="{{ notCopied }}" hint-placeholder-val="{{ true }}">복사</sc-if>
+                      </button>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{ linkOff }}" hint-placeholder-val="{{ true }}">
+                    <p style="margin: 0; padding: 12px 14px; border-radius: 8px; background: #EFEFEA; font-size: 13px; color: #4A4D55">링크가 꺼져 있어요. 켜기 전에는 아무도 이 프로필을 볼 수 없어요.</p>
+                  </sc-if>
+                  <p style="margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: #4A4D55">비공개 항목 {{ hiddenCount }}개 · 공개 화면에는 나오지 않아요<sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #E8EEFC; color: #1B3E9C; border: 1px solid #B9C8F0; white-space: nowrap">다모아</span></sc-if></p>
+                  <div>
+                    <button type="button" onClick="{{ go.preview }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">공개 화면 미리보기</button>
+                  </div>
+                </section>
+              </sc-if>
+
+              <section aria-label="기본 정보" style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 20px; background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px; padding: 20px clamp(16px, 3vw, 24px)">
+                <div aria-hidden="true" style="flex: 0 0 auto; display: flex; align-items: center; justify-content: center; width: 64px; height: 64px; border-radius: 999px; background: #E8EEFC; color: #1B3E9C; font-size: 24px; font-weight: 700">이</div>
+                <div style="flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+                  <p style="margin: 0; font-size: 24px; font-weight: 700; line-height: 1.3">이다모</p>
+                  <p style="margin: 0; color: #4A4D55">중앙대학교 소프트웨어학부</p>
+                  <label for="p-intro" style="margin-top: 12px; font-size: 13px; font-weight: 600; color: #4A4D55">한 줄 소개</label>
+                  <input id="p-intro" type="text" value="{{ intro }}" onChange="{{ onIntro }}" style="width: 100%; box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid #8C8F96; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px">
+                </div>
+              </section>
+
+              <sc-for list="{{ sections }}" as="psec" hint-placeholder-count="4">
+                <section style="background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px; padding: 20px clamp(16px, 3vw, 24px)">
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                    <h2 style="margin: 0; font-size: 18px; font-weight: 700">{{ psec.title }} {{ psec.countText }}</h2>
+                    <sc-if value="{{ psec.srcDirect }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #FCEFE3; color: #8A3F07; border: 1px solid #F2C9A5; white-space: nowrap">직접 입력</span></sc-if>
+                    <sc-if value="{{ psec.srcCanvas }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if>
+                    <span style="margin-left: auto; font-size: 13px; color: #63666E">{{ psec.pubText }}</span>
+                  </div>
+                  <sc-if value="{{ psec.isStudy }}" hint-placeholder-val="{{ false }}"><p style="margin: 4px 0 0; font-size: 13px; color: #4A4D55">대표 과목은 제출한 과제에서 골랐어요. 학기별 과목 기록은 요약으로 보여 줘요.</p></sc-if>
+                  <ul style="list-style: none; margin: 8px 0 0; padding: 0">
+                    <sc-for list="{{ psec.items }}" as="pi" hint-placeholder-count="3">
+                      <li style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0; border-top: 1px solid #DEDED7">
+                        <div style="flex: 1 1 240px; min-width: 0">
+                          <p style="margin: 0; font-weight: 600; color: {{ pi.fg }}">{{ pi.title }}</p>
+                          <p style="margin: 2px 0 0; font-size: 13px; color: #4A4D55">{{ pi.sub }}</p>
+                        </div>
+                        <button type="button" aria-pressed="{{ pi.pub }}" aria-label="{{ pi.aria }}" onClick="{{ pi.toggle }}" style="display: inline-flex; align-items: center; gap: 6px; min-height: 36px; min-width: 92px; justify-content: center; padding: 0 12px; border-radius: 8px; border: 1px solid {{ pi.btnBd }}; background: {{ pi.btnBg }}; color: {{ pi.btnFg }}; font-size: 13px; font-weight: 600; cursor: pointer">
+                          <sc-if value="{{ pi.pub }}" hint-placeholder-val="{{ true }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></sc-if>
+                          <sc-if value="{{ pi.priv }}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2"/><path d="M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a10.6 10.6 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg></sc-if>
+                          <span>{{ pi.label }}</span>
+                        </button>
+                      </li>
+                    </sc-for>
+                  </ul>
+                  <sc-if value="{{ psec.noItems }}" hint-placeholder-val="{{ false }}"><p style="margin: 8px 0 0; font-size: 13px; color: #63666E">아직 항목이 없어요</p></sc-if>
+                </section>
+              </sc-for>
+            </div>
+          </sc-if>
+
+        </div>
+      </main>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ s.pubView }}" hint-placeholder-val="{{ false }}">
+    <div style="flex: 1 0 auto; display: flex; flex-direction: column">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px clamp(16px, 3vw, 32px); background: #FFFFFF; border-bottom: 1px solid #DEDED7">
+        <span style="padding: 2px 10px; border-radius: 999px; background: #EFEFEA; color: #4A4D55; font-size: 13px; font-weight: 600">공개 화면 미리보기</span>
+        <span style="min-width: 0; font-size: 14px; color: #4A4D55; overflow-wrap: anywhere">https://[서비스 도메인]/p/lee-damo</span>
+        <sc-if value="{{ linkOn }}" hint-placeholder-val="{{ true }}"><span style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: 999px; background: #E3F3F1; color: #0F766E; font-size: 13px; font-weight: 600"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>링크 켜짐</span></sc-if>
+        <sc-if value="{{ linkOff }}" hint-placeholder-val="{{ false }}"><span style="padding: 2px 10px; border-radius: 999px; background: #FCEFE3; color: #8A3F07; font-size: 13px; font-weight: 600">링크 꺼짐 · 방문자는 아직 볼 수 없어요</span></sc-if>
+        <button type="button" onClick="{{ go.backEdit }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 6px; margin-left: auto; min-height: 44px; padding: 0 16px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px; font-weight: 600; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>편집으로 돌아가기</button>
+      </div>
+      <div style="flex: 1 0 auto; padding: 32px 16px 48px">
+        <article aria-label="이다모 공개 프로필" style="max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px">
+          <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px 20px; background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px; padding: 24px clamp(16px, 3vw, 28px)">
+            <div aria-hidden="true" style="flex: 0 0 auto; display: flex; align-items: center; justify-content: center; width: 72px; height: 72px; border-radius: 999px; background: #E8EEFC; color: #1B3E9C; font-size: 28px; font-weight: 700">이</div>
+            <div style="flex: 1 1 240px; min-width: 0">
+              <h1 style="margin: 0; font-size: 28px; font-weight: 700; line-height: 1.3">이다모</h1>
+              <p style="margin: 2px 0 0; color: #4A4D55">중앙대학교 소프트웨어학부</p>
+              <sc-if value="{{ hasIntro }}" hint-placeholder-val="{{ true }}"><p style="margin: 8px 0 0; font-size: 16px">{{ intro }}</p></sc-if>
+            </div>
+          </header>
+          <sc-for list="{{ pubSections }}" as="qsec" hint-placeholder-count="4">
+            <section style="background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px; padding: 20px clamp(16px, 3vw, 28px)">
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                <h2 style="margin: 0; font-size: 18px; font-weight: 700">{{ qsec.title }}</h2>
+                <sc-if value="{{ qsec.srcDirect }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #FCEFE3; color: #8A3F07; border: 1px solid #F2C9A5; white-space: nowrap">직접 입력</span></sc-if>
+                <sc-if value="{{ qsec.srcCanvas }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.45; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if>
+              </div>
+              <ul style="list-style: none; margin: 8px 0 0; padding: 0">
+                <sc-for list="{{ qsec.items }}" as="qi" hint-placeholder-count="3">
+                  <li style="padding: 10px 0; border-top: 1px solid #DEDED7">
+                    <p style="margin: 0; font-weight: 600">{{ qi.title }}</p>
+                    <p style="margin: 2px 0 0; font-size: 13px; color: #4A4D55">{{ qi.sub }}</p>
+                  </li>
+                </sc-for>
+              </ul>
+            </section>
+          </sc-for>
+          <footer style="padding: 8px 0; text-align: center; font-size: 13px; color: #63666E">다모아로 만든 프로필 · 마지막 업데이트 2026년 11월 2일</footer>
+        </article>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}">
+    <div role="status" style="position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 10; max-width: calc(100% - 32px); box-sizing: border-box; padding: 12px 16px; border-radius: 8px; background: #17181C; color: #FFFFFF; font-size: 14px; box-shadow: 0 1px 2px rgba(0,0,0,.06)">{{ toast }}</div>
+  </sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":860}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.clock = null;
+    this.syncTimer = null;
+    this.toastTimer = null;
+    this.state = this.initState();
+  }
+
+  initState() {
+    return {
+      screen: 'start',
+      startAt: 0,
+      now: 0,
+      src: false,
+      syncT: 0,
+      syncDone: false,
+      toast: '',
+      templateOpen: false,
+      outAdded: {},
+      formOpen: false,
+      form: this.defaultForm(),
+      expiryAuto: true,
+      added: [],
+      hidden: { 'r-toeic': true },
+      intro: '데이터와 그래픽스를 좋아하는 3학년',
+      shareOpen: false,
+      linkOn: false,
+      copied: false
+    };
+  }
+
+  defaultForm() {
+    return { kind: '어학', name: 'TOEIC Speaking', org: 'ETS', date: '2026-10-10', score: 'Level 6', expiry: '2028-10-10', remind: true, file: false };
+  }
+
+  baseRecords() {
+    return [
+      { id: 'r-cert', kind: '자격증', name: '정보처리기사', score: '', org: '한국산업인력공단', date: '2026-06-17', expiry: '', remind: false, file: true },
+      { id: 'r-toeic', kind: '어학', name: 'TOEIC', score: '865점', org: 'ETS', date: '2025-03-09', expiry: '2027-03-09', remind: true, file: true },
+      { id: 'r-hack', kind: '수상', name: '교내 해커톤 우수상', score: '', org: '소프트웨어학부', date: '2025-11-21', expiry: '', remind: false, file: false }
+    ];
+  }
+
+  // 목업 기준일 2026-11-02 에서 남은 일수
+  ddayOf(str) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str || '');
+    if (!m) return null;
+    const t = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return Math.round((t - Date.UTC(2026, 10, 2)) / 86400000);
+  }
+
+  plusYears(str, n) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str || '');
+    if (!m) return '';
+    return String(Number(m[1]) + n) + '-' + m[2] + '-' + m[3];
+  }
+
+  recTitle(x) {
+    return x.kind === '어학' && x.score ? x.name + ' ' + x.score : x.name;
+  }
+
+  recWord(x) {
+    return x.kind === '수상' ? '수상' : (x.kind === '어학' ? '응시' : '취득');
+  }
+
+  // 화면이 바뀌면 맨 위에서 시작 (시연 중 이전 스크롤 위치가 남지 않게)
+  scrollTopSoon() {
+    setTimeout(() => {
+      try {
+        let el = this.rootEl || null;
+        while (el) { if (el.scrollTop > 0) el.scrollTop = 0; el = el.parentElement; }
+        const se = typeof document !== 'undefined' ? document.scrollingElement : null;
+        if (se && se.scrollTop > 0) se.scrollTop = 0;
+      } catch (e) {}
+    }, 0);
+  }
+
+  componentWillUnmount() {
+    this.stopClock();
+    this.stopSync();
+    if (this.toastTimer) { clearTimeout(this.toastTimer); this.toastTimer = null; }
+  }
+
+  stopClock() {
+    if (this.clock) { clearInterval(this.clock); this.clock = null; }
+  }
+
+  stopSync() {
+    if (this.syncTimer) { clearInterval(this.syncTimer); this.syncTimer = null; }
+  }
+
+  ensureClock() {
+    if (this.clock) return;
+    const t = Date.now();
+    this.setState({ startAt: t, now: t });
+    this.clock = setInterval(() => { this.setState({ now: Date.now() }); }, 1000);
+  }
+
+  act(patch) {
+    this.ensureClock();
+    if (patch.screen && patch.screen !== this.state.screen) this.scrollTopSoon();
+    this.setState(patch);
+  }
+
+  moveTo(screen, extra) {
+    if (screen !== 'sync') this.stopSync();
+    this.act(Object.assign({ screen: screen }, extra || {}));
+  }
+
+  showToast(msg) {
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.ensureClock();
+    this.setState({ toast: msg });
+    this.toastTimer = setTimeout(() => { this.toastTimer = null; this.setState({ toast: '' }); }, 2600);
+  }
+
+  startSync() {
+    this.stopSync();
+    this.act({ screen: 'sync', syncT: 0, syncDone: false });
+    this.syncTimer = setInterval(() => {
+      const t = Math.min(100, (this.state.syncT || 0) + 5);
+      if (t >= 100) {
+        this.stopSync();
+        this.setState({ syncT: 100, syncDone: true });
+      } else {
+        this.setState({ syncT: t });
+      }
+    }, 100);
+  }
+
+  filledRecords() {
+    if (this.state.added.length) return this.state.added;
+    return [Object.assign(this.defaultForm(), { id: 'n1', file: true, fresh: false })];
+  }
+
+  jumpTo(n) {
+    this.stopSync();
+    const p = { shareOpen: false, copied: false, templateOpen: false, formOpen: false, syncT: 100, syncDone: true };
+    if (n === 1) { p.screen = 'start'; p.syncT = 0; p.syncDone = false; }
+    if (n === 2) { p.screen = 'dashboard'; }
+    if (n === 3) { p.screen = 'awards'; p.formOpen = true; p.form = this.defaultForm(); p.expiryAuto = true; p.added = []; }
+    if (n === 4) { p.screen = 'profile'; p.added = this.filledRecords(); }
+    if (n === 5) { p.screen = 'public'; p.added = this.filledRecords(); p.linkOn = true; }
+    this.act(p);
+  }
+
+  resetAll() {
+    this.stopClock();
+    this.stopSync();
+    if (this.toastTimer) { clearTimeout(this.toastTimer); this.toastTimer = null; }
+    this.setState(this.initState());
+  }
+
+  renderVals() {
+    const st = this.state;
+    const sc = st.screen;
+    const connect = sc === 'start' || sc === 'school' || sc === 'consent' || sc === 'sync';
+    const inApp = sc === 'dashboard' || sc === 'project' || sc === 'awards' || sc === 'profile';
+    const s = {
+      start: sc === 'start',
+      school: sc === 'school',
+      consent: sc === 'consent',
+      sync: sc === 'sync',
+      connect: connect,
+      inApp: inApp,
+      dashboard: sc === 'dashboard',
+      project: sc === 'project',
+      awards: sc === 'awards',
+      profile: sc === 'profile',
+      profileArea: sc === 'awards' || sc === 'profile',
+      pubView: sc === 'public'
+    };
+
+    // ---- 시연 바 ----
+    let stepNo = 5;
+    if (connect) stepNo = 1;
+    else if (sc === 'dashboard' || sc === 'project') stepNo = 2;
+    else if (sc === 'awards') stepNo = 3;
+    else if (sc === 'profile' && !st.shareOpen) stepNo = 4;
+    const steps = ['① 연동', '② 과목·프로젝트', '③ 수상·자격 등록', '④ 프로필 생성', '⑤ 공개 링크'].map((label, i) => {
+      const cur = i + 1 === stepNo;
+      return {
+        label: label,
+        ariaCur: cur ? 'step' : 'false',
+        bg: cur ? '#FFFFFF' : 'transparent',
+        fg: cur ? '#17181C' : '#FFFFFF',
+        bd: cur ? '#FFFFFF' : 'rgba(255,255,255,.45)',
+        jump: () => this.jumpTo(i + 1)
+      };
+    });
+    const el = st.startAt ? Math.max(0, Math.floor((st.now - st.startAt) / 1000)) : 0;
+    const fmt = (x) => Math.floor(x / 60) + ':' + String(x % 60).padStart(2, '0');
+    const timer = {
+      text: el > 180 ? '+' + fmt(el - 180) + ' 초과' : fmt(el) + ' / 3:00',
+      color: el > 150 ? '#F5A35B' : '#FFFFFF'
+    };
+    const srcBtn = st.src
+      ? { bg: '#FFFFFF', fg: '#17181C', bd: '#FFFFFF' }
+      : { bg: 'transparent', fg: '#FFFFFF', bd: 'rgba(255,255,255,.45)' };
+
+    // ---- 이동 ----
+    const go = {
+      start: () => this.moveTo('start'),
+      school: () => this.moveTo('school'),
+      consent: () => this.moveTo('consent'),
+      login: () => this.startSync(),
+      dashboard: () => this.moveTo('dashboard', { templateOpen: false }),
+      awards: () => this.moveTo('awards', { shareOpen: false }),
+      awardsForm: () => this.moveTo('awards', { formOpen: true, form: this.defaultForm(), expiryAuto: true }),
+      profileTab: () => this.moveTo('profile'),
+      makeProfile: () => {
+        this.moveTo('profile', { formOpen: false, shareOpen: false });
+        this.showToast('과목·프로젝트·수상 기록으로 프로필을 구성했어요');
+      },
+      preview: () => this.moveTo('public', { shareOpen: false }),
+      backEdit: () => this.moveTo('profile', { shareOpen: false })
+    };
+
+    // ---- ① 동기화 막대 ----
+    const rates = [1.45, 1, 1.2, 1.3];
+    const bars = [
+      { label: '과목', total: 67, unit: '개' },
+      { label: '과제', total: 312, unit: '개' },
+      { label: '제출물', total: 158, unit: '개' },
+      { label: '주차 구성', total: 41, unit: '개 과목' }
+    ].map((b, i) => {
+      const pct = st.syncDone ? 100 : Math.min(100, Math.round(st.syncT * rates[i]));
+      return { label: b.label, pct: pct, count: Math.round(b.total * pct / 100), totalText: b.total + b.unit, done: pct >= 100 };
+    });
+
+    // ---- 사이드바 ----
+    const activeNav = (sc === 'awards' || sc === 'profile') ? 'profile' : 'home';
+    const navItem = (key, fn) => {
+      const on = key === activeNav;
+      return { cur: on ? 'page' : 'false', bg: on ? '#E8EEFC' : 'transparent', fg: on ? '#1B3E9C' : '#4A4D55', fw: on ? '600' : '500', go: fn };
+    };
+    const nav = {
+      home: navItem('home', () => this.moveTo('dashboard')),
+      courses: navItem('courses', () => this.showToast('학기·과목 화면은 이 목업(C안)에서는 생략했어요')),
+      projects: navItem('projects', () => { this.moveTo('dashboard'); this.showToast('프로젝트 목록은 홈 화면에 모여 있어요'); }),
+      profile: navItem('profile', () => this.moveTo('awards')),
+      settings: navItem('settings', () => this.showToast('설정 화면은 이 목업에서는 생략했어요'))
+    };
+    const pageTitle = sc === 'project' ? '프로젝트' : (s.profileArea ? '프로필' : '홈');
+    const tabs = {
+      awardsCur: sc === 'awards' ? 'page' : 'false',
+      awardsFg: sc === 'awards' ? '#1B3E9C' : '#4A4D55',
+      awardsBd: sc === 'awards' ? '#2350C8' : 'transparent',
+      profileCur: sc === 'profile' ? 'page' : 'false',
+      profileFg: sc === 'profile' ? '#1B3E9C' : '#4A4D55',
+      profileBd: sc === 'profile' ? '#2350C8' : 'transparent'
+    };
+
+    // ---- ② 대시보드 ----
+    const semesters = [
+      ['2021년 1학기', 12], ['2021년 2학기', 6], ['2022년 1학기', 2], ['2022년 여름학기', 1],
+      ['2022년 2학기 ~ 2024년 2학기', 0], ['2025년 1학기', 9], ['2025년 2학기', 8], ['2026년 1학기', 13],
+      ['2026년 하계계절학기', 2], ['2026년 2학기', 8], ['학기 없음', 6]
+    ].map((r) => {
+      const gap = r[1] === 0;
+      const cur = r[0] === '2026년 2학기';
+      return {
+        label: r[0],
+        value: gap ? '기록 없음' : r[1] + '개 과목',
+        bg: cur ? '#E8EEFC' : (gap ? 'transparent' : '#F6F6F3'),
+        fg: cur ? '#1B3E9C' : (gap ? '#63666E' : '#17181C'),
+        bd: cur ? '#B9C8F0' : '#DEDED7',
+        bdStyle: gap ? 'dashed' : 'solid'
+      };
+    });
+    const termChips = ['머신러닝프로젝트', '이산수학', '캡스톤디자인(1)', '컴퓨터그래픽스'].map((n) => ({ name: n }));
+
+    const outDefs = [
+      { id: 'o8', title: '주간 활동 보고 8주차', when: '10월 28일', file: '주간보고_8주차.pdf' },
+      { id: 'o7', title: '주간 활동 보고 7주차', when: '10월 21일', file: '주간보고_7주차.pdf' },
+      { id: 'omid', title: '중간발표 자료', when: '10월 16일', file: '중간발표_다모아.pdf' }
+    ];
+    const outputs = outDefs.map((o) => {
+      const on = !!st.outAdded[o.id];
+      return {
+        title: o.title, when: o.when, file: o.file, added: on,
+        btnLabel: on ? '추가됨' : '산출물에 추가',
+        btnBg: on ? '#E8EEFC' : '#FFFFFF', btnFg: on ? '#1B3E9C' : '#17181C', btnBd: on ? '#B9C8F0' : '#DEDED7',
+        toggle: () => {
+          const m = Object.assign({}, this.state.outAdded);
+          m[o.id] = !m[o.id];
+          this.act({ outAdded: m });
+        }
+      };
+    });
+    const chosen = outputs.filter((o) => o.added);
+    const damoaFilled = 5 + (chosen.length ? 1 : 0);
+    const detail = {
+      fillText: '7개 중 ' + damoaFilled + '개 작성',
+      pct: Math.round(damoaFilled / 7 * 100),
+      hasOutputs: chosen.length > 0,
+      noOutputs: chosen.length === 0,
+      chosen: chosen
+    };
+
+    const projects = [
+      { id: 'damoa', name: '다모아', type: '팀 프로젝트', course: '캡스톤디자인(1)', period: '2026년 9월~', done: false, result: '', filled: damoaFilled, total: 7 },
+      { id: 'movie', name: '영화 추천 모델', type: '팀 프로젝트', course: '머신러닝프로젝트', period: '2026년 9월~', done: false, result: '', filled: 3, total: 7 },
+      { id: 'hack', name: '교내 해커톤', type: '대외활동', course: '', period: '2025년 11월', done: true, result: '우수상', filled: 7, total: 7 }
+    ].map((p) => ({
+      name: p.name, type: p.type, course: p.course, period: p.period, result: p.result,
+      hasCourse: !!p.course, srcCanvas: st.src && !!p.course,
+      done: p.done, ongoing: !p.done,
+      fillText: p.total + '개 중 ' + p.filled + '개 작성',
+      pct: Math.round(p.filled / p.total * 100),
+      open: p.id === 'damoa'
+        ? () => this.moveTo('project')
+        : () => this.showToast('목업에서는 다모아 프로젝트만 열어 볼 수 있어요')
+    }));
+
+    const templates = [
+      { name: '팀 프로젝트', desc: '수업·동아리에서 함께 만든 작업', secs: ['개요', '내 역할', '기간', '사용 기술', '산출물', '링크', '회고'] },
+      { name: '개인 프로젝트', desc: '혼자 기획하고 만든 작업', secs: ['개요', '기간', '사용 기술', '산출물', '링크', '회고'] },
+      { name: '대외활동', desc: '교내 행사·서포터즈·봉사', secs: ['개요', '주최·기관', '내 역할', '기간', '결과', '산출물', '회고'] },
+      { name: '공모전', desc: '공모전·경진대회 출품', secs: ['개요', '주최', '팀 구성·내 역할', '기간', '제출물', '결과', '링크'] }
+    ].map((t) => ({
+      name: t.name, desc: t.desc, count: t.secs.length + '개 섹션',
+      sections: t.secs.map((x) => ({ name: x })),
+      pick: () => {
+        this.act({ templateOpen: false });
+        this.showToast(t.name + ' 템플릿으로 새 프로젝트를 만들어요 · 목업에서는 여기까지 보여 드려요');
+      }
+    }));
+
+    // ---- ③ 수상·자격 ----
+    const base = this.baseRecords();
+    const recs = st.added.slice().reverse().concat(base);
+    const awardList = recs.map((x, i) => {
+      const d = this.ddayOf(x.expiry);
+      const hasExp = d !== null;
+      const warn = hasExp && d <= 180;
+      return {
+        kind: x.kind,
+        title: this.recTitle(x),
+        sub: [x.org, x.date ? x.date + ' ' + this.recWord(x) : ''].filter(Boolean).join(' · '),
+        hasExp: hasExp,
+        noExp: !hasExp,
+        expText: hasExp ? x.expiry + ' 만료' : '',
+        dday: !hasExp ? '' : (d > 0 ? 'D-' + d : (d === 0 ? 'D-day' : '만료됨')),
+        ddBg: warn ? '#FCEFE3' : '#EFEFEA',
+        ddFg: warn ? '#8A3F07' : '#4A4D55',
+        noExpText: x.kind === '수상' ? '만료 없음' : '유효기간 없음',
+        remind: hasExp && !!x.remind,
+        file: !!x.file,
+        fresh: !!x.fresh,
+        srcDirect: st.src,
+        srcDamoa: st.src && hasExp,
+        bt: i === 0 ? '0' : '1px solid #DEDED7'
+      };
+    });
+
+    const f = st.form;
+    const isLang = f.kind === '어학';
+    const form = {
+      kind: f.kind, name: f.name, org: f.org, date: f.date, score: f.score, expiry: f.expiry,
+      remind: !!f.remind,
+      isLang: isLang,
+      showHelper: isLang && st.expiryAuto && !!f.expiry,
+      hasFile: !!f.file,
+      noFile: !f.file
+    };
+    const setField = (k) => (e) => {
+      const nf = Object.assign({}, this.state.form);
+      nf[k] = e.target.value;
+      this.act({ form: nf });
+    };
+    const on = {
+      kind: (e) => {
+        const nf = Object.assign({}, this.state.form, { kind: e.target.value });
+        const lang = nf.kind === '어학';
+        nf.expiry = lang ? this.plusYears(nf.date, 2) : '';
+        this.act({ form: nf, expiryAuto: lang });
+      },
+      name: setField('name'),
+      org: setField('org'),
+      score: setField('score'),
+      date: (e) => {
+        const nf = Object.assign({}, this.state.form, { date: e.target.value });
+        if (nf.kind === '어학' && this.state.expiryAuto) nf.expiry = this.plusYears(nf.date, 2);
+        this.act({ form: nf });
+      },
+      expiry: (e) => {
+        this.act({ form: Object.assign({}, this.state.form, { expiry: e.target.value }), expiryAuto: false });
+      },
+      remind: (e) => {
+        this.act({ form: Object.assign({}, this.state.form, { remind: e.target.checked }) });
+      },
+      file: () => {
+        this.act({ form: Object.assign({}, this.state.form, { file: !this.state.form.file }) });
+      },
+      submit: (e) => {
+        if (e && e.preventDefault) e.preventDefault();
+        const cur = this.state.form;
+        if (!String(cur.name || '').trim()) { this.showToast('이름을 입력해 주세요'); return; }
+        const item = Object.assign({}, cur, { id: 'n' + Date.now(), fresh: true });
+        if (item.kind !== '어학') item.score = '';
+        // 같은 항목을 다시 저장하면 새로 쌓지 않고 교체 (단계 점프 후 재시연 대비)
+        const same = (a) => a.kind === item.kind && a.name === item.name && a.date === item.date;
+        const added = this.state.added.filter((a) => !same(a)).map((a) => Object.assign({}, a, { fresh: false })).concat([item]);
+        this.act({ added: added, formOpen: false });
+        const remindOn = item.remind && this.ddayOf(item.expiry) !== null;
+        this.showToast(this.recTitle(item) + ' 등록 완료' + (remindOn ? ' · 만료 30일 전에 알려 드릴게요' : ''));
+      },
+      cancel: () => this.act({ formOpen: false })
+    };
+
+    // ---- ④ 프로필 ----
+    const hidden = st.hidden;
+    const mk = (id, title, sub) => {
+      const pub = !hidden[id];
+      return {
+        title: title, sub: sub, pub: pub, priv: !pub,
+        label: pub ? '공개' : '비공개',
+        aria: title + ' 공개',
+        fg: pub ? '#17181C' : '#63666E',
+        btnBg: pub ? '#E8EEFC' : '#FFFFFF',
+        btnFg: pub ? '#1B3E9C' : '#4A4D55',
+        btnBd: pub ? '#B9C8F0' : '#8C8F96',
+        toggle: () => {
+          const h = Object.assign({}, this.state.hidden);
+          h[id] = !h[id];
+          this.act({ hidden: h });
+        }
+      };
+    };
+    const recSub = (x) => {
+      let t = [x.org, x.date ? x.date + ' ' + this.recWord(x) : ''].filter(Boolean).join(' · ');
+      if (x.expiry) t += ' · ' + x.expiry + '까지';
+      return t;
+    };
+    const all = base.concat(st.added);
+    const sections = [
+      {
+        title: '프로젝트', direct: true, canvas: false, isStudy: false,
+        items: [
+          mk('p-damoa', '다모아', '팀 프로젝트 · 캡스톤디자인(1) · 2026년 9월~ · 진행 중'),
+          mk('p-movie', '영화 추천 모델', '팀 프로젝트 · 머신러닝프로젝트 · 2026년 9월~ · 진행 중'),
+          mk('p-hack', '교내 해커톤', '대외활동 · 2025년 11월 · 결과: 우수상')
+        ]
+      },
+      {
+        title: '수상', direct: true, canvas: false, isStudy: false,
+        items: all.filter((x) => x.kind === '수상').map((x) => mk(x.id, this.recTitle(x), recSub(x)))
+      },
+      {
+        title: '자격·어학', direct: true, canvas: false, isStudy: false,
+        items: all.filter((x) => x.kind !== '수상').map((x) => mk(x.id, this.recTitle(x), recSub(x)))
+      },
+      {
+        title: '학업', direct: false, canvas: true, isStudy: true,
+        items: [
+          mk('k-cg', '컴퓨터그래픽스 · HW3 변환 행렬', '대표 과목 · 2026년 2학기 · 제출 완료 11월 1일'),
+          mk('k-ml', '기계학습 · 기말 프로젝트', '대표 과목 · 2025년 2학기'),
+          mk('k-ds', '자료구조 · 과제 4 해시 테이블', '대표 과목 · 2022년 1학기'),
+          mk('k-sum', '9개 학기 · 67개 과목 기록', '2021년 1학기 ~ 2026년 2학기 · 학기별 과목 목록')
+        ]
+      }
+    ].map((sec) => {
+      const pubN = sec.items.filter((i) => i.pub).length;
+      return {
+        title: sec.title,
+        items: sec.items,
+        isStudy: sec.isStudy,
+        countText: '(' + sec.items.length + ')',
+        pubText: sec.items.length + '개 중 ' + pubN + '개 공개',
+        noItems: sec.items.length === 0,
+        srcDirect: st.src && sec.direct,
+        srcCanvas: st.src && sec.canvas
+      };
+    });
+    const hiddenCount = sections.reduce((n, sec) => n + sec.items.filter((i) => !i.pub).length, 0);
+    const pubSections = sections
+      .map((sec) => ({ title: sec.title, srcDirect: sec.srcDirect, srcCanvas: sec.srcCanvas, items: sec.items.filter((i) => i.pub) }))
+      .filter((sec) => sec.items.length > 0);
+
+    const sw = {
+      track: st.linkOn ? '#2350C8' : '#8C8F96',
+      justify: st.linkOn ? 'flex-end' : 'flex-start',
+      text: st.linkOn ? '켜짐' : '꺼짐'
+    };
+
+    return {
+      rootRef: this.setRoot || (this.setRoot = (el) => { this.rootEl = el; }),
+      s: s,
+      steps: steps,
+      timer: timer,
+      src: st.src,
+      srcBtn: srcBtn,
+      toggleSrc: () => this.setState({ src: !this.state.src }),
+      resetAll: () => this.resetAll(),
+      go: go,
+      bars: bars,
+      syncing: !st.syncDone,
+      syncDone: st.syncDone,
+      nav: nav,
+      pageTitle: pageTitle,
+      tabs: tabs,
+      semesters: semesters,
+      termChips: termChips,
+      allCourses: () => this.showToast('학기·과목 전체 화면은 이 목업(C안)에서는 생략했어요'),
+      templateOpen: st.templateOpen,
+      toggleTemplates: () => this.act({ templateOpen: !this.state.templateOpen }),
+      templates: templates,
+      projects: projects,
+      detail: detail,
+      outputs: outputs,
+      openGithub: () => this.showToast('외부 링크 · 실제 서비스에서는 새 탭으로 열려요 · 저장소 내용은 가져오지 않아요'),
+      writeRetro: () => this.showToast('회고 작성 화면은 이 목업에서는 생략했어요'),
+      openForm: () => this.act({ formOpen: true, form: this.defaultForm(), expiryAuto: true }),
+      formOpen: st.formOpen,
+      form: form,
+      on: on,
+      awardList: awardList,
+      awardCount: awardList.length,
+      intro: st.intro,
+      onIntro: (e) => this.act({ intro: e.target.value }),
+      hasIntro: !!String(st.intro || '').trim(),
+      sections: sections,
+      hiddenCount: hiddenCount,
+      pubSections: pubSections,
+      shareOpen: st.shareOpen,
+      toggleShare: () => this.act({ shareOpen: !this.state.shareOpen, copied: false }),
+      linkOn: st.linkOn,
+      linkOff: !st.linkOn,
+      toggleLink: () => this.act({ linkOn: !this.state.linkOn, copied: false }),
+      sw: sw,
+      copy: () => this.act({ copied: true }),
+      copied: st.copied,
+      notCopied: !st.copied,
+      hasToast: !!st.toast,
+      toast: st.toast
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,96 @@
+"""공통 데이터 모델(ORM). 설계 설명은 docs/data-model.md.
+
+여기서 모든 모델 모듈을 import해야 Base.metadata에 테이블이 빠짐없이 등록된다
+(alembic/env.py와 tests/conftest.py가 이 패키지를 import한다). 새 모듈을 만들면 아래에 추가할 것.
+"""
+
+from app.domain.models.academic import (
+    Assignment,
+    Course,
+    CourseModule,
+    CourseRelation,
+    ModuleItem,
+    Submission,
+    Term,
+)
+from app.domain.models.artifacts import Artifact, QuizAttempt, VocabCard
+from app.domain.models.base import UTCDateTime, enum_type, utcnow
+from app.domain.models.enums import (
+    ArtifactKind,
+    ClassificationMethod,
+    ConnectionStatus,
+    FileOrigin,
+    LmsProvider,
+    ModuleItemKind,
+    ProfileItemKind,
+    ProjectKind,
+    ProjectStatus,
+    QuizMethod,
+    RelationSource,
+    RelationType,
+    SearchResultKind,
+    Season,
+    Source,
+    SubmissionState,
+    SyncStatus,
+)
+from app.domain.models.files import File, SubmissionFile
+from app.domain.models.metrics import (
+    AiUsageLog,
+    ClassificationEvent,
+    EventLog,
+    SearchEvent,
+    SyncRun,
+)
+from app.domain.models.profile import ProfileItem, PublicProfile
+from app.domain.models.projects import Project, ProjectLink
+from app.domain.models.users import LmsConnection, User
+
+__all__ = [
+    # 모델
+    "User",
+    "LmsConnection",
+    "Term",
+    "Course",
+    "CourseModule",
+    "ModuleItem",
+    "Assignment",
+    "Submission",
+    "CourseRelation",
+    "File",
+    "SubmissionFile",
+    "Artifact",
+    "VocabCard",
+    "QuizAttempt",
+    "Project",
+    "ProjectLink",
+    "ProfileItem",
+    "PublicProfile",
+    "SyncRun",
+    "ClassificationEvent",
+    "SearchEvent",
+    "AiUsageLog",
+    "EventLog",
+    # 열거형
+    "Source",
+    "LmsProvider",
+    "ConnectionStatus",
+    "Season",
+    "ModuleItemKind",
+    "SubmissionState",
+    "RelationType",
+    "RelationSource",
+    "FileOrigin",
+    "ArtifactKind",
+    "QuizMethod",
+    "ProjectKind",
+    "ProjectStatus",
+    "ProfileItemKind",
+    "SyncStatus",
+    "ClassificationMethod",
+    "SearchResultKind",
+    # 도우미
+    "UTCDateTime",
+    "enum_type",
+    "utcnow",
+]

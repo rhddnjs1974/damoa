@@ -1,0 +1,9 @@
+{
+  "_comment": "합성 데이터(실제 응답 아님)",
+  "id": 1001,
+  "name": "테스트 학생",
+  "sortable_name": "학생, 테스트",
+  "short_name": "테스트",
+  "avatar_url": "https://canvas.test/images/messages/avatar-50.png",
+  "locale": "ko"
+}

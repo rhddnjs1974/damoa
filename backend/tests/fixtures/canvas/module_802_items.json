@@ -1,0 +1,9 @@
+[
+  {"id": 9201, "module_id": 802, "position": 1, "title": "week3", "indent": 0, "type": "ExternalTool",
+   "html_url": "https://canvas.test/courses/201/modules/items/9201",
+   "external_url": "https://canvas.test/learningx/lti/lecture_attendance/items/view/3"},
+  {"id": 9202, "module_id": 802, "position": 2, "title": "week4", "indent": 0, "type": "ExternalTool",
+   "html_url": "https://canvas.test/courses/201/modules/items/9202",
+   "external_url": "https://canvas.test/learningx/lti/lecture_attendance/items/view/4"},
+  {"id": 9203, "module_id": 802, "position": 3, "title": "알 수 없는 종류", "indent": 0, "type": "SomethingNew"}
+]

@@ -1,0 +1,1750 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>B안 · 지금 학기를 관리하는 흐름</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0;font-family:'IBM Plex Sans KR',system-ui,sans-serif;color:#17181C;background:#F6F6F3;font-size:15px;line-height:1.55}
+a{color:#2350C8}a:hover{color:#1B3E9C}
+button,input,select{font-family:inherit}
+button:disabled{cursor:default !important}
+:focus-visible{outline:2px solid #2350C8;outline-offset:2px}
+.demo-bar :focus-visible{outline-color:#FFFFFF}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+</style>
+</helmet>
+<div ref="{{ rootRef }}" style="min-height: 100vh; display: flex; flex-direction: column; background: #F6F6F3">
+
+  <div class="demo-bar" style="position: sticky; top: 0; z-index: 40; background: #17181C; color: #FFFFFF; padding: 8px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px">
+    <div style="font-size: 14px; font-weight: 700; white-space: nowrap">B안 · 지금 학기를 관리하는 흐름</div>
+    <div role="group" aria-label="시연 단계로 바로 가기" style="display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; flex: 1 1 420px">
+      <sc-for list="{{ steps }}" as="stp" hint-placeholder-count="5">
+        <button type="button" onClick="{{ stp.go }}" aria-current="{{ stp.cur }}" style="min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid {{ stp.bd }}; background: {{ stp.bg }}; color: {{ stp.fg }}; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap">{{ stp.label }}</button>
+      </sc-for>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+      <span style="font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; color: {{ timer.color }}">{{ timer.text }}</span>
+      <sc-if value="{{ timer.over }}" hint-placeholder-val="{{ false }}">
+        <span style="font-size: 13px; font-weight: 700; color: #F5A35B">{{ timer.overText }}</span>
+      </sc-if>
+      <button type="button" onClick="{{ toggleSrc }}" aria-pressed="{{ srcBtn.pressed }}" style="display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid {{ srcBtn.bd }}; background: {{ srcBtn.bg }}; color: {{ srcBtn.fg }}; font-size: 13px; font-weight: 600; cursor: pointer">
+        <sc-if value="{{ srcBtn.pressed }}" hint-placeholder-val="{{ false }}">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+        </sc-if>
+        출처 표시
+      </button>
+      <button type="button" onClick="{{ reset }}" style="display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.45); background: transparent; color: #FFFFFF; font-size: 13px; font-weight: 600; cursor: pointer">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"></path><path d="M3 4v5h5"></path></svg>
+        처음부터
+      </button>
+    </div>
+  </div>
+
+  <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 16px; background: #FFFFFF; border-bottom: 1px solid #DEDED7; font-size: 13px; color: #4A4D55">
+      <span style="font-weight: 600; color: #17181C">출처 배지</span>
+      <span style="display: inline-flex; align-items: center; gap: 6px"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8">Canvas API</span>외부에서 가져온 데이터</span>
+      <span style="display: inline-flex; align-items: center; gap: 6px"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #E8EEFC; color: #1B3E9C; border: 1px solid #C3D0F2">다모아</span>우리가 만든 기능</span>
+      <span style="display: inline-flex; align-items: center; gap: 6px"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #FCEFE3; color: #8A3F07; border: 1px solid #F2CFAE">직접 입력</span>사용자가 올리거나 입력한 것</span>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ s.connect }}" hint-placeholder-val="{{ true }}">
+    <div style="flex: 1 1 auto; display: flex; justify-content: center; align-items: flex-start; padding: 56px 16px">
+      <div style="width: 100%; max-width: 560px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px; padding: 32px clamp(16px, 5vw, 32px)">
+
+        <sc-if value="{{ s.start }}" hint-placeholder-val="{{ true }}">
+          <div style="text-align: center">
+            <div style="font-size: 13px; color: #63666E">연동 1 / 4</div>
+            <h1 style="margin: 16px 0 8px; font-size: 36px; font-weight: 700; line-height: 1.2">다모아</h1>
+            <p style="margin: 0 0 32px; font-size: 17px; color: #4A4D55">대학 생활의 기록을 과목 단위로 모읍니다</p>
+            <button type="button" onClick="{{ go.school }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">학교 계정 연동하기</button>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ s.school }}" hint-placeholder-val="{{ false }}">
+          <div style="font-size: 13px; color: #63666E">연동 2 / 4</div>
+          <h1 style="margin: 8px 0 4px; font-size: 24px; font-weight: 700; line-height: 1.3">학교를 고르세요</h1>
+          <p style="margin: 0 0 20px; color: #4A4D55">학교 학습관리시스템 계정으로 연결합니다.</p>
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            <button type="button" onClick="{{ go.consent }}" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 56px; padding: 8px 16px; border: 1px solid #2350C8; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer">
+              <span>중앙대학교 · eClass (Canvas)</span>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2350C8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
+            </button>
+            <button type="button" disabled="{{ true }}" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 56px; padding: 8px 16px; border: 1px solid #DEDED7; border-radius: 8px; background: #EFEFEA; color: #63666E; font-size: 15px; font-weight: 500; text-align: left">
+              <span>서울대학교 · eTL (Canvas 계열)</span>
+              <span style="font-size: 13px; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: #FFFFFF; color: #63666E">준비 중</span>
+            </button>
+            <button type="button" disabled="{{ true }}" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 56px; padding: 8px 16px; border: 1px solid #DEDED7; border-radius: 8px; background: #EFEFEA; color: #63666E; font-size: 15px; font-weight: 500; text-align: left">
+              <span>연세대학교 · LearnUs (Moodle 계열)</span>
+              <span style="font-size: 13px; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: #FFFFFF; color: #63666E">준비 중</span>
+            </button>
+          </div>
+          <p style="margin: 16px 0 0; font-size: 13px; color: #63666E">LMS별 연동부를 어댑터로 분리해 두었습니다. 이번 학기에는 Canvas만 지원합니다.</p>
+          <button type="button" onClick="{{ go.start }}" style="margin-top: 16px; min-height: 36px; padding: 0 8px; border: 0; background: transparent; color: #2350C8; font-size: 13px; font-weight: 600; cursor: pointer">이전으로</button>
+        </sc-if>
+
+        <sc-if value="{{ s.consent }}" hint-placeholder-val="{{ false }}">
+          <div style="font-size: 13px; color: #63666E">연동 3 / 4</div>
+          <h1 style="margin: 8px 0 4px; font-size: 24px; font-weight: 700; line-height: 1.3">중앙대학교 eClass 연결</h1>
+          <p style="margin: 0 0 16px; color: #4A4D55">중앙대학교 통합 로그인 후 아래 정보를 가져옵니다</p>
+          <ul aria-label="가져오는 정보" style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+            <li style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: #F6F6F3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"></rect><path d="m8 12 3 3 5-6"></path></svg>수강 과목과 학기</li>
+            <li style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: #F6F6F3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"></rect><path d="m8 12 3 3 5-6"></path></svg>과제·마감일·제출 여부</li>
+            <li style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: #F6F6F3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"></rect><path d="m8 12 3 3 5-6"></path></svg>내가 제출한 파일</li>
+            <li style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: #F6F6F3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"></rect><path d="m8 12 3 3 5-6"></path></svg>주차 구성</li>
+          </ul>
+          <div style="display: flex; gap: 8px; align-items: flex-start; margin-top: 16px; padding: 12px; border-radius: 8px; background: #EFEFEA; color: #4A4D55; font-size: 13px">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto; margin-top: 2px"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5"></path><path d="M12 8h.01"></path></svg>
+            <span>교수님이 올린 강의자료 원본은 가져오지 않습니다. 필요한 자료는 직접 올려 주세요.</span>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 20px">
+            <button type="button" onClick="{{ go.sync }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">로그인하고 연결</button>
+            <button type="button" onClick="{{ go.school }}" style="min-height: 44px; padding: 0 12px; border: 0; background: transparent; color: #2350C8; font-size: 13px; font-weight: 600; cursor: pointer">이전으로</button>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ s.sync }}" hint-placeholder-val="{{ false }}">
+          <div style="font-size: 13px; color: #63666E">연동 4 / 4</div>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 20px">
+            <h1 style="margin: 0; font-size: 24px; font-weight: 700; line-height: 1.3">eClass에서 가져오는 중</h1>
+            <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 16px">
+            <sc-for list="{{ bars }}" as="b" hint-placeholder-count="4">
+              <div>
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+                  <span style="display: inline-flex; align-items: center; gap: 6px; font-weight: 500">
+                    {{ b.label }}
+                    <sc-if value="{{ b.done }}" hint-placeholder-val="{{ false }}">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+                    </sc-if>
+                  </span>
+                  <span style="font-variant-numeric: tabular-nums; color: #4A4D55">{{ b.count }}</span>
+                </div>
+                <div role="progressbar" aria-label="{{ b.label }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ b.pct }}" style="margin-top: 6px; height: 8px; border-radius: 999px; background: #EFEFEA; overflow: hidden">
+                  <div style="width: {{ b.pct }}%; height: 100%; border-radius: 999px; background: #2350C8"></div>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+          <sc-if value="{{ sync.done }}" hint-placeholder-val="{{ false }}">
+            <div role="status" style="display: flex; align-items: center; gap: 8px; margin-top: 24px; padding: 12px 14px; border-radius: 8px; background: #E3F3F1; color: #17181C; font-weight: 600">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+              동기화 완료 · 2021년 1학기부터 2026년 2학기까지
+            </div>
+            <button type="button" onClick="{{ go.home }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin-top: 16px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">이번 주 보기</button>
+          </sc-if>
+          <sc-if value="{{ sync.running }}" hint-placeholder-val="{{ true }}">
+            <p style="margin: 24px 0 0; font-size: 13px; color: #63666E">2021년 1학기부터 지금까지의 수강 기록을 정리하고 있어요.</p>
+          </sc-if>
+        </sc-if>
+
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ s.app }}" hint-placeholder-val="{{ false }}">
+    <div style="flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: stretch">
+
+      <nav aria-label="주 메뉴" style="flex: 1 1 200px; max-width: 232px; box-sizing: border-box; background: #FFFFFF; border-right: 1px solid #DEDED7; padding: 24px 12px; display: flex; flex-direction: column; gap: 24px">
+        <div style="padding: 0 8px">
+          <div style="font-size: 20px; font-weight: 700; line-height: 1.2">다모아</div>
+          <div style="font-size: 13px; color: #63666E">대학 생활 기록</div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 2px">
+          <button type="button" onClick="{{ go.home }}" aria-current="{{ menu.homeCur }}" style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: {{ menu.homeBg }}; color: {{ menu.homeFg }}; font-size: 15px; font-weight: {{ menu.homeFw }}; text-align: left; cursor: pointer">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 4l9 7"></path><path d="M5 10v10h14V10"></path></svg>
+            홈
+          </button>
+          <button type="button" onClick="{{ go.course }}" aria-current="{{ menu.courseCur }}" style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: {{ menu.courseBg }}; color: {{ menu.courseFg }}; font-size: 15px; font-weight: {{ menu.courseFw }}; text-align: left; cursor: pointer">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"></path><path d="M5 17a3 3 0 0 1 3-3h11"></path></svg>
+            학기·과목
+          </button>
+          <button type="button" disabled="{{ true }}" style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: #63666E; font-size: 15px; font-weight: 500; text-align: left">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+            프로젝트
+          </button>
+          <button type="button" disabled="{{ true }}" style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: #63666E; font-size: 15px; font-weight: 500; text-align: left">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 20a8 8 0 0 1 16 0"></path></svg>
+            프로필
+          </button>
+          <button type="button" disabled="{{ true }}" style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: #63666E; font-size: 15px; font-weight: 500; text-align: left">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"></path></svg>
+            설정
+          </button>
+        </div>
+        <div style="margin-top: auto; padding: 12px; border-radius: 8px; background: #F6F6F3; font-size: 13px; color: #4A4D55; display: flex; gap: 8px; align-items: flex-start">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto; margin-top: 2px"><path d="M20 6 9 17l-5-5"></path></svg>
+          <span>중앙대학교 eClass 연결됨 · 방금 동기화</span>
+        </div>
+      </nav>
+
+      <main style="flex: 999 1 560px; min-width: 0">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 12px clamp(16px, 3vw, 32px); background: #FFFFFF; border-bottom: 1px solid #DEDED7">
+          <div style="flex: 1 1 140px; font-size: 15px; font-weight: 600">{{ page.title }}</div>
+          <div style="flex: 1 1 220px; max-width: 360px; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border: 1px solid #DEDED7; border-radius: 8px; background: #F6F6F3">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#63666E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+            <label for="global-search" class="sr-only">과목·과제·자료 검색</label>
+            <input id="global-search" type="search" placeholder="과목·과제·자료 검색" style="flex: 1 1 auto; min-width: 0; border: 0; background: transparent; font-size: 15px; color: #17181C; min-height: 38px; outline-offset: 4px">
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px">
+            <span aria-hidden="true" style="display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 999px; background: #E8EEFC; color: #1B3E9C; font-size: 13px; font-weight: 700">이</span>
+            <span style="font-size: 15px; font-weight: 500">이다모</span>
+          </div>
+        </div>
+
+        <div style="max-width: 1040px; margin: 0 auto; padding: 24px clamp(16px, 3vw, 32px) 48px; box-sizing: border-box">
+
+          <sc-if value="{{ s.home }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 24px">
+              <div>
+                <h1 style="margin: 0; font-size: 26px; font-weight: 700; line-height: 1.3">11월 2일 월요일 · 2026년 2학기 9주차</h1>
+                <p style="margin: 4px 0 0; color: #4A4D55">이번 주 마감 4건 중 3건이 아직 제출 전이에요.</p>
+              </div>
+
+              <section aria-label="이번 주 달력">
+                <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px">
+                  <div style="padding: 8px 2px; border-radius: 8px; background: #2350C8; color: #FFFFFF; text-align: center">
+                    <div style="font-size: 13px">월</div>
+                    <div style="font-size: 19px; font-weight: 700; line-height: 1.2">2</div>
+                    <div style="font-size: 11px; font-weight: 600; height: 14px; line-height: 14px">오늘</div>
+                  </div>
+                  <div style="padding: 8px 2px; border-radius: 8px; background: #FFFFFF; border: 1px solid #DEDED7; text-align: center">
+                    <div style="font-size: 13px; color: #4A4D55">화</div>
+                    <div style="font-size: 19px; font-weight: 700; line-height: 1.2">3</div>
+                    <div style="height: 14px; display: flex; align-items: center; justify-content: center"><span style="display: inline-block; width: 6px; height: 6px; border-radius: 999px; background: #B4530A"></span><span class="sr-only">마감 있음</span></div>
+                  </div>
+                  <div style="padding: 8px 2px; border-radius: 8px; background: #FFFFFF; border: 1px solid #DEDED7; text-align: center">
+                    <div style="font-size: 13px; color: #4A4D55">수</div>
+                    <div style="font-size: 19px; font-weight: 700; line-height: 1.2">4</div>
+                    <div style="height: 14px; display: flex; align-items: center; justify-content: center"><span style="display: inline-block; width: 6px; height: 6px; border-radius: 999px; background: #B4530A"></span><span class="sr-only">마감 있음</span></div>
+                  </div>
+                  <div style="padding: 8px 2px; border-radius: 8px; background: #FFFFFF; border: 1px solid #DEDED7; text-align: center">
+                    <div style="font-size: 13px; color: #4A4D55">목</div>
+                    <div style="font-size: 19px; font-weight: 700; line-height: 1.2">5</div>
+                    <div style="height: 14px; display: flex; align-items: center; justify-content: center"><span style="display: inline-block; width: 6px; height: 6px; border-radius: 999px; background: #B4530A"></span><span class="sr-only">마감 있음</span></div>
+                  </div>
+                  <div style="padding: 8px 2px; border-radius: 8px; background: #FFFFFF; border: 1px solid #DEDED7; text-align: center">
+                    <div style="font-size: 13px; color: #4A4D55">금</div>
+                    <div style="font-size: 19px; font-weight: 700; line-height: 1.2">6</div>
+                    <div style="height: 14px"></div>
+                  </div>
+                  <div style="padding: 8px 2px; border-radius: 8px; background: #FFFFFF; border: 1px solid #DEDED7; text-align: center">
+                    <div style="font-size: 13px; color: #4A4D55">토</div>
+                    <div style="font-size: 19px; font-weight: 700; line-height: 1.2">7</div>
+                    <div style="height: 14px; display: flex; align-items: center; justify-content: center"><span style="display: inline-block; width: 6px; height: 6px; border-radius: 999px; background: #B4530A"></span><span class="sr-only">마감 있음</span></div>
+                  </div>
+                  <div style="padding: 8px 2px; border-radius: 8px; background: #FFFFFF; border: 1px solid #DEDED7; text-align: center">
+                    <div style="font-size: 13px; color: #4A4D55">일</div>
+                    <div style="font-size: 19px; font-weight: 700; line-height: 1.2">8</div>
+                    <div style="height: 14px"></div>
+                  </div>
+                </div>
+              </section>
+
+              <section aria-labelledby="h-due">
+                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px">
+                  <h2 id="h-due" style="margin: 0; font-size: 19px; font-weight: 700">이번 주 마감</h2>
+                  <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if>
+                  <span style="font-size: 13px; color: #63666E">eClass 할 일 목록 기준</span>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px">
+                  <button type="button" onClick="{{ go.course }}" style="display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 16px; border: 1px solid #DEDED7; border-radius: 12px; background: #FFFFFF; color: #17181C; font-size: 15px; text-align: left; cursor: pointer">
+                    <span style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+                      <span style="display: inline-block; padding: 1px 10px; border-radius: 999px; border: 1px solid #B4530A; background: #FCEFE3; color: #8A3F07; font-size: 13px; font-weight: 700">D-1</span>
+                      <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if>
+                    </span>
+                    <span style="font-size: 13px; color: #63666E">이산수학</span>
+                    <span style="font-weight: 600; line-height: 1.4">과제 4: 관계와 함수</span>
+                    <span style="font-size: 13px; color: #4A4D55">11월 3일(화) 23:59</span>
+                    <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: #B4530A">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle></svg>
+                      미제출
+                    </span>
+                    <span style="display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 13px; font-weight: 600; color: #2350C8">
+                      과목 열기
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
+                    </span>
+                  </button>
+                  <div style="display: flex; flex-direction: column; gap: 6px; padding: 16px; border: 1px solid #DEDED7; border-radius: 12px; background: #FFFFFF">
+                    <span style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+                      <span style="display: inline-block; padding: 1px 10px; border-radius: 999px; border: 1px solid #EFEFEA; background: #EFEFEA; color: #4A4D55; font-size: 13px; font-weight: 700">D-2</span>
+                      <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if>
+                    </span>
+                    <span style="font-size: 13px; color: #63666E">캡스톤디자인(1)</span>
+                    <span style="font-weight: 600; line-height: 1.4">주간 활동 보고 9주차</span>
+                    <span style="font-size: 13px; color: #4A4D55">11월 4일(수) 18:00</span>
+                    <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: #B4530A">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle></svg>
+                      미제출
+                    </span>
+                  </div>
+                  <div style="display: flex; flex-direction: column; gap: 6px; padding: 16px; border: 1px solid #DEDED7; border-radius: 12px; background: #FFFFFF">
+                    <span style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+                      <span style="display: inline-block; padding: 1px 10px; border-radius: 999px; border: 1px solid #EFEFEA; background: #EFEFEA; color: #4A4D55; font-size: 13px; font-weight: 700">D-3</span>
+                      <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if>
+                    </span>
+                    <span style="font-size: 13px; color: #63666E">컴퓨터그래픽스</span>
+                    <span style="font-weight: 600; line-height: 1.4">HW3 변환 행렬</span>
+                    <span style="font-size: 13px; color: #4A4D55">11월 5일(목) 23:59</span>
+                    <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: #0F766E">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 3 3 5-6"></path></svg>
+                      제출 완료 · 11/1 22:10
+                    </span>
+                  </div>
+                  <div style="display: flex; flex-direction: column; gap: 6px; padding: 16px; border: 1px solid #DEDED7; border-radius: 12px; background: #FFFFFF">
+                    <span style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+                      <span style="display: inline-block; padding: 1px 10px; border-radius: 999px; border: 1px solid #EFEFEA; background: #EFEFEA; color: #4A4D55; font-size: 13px; font-weight: 700">D-5</span>
+                      <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if>
+                    </span>
+                    <span style="font-size: 13px; color: #63666E">머신러닝프로젝트</span>
+                    <span style="font-weight: 600; line-height: 1.4">중간 보고서</span>
+                    <span style="font-size: 13px; color: #4A4D55">11월 7일(토) 23:59</span>
+                    <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: #B4530A">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle></svg>
+                      미제출
+                    </span>
+                  </div>
+                </div>
+              </section>
+
+              <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 16px 20px; border-radius: 12px; background: #E8EEFC; color: #1B3E9C">
+                <div style="flex: 1 1 320px; min-width: 0">
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 700">
+                    이산수학 9주차 · 관계와 함수
+                    <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #FFFFFF; color: #1B3E9C; border: 1px solid #C3D0F2; white-space: nowrap">다모아</span></sc-if>
+                  </div>
+                  <div style="font-size: 15px">필기를 올리면 과목·주차로 알아서 분류하고, 같은 과목 안에서 단어장·순서도로 정리할 수 있어요.</div>
+                </div>
+                <button type="button" onClick="{{ go.courseUpload }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"></path><path d="m7 9 5-5 5 5"></path><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path></svg>
+                  9주차에 자료 올리기
+                </button>
+              </div>
+
+              <section aria-labelledby="h-courses">
+                <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 12px">
+                  <h2 id="h-courses" style="margin: 0; font-size: 19px; font-weight: 700">이번 학기 과목</h2>
+                  <span style="font-size: 13px; color: #63666E">2026년 2학기 8과목 중 정규 과목 4개 · 비교과 4개는 접어 둠</span>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px">
+
+                  <div style="display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid #DEDED7; border-radius: 12px; background: #FFFFFF">
+                    <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 8px">
+                      <div><div style="font-size: 17px; font-weight: 700; line-height: 1.3">머신러닝프로젝트</div><div style="font-size: 13px; color: #63666E">01분반</div></div>
+                      <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if>
+                    </div>
+                    <div style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #4A4D55">
+                      <div style="display: flex; justify-content: space-between; gap: 8px"><span>과제</span><span style="font-size: 15px; font-weight: 700; color: #17181C">2/3 제출</span></div>
+                      <div style="display: flex; justify-content: space-between; gap: 8px"><span style="display: inline-flex; align-items: center; gap: 6px">내 자료<sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #FCEFE3; color: #8A3F07; border: 1px solid #F2CFAE; white-space: nowrap">직접 입력</span></sc-if></span><span style="font-size: 15px; font-weight: 700; color: #17181C">4</span></div>
+                      <div style="display: flex; justify-content: space-between; gap: 8px"><span style="display: inline-flex; align-items: center; gap: 6px">산출물<sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #E8EEFC; color: #1B3E9C; border: 1px solid #C3D0F2; white-space: nowrap">다모아</span></sc-if></span><span style="font-size: 15px; font-weight: 700; color: #17181C">1</span></div>
+                    </div>
+                  </div>
+
+                  <button type="button" onClick="{{ go.course }}" style="display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 16px; border: 1px solid #DEDED7; border-radius: 12px; background: #FFFFFF; color: #17181C; font-size: 15px; text-align: left; cursor: pointer">
+                    <span style="display: flex; align-items: flex-start; justify-content: space-between; gap: 8px">
+                      <span><span style="display: block; font-size: 17px; font-weight: 700; line-height: 1.3">이산수학</span><span style="display: block; font-size: 13px; color: #63666E">01분반</span></span>
+                      <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if>
+                    </span>
+                    <span style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #4A4D55">
+                      <span style="display: flex; justify-content: space-between; gap: 8px"><span>과제</span><span style="font-size: 15px; font-weight: 700; color: #17181C">3/4 제출</span></span>
+                      <span style="display: flex; justify-content: space-between; gap: 8px"><span style="display: inline-flex; align-items: center; gap: 6px">내 자료<sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #FCEFE3; color: #8A3F07; border: 1px solid #F2CFAE; white-space: nowrap">직접 입력</span></sc-if></span><span style="font-size: 15px; font-weight: 700; color: #17181C">{{ dm.mine }}</span></span>
+                      <span style="display: flex; justify-content: space-between; gap: 8px"><span style="display: inline-flex; align-items: center; gap: 6px">산출물<sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #E8EEFC; color: #1B3E9C; border: 1px solid #C3D0F2; white-space: nowrap">다모아</span></sc-if></span><span style="font-size: 15px; font-weight: 700; color: #17181C">{{ dm.outputs }}</span></span>
+                    </span>
+                    <sc-if value="{{ dm.hasNew }}" hint-placeholder-val="{{ false }}">
+                      <span style="align-self: flex-start; padding: 1px 10px; border-radius: 999px; background: #E8EEFC; color: #1B3E9C; font-size: 13px; font-weight: 600">{{ dm.newText }}</span>
+                    </sc-if>
+                    <span style="display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: #2350C8">
+                      과목 열기
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
+                    </span>
+                  </button>
+
+                  <div style="display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid #DEDED7; border-radius: 12px; background: #FFFFFF">
+                    <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 8px">
+                      <div><div style="font-size: 17px; font-weight: 700; line-height: 1.3">캡스톤디자인(1)</div><div style="font-size: 13px; color: #63666E">07분반</div></div>
+                      <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if>
+                    </div>
+                    <div style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #4A4D55">
+                      <div style="display: flex; justify-content: space-between; gap: 8px"><span>과제</span><span style="font-size: 15px; font-weight: 700; color: #17181C">8/9 제출</span></div>
+                      <div style="display: flex; justify-content: space-between; gap: 8px"><span style="display: inline-flex; align-items: center; gap: 6px">내 자료<sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #FCEFE3; color: #8A3F07; border: 1px solid #F2CFAE; white-space: nowrap">직접 입력</span></sc-if></span><span style="font-size: 15px; font-weight: 700; color: #17181C">3</span></div>
+                      <div style="display: flex; justify-content: space-between; gap: 8px"><span style="display: inline-flex; align-items: center; gap: 6px">산출물<sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #E8EEFC; color: #1B3E9C; border: 1px solid #C3D0F2; white-space: nowrap">다모아</span></sc-if></span><span style="font-size: 15px; font-weight: 700; color: #17181C">2</span></div>
+                    </div>
+                  </div>
+
+                  <div style="display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid #DEDED7; border-radius: 12px; background: #FFFFFF">
+                    <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 8px">
+                      <div><div style="font-size: 17px; font-weight: 700; line-height: 1.3">컴퓨터그래픽스</div><div style="font-size: 13px; color: #63666E">01분반</div></div>
+                      <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if>
+                    </div>
+                    <div style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #4A4D55">
+                      <div style="display: flex; justify-content: space-between; gap: 8px"><span>과제</span><span style="font-size: 15px; font-weight: 700; color: #17181C">3/3 제출</span></div>
+                      <div style="display: flex; justify-content: space-between; gap: 8px"><span style="display: inline-flex; align-items: center; gap: 6px">내 자료<sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #FCEFE3; color: #8A3F07; border: 1px solid #F2CFAE; white-space: nowrap">직접 입력</span></sc-if></span><span style="font-size: 15px; font-weight: 700; color: #17181C">2</span></div>
+                      <div style="display: flex; justify-content: space-between; gap: 8px"><span style="display: inline-flex; align-items: center; gap: 6px">산출물<sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #E8EEFC; color: #1B3E9C; border: 1px solid #C3D0F2; white-space: nowrap">다모아</span></sc-if></span><span style="font-size: 15px; font-weight: 700; color: #17181C">0</span></div>
+                    </div>
+                  </div>
+
+                </div>
+              </section>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ s.course }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 16px">
+              <div>
+                <button type="button" onClick="{{ go.home }}" style="display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 8px 0 0; border: 0; background: transparent; color: #2350C8; font-size: 13px; font-weight: 600; cursor: pointer">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>
+                  홈으로
+                </button>
+                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                  <h1 style="margin: 0; font-size: 26px; font-weight: 700; line-height: 1.3">이산수학 01분반</h1>
+                  <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if>
+                </div>
+                <div style="font-size: 13px; color: #4A4D55">2026년 2학기 · 지금 9주차 · 과제 3/4 제출</div>
+              </div>
+
+              <div role="tablist" aria-label="이산수학 보기" style="display: flex; gap: 4px; border-bottom: 1px solid #DEDED7; overflow-x: auto">
+                <sc-for list="{{ tabs }}" as="tb" hint-placeholder-count="4">
+                  <button type="button" role="tab" id="{{ tb.id }}" aria-selected="{{ tb.sel }}" onClick="{{ tb.pick }}" style="min-height: 44px; padding: 0 16px; border: 0; border-bottom: 3px solid {{ tb.bd }}; background: transparent; color: {{ tb.fg }}; font-size: 15px; font-weight: {{ tb.fw }}; white-space: nowrap; cursor: pointer">{{ tb.label }}</button>
+                </sc-for>
+              </div>
+
+              <sc-if value="{{ t.week }}" hint-placeholder-val="{{ true }}">
+                <div role="tabpanel" aria-labelledby="tab-week" style="display: flex; flex-direction: row-reverse; flex-wrap: wrap; align-items: flex-start; gap: 16px">
+
+                  <section aria-labelledby="h-upload" style="flex: 1 1 300px; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; padding: 20px; background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px">
+                    <h2 id="h-upload" style="margin: 0; font-size: 17px; font-weight: 700">내 자료 올리기</h2>
+                    <div style="display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 8px; background: #EFEFEA; color: #4A4D55; font-size: 13px">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto; margin-top: 2px"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5"></path><path d="M12 8h.01"></path></svg>
+                      <span>교수님 강의자료 원본은 eClass 내부 도구에 있어 가져오지 않습니다. 필기·정리본을 직접 올려 주세요.</span>
+                    </div>
+
+                    <sc-if value="{{ u.closed }}" hint-placeholder-val="{{ true }}">
+                      <button type="button" onClick="{{ up.open }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"></path><path d="m7 9 5-5 5 5"></path><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path></svg>
+                        자료 올리기
+                      </button>
+                    </sc-if>
+
+                    <sc-if value="{{ u.choose }}" hint-placeholder-val="{{ false }}">
+                      <div style="font-size: 13px; color: #63666E">목업에서는 실제 파일 대신 예시 파일을 고릅니다.</div>
+                      <div style="display: flex; flex-direction: column; gap: 8px">
+                        <sc-for list="{{ samples }}" as="sm" hint-placeholder-count="2">
+                          <button type="button" onClick="{{ sm.pick }}" disabled="{{ sm.disabled }}" style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 8px 12px; border: 1px solid #DEDED7; border-radius: 8px; background: {{ sm.bg }}; color: {{ sm.fg }}; font-size: 15px; text-align: left; cursor: pointer">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path></svg>
+                            <span style="flex: 1 1 auto; min-width: 0">
+                              <span style="display: block; font-weight: 600; overflow-wrap: anywhere">{{ sm.name }}</span>
+                              <span style="display: block; font-size: 13px; color: #63666E">{{ sm.size }}</span>
+                            </span>
+                            <span style="flex: 0 0 auto; font-size: 13px; font-weight: 600; color: {{ sm.stateFg }}">{{ sm.state }}</span>
+                          </button>
+                        </sc-for>
+                      </div>
+                      <button type="button" onClick="{{ up.close }}" style="align-self: flex-start; min-height: 36px; padding: 0 8px; border: 0; background: transparent; color: #2350C8; font-size: 13px; font-weight: 600; cursor: pointer">닫기</button>
+                    </sc-if>
+
+                    <sc-if value="{{ u.classify }}" hint-placeholder-val="{{ false }}">
+                      <div style="display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid #2350C8; border-radius: 12px; background: #FFFFFF">
+                        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4A4D55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path></svg>
+                          <span style="font-weight: 600; overflow-wrap: anywhere">{{ cls.name }}</span>
+                          <span style="font-size: 13px; color: #63666E">{{ cls.size }}</span>
+                          <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #FCEFE3; color: #8A3F07; border: 1px solid #F2CFAE; white-space: nowrap">직접 입력</span></sc-if>
+                        </div>
+                        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                          <span style="font-size: 17px; font-weight: 700; color: #1B3E9C">이산수학 · 9주차로 분류했어요</span>
+                          <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #E8EEFC; color: #1B3E9C; border: 1px solid #C3D0F2; white-space: nowrap">다모아</span></sc-if>
+                        </div>
+                        <div>
+                          <div style="font-size: 13px; color: #63666E; margin-bottom: 6px">분류 근거</div>
+                          <div style="display: flex; flex-wrap: wrap; gap: 6px">
+                            <sc-for list="{{ cls.reasons }}" as="r" hint-placeholder-count="2">
+                              <span style="padding: 3px 10px; border-radius: 999px; background: #E8EEFC; color: #1B3E9C; font-size: 13px; font-weight: 500">{{ r.text }}</span>
+                            </sc-for>
+                          </div>
+                        </div>
+                        <sc-if value="{{ cls.notOther }}" hint-placeholder-val="{{ true }}">
+                          <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                            <button type="button" onClick="{{ up.confirm }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">맞아요</button>
+                            <button type="button" onClick="{{ up.other }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px; font-weight: 600; cursor: pointer">다른 주차로</button>
+                          </div>
+                        </sc-if>
+                        <sc-if value="{{ cls.other }}" hint-placeholder-val="{{ false }}">
+                          <div style="display: flex; flex-direction: column; gap: 6px">
+                            <label for="week-select" style="font-size: 13px; font-weight: 600; color: #4A4D55">어느 주차에 넣을까요?</label>
+                            <select id="week-select" value="{{ cls.week }}" onChange="{{ onWeekSelect }}" style="min-height: 44px; padding: 0 12px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px">
+                              <option value="1">1주차 · 강의 소개와 집합의 기초</option>
+                              <option value="2">2주차 · 집합의 연산</option>
+                              <option value="3">3주차 · 집합과 증명</option>
+                              <option value="4">4주차 · 명제</option>
+                              <option value="5">5주차 · 명제와 논리</option>
+                              <option value="6">6주차 · 술어와 한정기호</option>
+                              <option value="7">7주차 · 증명 방법</option>
+                              <option value="8">8주차 · 중간고사</option>
+                              <option value="9">9주차 · 관계와 함수</option>
+                              <option value="10">10주차 · 함수의 합성과 역함수</option>
+                              <option value="11">11주차 · 수열과 귀납법</option>
+                              <option value="12">12주차 · 경우의 수</option>
+                              <option value="13">13주차 · 그래프</option>
+                              <option value="14">14주차 · 트리</option>
+                              <option value="15">15주차 · 기말고사</option>
+                            </select>
+                            <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px">
+                              <button type="button" onClick="{{ up.confirm }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">이 주차로 넣기</button>
+                              <button type="button" onClick="{{ up.cancelOther }}" style="display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px; font-weight: 600; cursor: pointer">취소</button>
+                            </div>
+                          </div>
+                        </sc-if>
+                        <div style="font-size: 13px; color: #63666E">분류 결과와 수정 여부를 기록해 정확도를 측정합니다(지표 M2)</div>
+                      </div>
+                    </sc-if>
+
+                    <sc-if value="{{ u.done }}" hint-placeholder-val="{{ false }}">
+                      <div role="status" style="display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 8px; background: #E3F3F1">
+                        <span style="display: flex; align-items: flex-start; gap: 8px; font-weight: 600; color: #17181C">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto; margin-top: 3px"><path d="M20 6 9 17l-5-5"></path></svg>
+                          <span style="overflow-wrap: anywhere">{{ added.name }}를 {{ added.week }}주차에 넣었어요</span>
+                        </span>
+                        <sc-if value="{{ added.kept }}" hint-placeholder-val="{{ true }}">
+                          <span style="font-size: 13px; color: #4A4D55">분류를 그대로 확인했어요 · 결과 기록됨(지표 M2)</span>
+                        </sc-if>
+                        <sc-if value="{{ added.fixed }}" hint-placeholder-val="{{ false }}">
+                          <span style="font-size: 13px; color: #4A4D55">분류를 고친 기록을 남겼어요(지표 M2)</span>
+                        </sc-if>
+                      </div>
+                      <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                        <button type="button" onClick="{{ go.makeVocab }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">이 필기로 단어장 만들기</button>
+                        <button type="button" onClick="{{ up.again }}" style="display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px; font-weight: 600; cursor: pointer">다른 파일 올리기</button>
+                      </div>
+                    </sc-if>
+                  </section>
+
+                  <section aria-label="주차 목록" style="flex: 2 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+                    <sc-for list="{{ weeks }}" as="w" hint-placeholder-count="15">
+                      <div id="{{ w.id }}" style="display: flex; flex-direction: column; gap: 8px; padding: 6px 12px; background: #FFFFFF; border: {{ w.bw }} solid {{ w.bd }}; border-radius: 12px">
+                        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 36px">
+                          <span style="flex: 0 0 auto; min-width: 44px; font-size: 13px; font-weight: 700; color: #4A4D55">{{ w.label }}</span>
+                          <span style="flex: 1 1 140px; min-width: 0; font-weight: 500">{{ w.topic }}</span>
+                          <sc-if value="{{ w.isNow }}" hint-placeholder-val="{{ false }}">
+                            <span style="padding: 1px 10px; border-radius: 999px; background: #2350C8; color: #FFFFFF; font-size: 13px; font-weight: 600; white-space: nowrap">이번 주 · 11/2–11/8</span>
+                          </sc-if>
+                          <span style="display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: #63666E">
+                            {{ w.ecount }}
+                            <sc-if value="{{ w.src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if>
+                          </span>
+                          <button type="button" onClick="{{ w.openEclass }}" aria-label="{{ w.eclassLabel }}" style="display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 10px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap">
+                            eClass에서 열기
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"></path><path d="m20 4-9 9"></path><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"></path></svg>
+                          </button>
+                          <sc-if value="{{ w.isNow }}" hint-placeholder-val="{{ false }}">
+                            <button type="button" onClick="{{ w.make }}" style="display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: #E8EEFC; color: #1B3E9C; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap">
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>
+                              만들기
+                            </button>
+                          </sc-if>
+                        </div>
+                        <sc-if value="{{ w.showMsg }}" hint-placeholder-val="{{ false }}">
+                          <div role="status" style="font-size: 13px; color: #4A4D55">목업에서는 이동하지 않아요. 실제 서비스에서는 eClass의 이 주차 화면이 새 탭으로 열립니다.</div>
+                        </sc-if>
+                        <sc-if value="{{ w.hasChips }}" hint-placeholder-val="{{ false }}">
+                          <div style="display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 4px">
+                            <sc-for list="{{ w.chips }}" as="c" hint-placeholder-count="2">
+                              <span style="display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 10px; border-radius: 999px; background: #EFEFEA; color: #17181C; font-size: 13px">
+                                <sc-if value="{{ c.isNote }}" hint-placeholder-val="{{ true }}">
+                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path></svg>
+                                </sc-if>
+                                <sc-if value="{{ c.isVocab }}" hint-placeholder-val="{{ false }}">
+                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto"><rect x="3" y="7" width="14" height="12" rx="2"></rect><path d="M7 4h12a2 2 0 0 1 2 2v10"></path></svg>
+                                </sc-if>
+                                <sc-if value="{{ c.isFlow }}" hint-placeholder-val="{{ false }}">
+                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto"><rect x="7" y="3" width="10" height="5" rx="1"></rect><rect x="7" y="16" width="10" height="5" rx="1"></rect><path d="M12 8v8"></path></svg>
+                                </sc-if>
+                                <span style="overflow-wrap: anywhere">{{ c.text }}</span>
+                                <sc-if value="{{ c.isNew }}" hint-placeholder-val="{{ false }}">
+                                  <span style="font-size: 11px; font-weight: 700; color: #1B3E9C">새로</span>
+                                </sc-if>
+                                <sc-if value="{{ c.src }}" hint-placeholder-val="{{ false }}">
+                                  <span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: {{ c.bBg }}; color: {{ c.bFg }}; border: 1px solid {{ c.bBd }}; white-space: nowrap">{{ c.bLabel }}</span>
+                                </sc-if>
+                              </span>
+                            </sc-for>
+                          </div>
+                        </sc-if>
+                      </div>
+                    </sc-for>
+                  </section>
+                </div>
+              </sc-if>
+
+              <sc-if value="{{ t.assign }}" hint-placeholder-val="{{ false }}">
+                <div role="tabpanel" aria-labelledby="tab-assign" style="display: flex; flex-direction: column; gap: 8px">
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: #4A4D55">
+                    eClass 과제 목록을 그대로 가져옵니다. 제출한 파일도 이 과목 안에 함께 보관돼요.
+                    <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #EEF0F3; color: #444B5A; border: 1px solid #C9CED8; white-space: nowrap">Canvas API</span></sc-if>
+                  </div>
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 16px; background: #FFFFFF; border: 1px solid #B4530A; border-radius: 12px">
+                    <div style="flex: 1 1 240px; min-width: 0">
+                      <div style="font-weight: 600">과제 4: 관계와 함수</div>
+                      <div style="font-size: 13px; color: #4A4D55">마감 11월 3일(화) 23:59 · 9주차</div>
+                    </div>
+                    <span style="padding: 1px 10px; border-radius: 999px; border: 1px solid #B4530A; background: #FCEFE3; color: #8A3F07; font-size: 13px; font-weight: 700">D-1</span>
+                    <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: #B4530A"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle></svg>미제출</span>
+                  </div>
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 16px; background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px">
+                    <div style="flex: 1 1 240px; min-width: 0">
+                      <div style="font-weight: 600">과제 3: 증명</div>
+                      <div style="font-size: 13px; color: #4A4D55">마감 10월 20일(화) 23:59 · 제출 파일 과제3_증명_이다모.pdf</div>
+                    </div>
+                    <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: #0F766E"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 3 3 5-6"></path></svg>제출 완료</span>
+                  </div>
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 16px; background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px">
+                    <div style="flex: 1 1 240px; min-width: 0">
+                      <div style="font-weight: 600">과제 2: 명제와 논리</div>
+                      <div style="font-size: 13px; color: #4A4D55">마감 10월 6일(화) 23:59 · 제출 파일 과제2_명제_이다모.pdf</div>
+                    </div>
+                    <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: #0F766E"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 3 3 5-6"></path></svg>제출 완료</span>
+                  </div>
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 16px; background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px">
+                    <div style="flex: 1 1 240px; min-width: 0">
+                      <div style="font-weight: 600">과제 1: 집합</div>
+                      <div style="font-size: 13px; color: #4A4D55">마감 9월 22일(화) 23:59 · 제출 파일 과제1_집합_이다모.pdf</div>
+                    </div>
+                    <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: #0F766E"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 3 3 5-6"></path></svg>제출 완료</span>
+                  </div>
+                </div>
+              </sc-if>
+
+              <sc-if value="{{ t.mine }}" hint-placeholder-val="{{ false }}">
+                <div role="tabpanel" aria-labelledby="tab-mine" style="display: flex; flex-direction: column; gap: 8px">
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
+                    <span style="font-size: 13px; color: #4A4D55">내가 올린 필기·정리본 {{ out.mine }}개 · 올릴 때 주차로 자동 분류됩니다.</span>
+                    <button type="button" onClick="{{ go.courseUpload }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px; font-weight: 600; cursor: pointer">자료 올리기</button>
+                  </div>
+                  <sc-for list="{{ mine }}" as="f" hint-placeholder-count="2">
+                    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 14px 16px; background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4A4D55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path></svg>
+                      <div style="flex: 1 1 200px; min-width: 0">
+                        <div style="font-weight: 600; overflow-wrap: anywhere">{{ f.name }}</div>
+                        <div style="font-size: 13px; color: #4A4D55">{{ f.meta }}</div>
+                      </div>
+                      <sc-if value="{{ f.isNew }}" hint-placeholder-val="{{ false }}">
+                        <span style="padding: 1px 10px; border-radius: 999px; background: #E8EEFC; color: #1B3E9C; font-size: 13px; font-weight: 600">새로</span>
+                      </sc-if>
+                      <sc-if value="{{ f.src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #FCEFE3; color: #8A3F07; border: 1px solid #F2CFAE; white-space: nowrap">직접 입력</span></sc-if>
+                    </div>
+                  </sc-for>
+                </div>
+              </sc-if>
+
+              <sc-if value="{{ t.outputs }}" hint-placeholder-val="{{ false }}">
+                <div role="tabpanel" aria-labelledby="tab-outputs" style="display: flex; flex-direction: column; gap: 20px">
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 16px 20px; background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px">
+                    <div style="min-width: 0">
+                      <div style="font-size: 19px; font-weight: 700">이 과목에 쌓인 것 {{ out.total }}개</div>
+                      <div style="font-size: 13px; color: #4A4D55">만든 산출물 {{ out.outputs }}개 · 올린 필기 {{ out.mine }}개 · 주차별로 묶었어요</div>
+                    </div>
+                    <button type="button" onClick="{{ go.make }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>
+                      만들기
+                    </button>
+                  </div>
+                  <sc-for list="{{ groups }}" as="g" hint-placeholder-count="3">
+                    <section style="display: flex; flex-direction: column; gap: 10px">
+                      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                        <h2 style="margin: 0; font-size: 17px; font-weight: 700">{{ g.label }}</h2>
+                        <sc-if value="{{ g.isNow }}" hint-placeholder-val="{{ false }}">
+                          <span style="padding: 1px 10px; border-radius: 999px; background: #2350C8; color: #FFFFFF; font-size: 13px; font-weight: 600">이번 주</span>
+                        </sc-if>
+                      </div>
+                      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px">
+                        <sc-for list="{{ g.items }}" as="it" hint-placeholder-count="3">
+                          <div style="display: flex; flex-direction: column; gap: 6px; padding: 16px; background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px">
+                            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px">
+                              <span style="display: inline-flex; align-items: center; gap: 4px; padding: 1px 10px; border-radius: 999px; background: #EFEFEA; color: #17181C; font-size: 13px; font-weight: 600">
+                                <sc-if value="{{ it.isNote }}" hint-placeholder-val="{{ false }}">
+                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path></svg>
+                                </sc-if>
+                                <sc-if value="{{ it.isVocab }}" hint-placeholder-val="{{ true }}">
+                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="14" height="12" rx="2"></rect><path d="M7 4h12a2 2 0 0 1 2 2v10"></path></svg>
+                                </sc-if>
+                                <sc-if value="{{ it.isFlow }}" hint-placeholder-val="{{ false }}">
+                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="10" height="5" rx="1"></rect><rect x="7" y="16" width="10" height="5" rx="1"></rect><path d="M12 8v8"></path></svg>
+                                </sc-if>
+                                {{ it.type }}
+                              </span>
+                              <sc-if value="{{ it.isNew }}" hint-placeholder-val="{{ false }}">
+                                <span style="padding: 1px 10px; border-radius: 999px; background: #E8EEFC; color: #1B3E9C; font-size: 13px; font-weight: 600">새로</span>
+                              </sc-if>
+                              <sc-if value="{{ it.src }}" hint-placeholder-val="{{ false }}">
+                                <span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: {{ it.bBg }}; color: {{ it.bFg }}; border: 1px solid {{ it.bBd }}; white-space: nowrap">{{ it.bLabel }}</span>
+                              </sc-if>
+                            </div>
+                            <div style="font-weight: 600; overflow-wrap: anywhere">{{ it.title }}</div>
+                            <div style="font-size: 13px; color: #4A4D55">{{ it.meta }}</div>
+                            <sc-if value="{{ it.canOpen }}" hint-placeholder-val="{{ false }}">
+                              <button type="button" onClick="{{ it.open }}" aria-label="{{ it.openLabel }}" style="align-self: flex-start; display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 13px; font-weight: 600; cursor: pointer">열기</button>
+                            </sc-if>
+                          </div>
+                        </sc-for>
+                      </div>
+                    </section>
+                  </sc-for>
+                </div>
+              </sc-if>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ s.make }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 16px">
+              <div>
+                <button type="button" onClick="{{ go.course }}" style="display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 8px 0 0; border: 0; background: transparent; color: #2350C8; font-size: 13px; font-weight: 600; cursor: pointer">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>
+                  이산수학으로 돌아가기
+                </button>
+                <div style="font-size: 13px; color: #63666E">이산수학 01분반 · 9주차 관계와 함수</div>
+                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                  <h1 style="margin: 0; font-size: 26px; font-weight: 700; line-height: 1.3">만들기</h1>
+                  <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #E8EEFC; color: #1B3E9C; border: 1px solid #C3D0F2; white-space: nowrap">다모아</span></sc-if>
+                </div>
+                <p style="margin: 2px 0 0; color: #4A4D55">만든 것은 따로 흩어지지 않고 이 과목의 9주차 아래에 쌓입니다.</p>
+              </div>
+
+              <sc-if value="{{ m.notPick }}" hint-placeholder-val="{{ true }}">
+                <div role="group" aria-label="도구 바꾸기" style="display: flex; flex-wrap: wrap; gap: 8px">
+                  <button type="button" onClick="{{ tt.vocab.go }}" aria-pressed="{{ tt.vocab.on }}" style="display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border: 1px solid {{ tt.vocab.bd }}; border-radius: 999px; background: {{ tt.vocab.bg }}; color: {{ tt.vocab.fg }}; font-size: 13px; font-weight: 600; cursor: pointer">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="14" height="12" rx="2"></rect><path d="M7 4h12a2 2 0 0 1 2 2v10"></path></svg>
+                    단어장
+                  </button>
+                  <button type="button" onClick="{{ tt.flow.go }}" aria-pressed="{{ tt.flow.on }}" style="display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border: 1px solid {{ tt.flow.bd }}; border-radius: 999px; background: {{ tt.flow.bg }}; color: {{ tt.flow.fg }}; font-size: 13px; font-weight: 600; cursor: pointer">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="10" height="5" rx="1"></rect><rect x="7" y="16" width="10" height="5" rx="1"></rect><path d="M12 8v8"></path></svg>
+                    순서도
+                  </button>
+                  <button type="button" disabled="{{ true }}" style="display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border: 1px solid #DEDED7; border-radius: 999px; background: #EFEFEA; color: #63666E; font-size: 13px; font-weight: 500">마인드맵 · 준비 중</button>
+                </div>
+              </sc-if>
+
+              <sc-if value="{{ m.pick }}" hint-placeholder-val="{{ true }}">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px">
+                  <button type="button" onClick="{{ go.makeVocab }}" style="display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 20px; border: 1px solid #DEDED7; border-radius: 12px; background: #FFFFFF; color: #17181C; font-size: 15px; text-align: left; cursor: pointer">
+                    <span style="display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 8px; background: #E8EEFC; color: #1B3E9C">
+                      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="14" height="12" rx="2"></rect><path d="M7 4h12a2 2 0 0 1 2 2v10"></path></svg>
+                    </span>
+                    <span style="font-size: 17px; font-weight: 700">단어장</span>
+                    <span style="font-size: 13px; color: #4A4D55">용어와 뜻을 카드로 정리하고 퀴즈로 복습해요.</span>
+                  </button>
+                  <button type="button" onClick="{{ go.makeFlow }}" style="display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 20px; border: 1px solid #DEDED7; border-radius: 12px; background: #FFFFFF; color: #17181C; font-size: 15px; text-align: left; cursor: pointer">
+                    <span style="display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 8px; background: #E8EEFC; color: #1B3E9C">
+                      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="10" height="5" rx="1"></rect><rect x="7" y="16" width="10" height="5" rx="1"></rect><path d="M12 8v8"></path></svg>
+                    </span>
+                    <span style="font-size: 17px; font-weight: 700">순서도</span>
+                    <span style="font-size: 13px; color: #4A4D55">판별·풀이 순서를 상자와 화살표로 그려요.</span>
+                  </button>
+                  <button type="button" disabled="{{ true }}" style="display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 20px; border: 1px solid #DEDED7; border-radius: 12px; background: #EFEFEA; color: #63666E; font-size: 15px; text-align: left">
+                    <span style="display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 8px; background: #FFFFFF; color: #63666E">
+                      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><circle cx="4" cy="5" r="2"></circle><circle cx="20" cy="5" r="2"></circle><circle cx="12" cy="21" r="2"></circle><path d="m6 6 4 4M18 6l-4 4M12 15v4"></path></svg>
+                    </span>
+                    <span style="display: inline-flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 700">마인드맵 <span style="padding: 1px 8px; border-radius: 999px; background: #FFFFFF; font-size: 13px; font-weight: 600">준비 중</span></span>
+                    <span style="font-size: 13px">다음 단계에서 제공할 예정이에요.</span>
+                  </button>
+                </div>
+              </sc-if>
+
+              <sc-if value="{{ m.vocab }}" hint-placeholder-val="{{ false }}">
+                <section aria-labelledby="h-vocab" style="display: flex; flex-direction: column; gap: 16px; padding: 20px; background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px">
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+                    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                      <h2 id="h-vocab" style="margin: 0; font-size: 19px; font-weight: 700">단어장</h2>
+                      <span style="font-size: 13px; color: #4A4D55">카드 {{ vocab.count }}장 · 이산수학 9주차에 저장됩니다</span>
+                      <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #E8EEFC; color: #1B3E9C; border: 1px solid #C3D0F2; white-space: nowrap">다모아</span></sc-if>
+                    </div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                      <button type="button" onClick="{{ startQuiz }}" disabled="{{ vocab.tooFew }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: {{ vocab.quizFg }}; font-size: 15px; font-weight: 600; cursor: pointer">퀴즈 풀기</button>
+                      <button type="button" onClick="{{ saveVocab }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">과목에 저장</button>
+                    </div>
+                  </div>
+
+                  <sc-if value="{{ toast.on }}" hint-placeholder-val="{{ false }}">
+                    <div role="status" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 14px; border-radius: 8px; background: #E3F3F1">
+                      <span style="display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: #17181C">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+                        {{ toast.text }}
+                      </span>
+                      <button type="button" onClick="{{ go.outputs }}" style="min-height: 36px; padding: 0 12px; border: 1px solid #0F766E; border-radius: 8px; background: #FFFFFF; color: #0F766E; font-size: 13px; font-weight: 600; cursor: pointer">산출물 탭에서 보기</button>
+                    </div>
+                  </sc-if>
+
+                  <div style="display: flex; flex-direction: column; gap: 6px; max-width: 480px">
+                    <label for="vocab-title" style="font-size: 13px; font-weight: 600; color: #4A4D55">단어장 제목</label>
+                    <input id="vocab-title" type="text" value="{{ vocabTitle }}" onChange="{{ onVocabTitle }}" style="box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px">
+                  </div>
+
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px; border: 1px dashed #DEDED7; border-radius: 8px; background: #F6F6F3">
+                    <button type="button" onClick="{{ importAi }}" disabled="{{ ai.disabled }}" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid #DEDED7; border-radius: 8px; background: {{ ai.bg }}; color: {{ ai.fg }}; font-size: 15px; font-weight: 600; cursor: pointer">
+                      <span style="padding: 1px 6px; border-radius: 4px; background: #E8EEFC; color: #1B3E9C; font-size: 11px; font-weight: 700">AI</span>
+                      필기에서 용어 가져오기
+                    </button>
+                    <sc-if value="{{ ai.can }}" hint-placeholder-val="{{ true }}">
+                      <span style="flex: 1 1 220px; font-size: 13px; color: #4A4D55; overflow-wrap: anywhere">{{ ai.noteName }}에서 용어 후보를 찾아 카드로 더합니다.</span>
+                    </sc-if>
+                    <sc-if value="{{ ai.used }}" hint-placeholder-val="{{ false }}">
+                      <span role="status" style="flex: 1 1 220px; font-size: 13px; color: #4A4D55">카드 3장을 더했어요 · AI 호출 1회 · 토큰 사용량과 비용 기록됨(지표 M4)</span>
+                    </sc-if>
+                    <sc-if value="{{ ai.noNote }}" hint-placeholder-val="{{ false }}">
+                      <span style="flex: 1 1 220px; font-size: 13px; color: #4A4D55">9주차에 필기를 올리면 쓸 수 있어요.</span>
+                    </sc-if>
+                  </div>
+
+                  <div>
+                    <div aria-hidden="true" style="display: flex; gap: 8px; padding: 0 0 6px; font-size: 13px; font-weight: 600; color: #63666E">
+                      <span style="flex: 0 0 28px"></span>
+                      <span style="flex: 1 1 140px">용어</span>
+                      <span style="flex: 3 1 240px">뜻</span>
+                      <span style="flex: 0 0 92px"></span>
+                    </div>
+                    <sc-for list="{{ cards }}" as="cd" hint-placeholder-count="6">
+                      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid #DEDED7">
+                        <span aria-hidden="true" style="flex: 0 0 28px; font-size: 13px; font-weight: 600; color: #63666E">{{ cd.num }}</span>
+                        <label for="{{ cd.termId }}" class="sr-only">{{ cd.termLabel }}</label>
+                        <input id="{{ cd.termId }}" type="text" value="{{ cd.term }}" onChange="{{ cd.onTerm }}" placeholder="용어" style="flex: 1 1 140px; min-width: 0; box-sizing: border-box; min-height: 44px; padding: 8px 12px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px; font-weight: 600">
+                        <label for="{{ cd.defId }}" class="sr-only">{{ cd.defLabel }}</label>
+                        <input id="{{ cd.defId }}" type="text" value="{{ cd.def }}" onChange="{{ cd.onDef }}" placeholder="뜻" style="flex: 3 1 240px; min-width: 0; box-sizing: border-box; min-height: 44px; padding: 8px 12px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px">
+                        <span style="flex: 0 0 92px; display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px">
+                          <sc-if value="{{ cd.ai }}" hint-placeholder-val="{{ false }}">
+                            <span title="필기에서 AI가 찾은 카드" style="padding: 1px 6px; border-radius: 4px; background: #E8EEFC; color: #1B3E9C; font-size: 11px; font-weight: 700">AI</span>
+                          </sc-if>
+                          <button type="button" onClick="{{ cd.remove }}" aria-label="{{ cd.removeLabel }}" style="display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #4A4D55; cursor: pointer">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"></path><path d="M10 11v6M14 11v6"></path><path d="m6 7 1 13h10l1-13"></path><path d="M9 7V4h6v3"></path></svg>
+                          </button>
+                        </span>
+                      </div>
+                    </sc-for>
+                    <div style="padding-top: 8px; border-top: 1px solid #DEDED7">
+                      <button type="button" onClick="{{ addCard }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px; font-weight: 600; cursor: pointer">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>
+                        카드 추가
+                      </button>
+                    </div>
+                  </div>
+                  <sc-if value="{{ vocab.tooFew }}" hint-placeholder-val="{{ false }}">
+                    <div style="font-size: 13px; color: #8A3F07">용어와 뜻이 모두 채워진 카드가 4장 이상이어야 퀴즈를 만들 수 있어요.</div>
+                  </sc-if>
+                </section>
+              </sc-if>
+
+              <sc-if value="{{ m.quiz }}" hint-placeholder-val="{{ false }}">
+                <section aria-labelledby="h-quiz" style="display: flex; flex-direction: column; gap: 16px; padding: 20px; background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px">
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px">
+                    <div>
+                      <h2 id="h-quiz" style="margin: 0; font-size: 19px; font-weight: 700">퀴즈 · {{ vocabTitle }}</h2>
+                      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: #4A4D55">
+                        퀴즈는 규칙 기반으로 만들어집니다 · AI 호출 없음
+                        <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #E8EEFC; color: #1B3E9C; border: 1px solid #C3D0F2; white-space: nowrap">다모아</span></sc-if>
+                      </div>
+                    </div>
+                    <button type="button" onClick="{{ backToVocab }}" style="display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 14px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px; font-weight: 600; cursor: pointer">단어장으로</button>
+                  </div>
+
+                  <sc-if value="{{ q.playing }}" hint-placeholder-val="{{ true }}">
+                    <div style="display: flex; flex-direction: column; gap: 12px">
+                      <div style="display: flex; align-items: center; gap: 12px">
+                        <span style="font-size: 13px; font-weight: 600; color: #4A4D55; white-space: nowrap">문제 {{ q.no }} / {{ q.total }}</span>
+                        <div role="progressbar" aria-label="퀴즈 진행" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ q.pct }}" style="flex: 1 1 auto; height: 6px; border-radius: 999px; background: #EFEFEA; overflow: hidden">
+                          <div style="width: {{ q.pct }}%; height: 100%; background: #2350C8"></div>
+                        </div>
+                      </div>
+                      <div>
+                        <div style="font-size: 13px; color: #63666E">용어</div>
+                        <div style="font-size: 26px; font-weight: 700; line-height: 1.3">{{ q.term }}</div>
+                        <div style="margin-top: 4px; color: #4A4D55">뜻으로 알맞은 것을 고르세요.</div>
+                      </div>
+                      <div style="display: flex; flex-direction: column; gap: 8px">
+                        <sc-for list="{{ q.opts }}" as="o" hint-placeholder-count="4">
+                          <button type="button" onClick="{{ o.pick }}" disabled="{{ o.disabled }}" style="display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 14px; border: 1px solid {{ o.bd }}; border-radius: 8px; background: {{ o.bg }}; color: {{ o.fg }}; font-size: 15px; text-align: left; cursor: {{ o.cursor }}">
+                            <span aria-hidden="true" style="flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 999px; border: 1px solid #DEDED7; background: #FFFFFF; color: #4A4D55; font-size: 13px; font-weight: 600">{{ o.letter }}</span>
+                            <span style="flex: 1 1 auto; min-width: 0">{{ o.text }}</span>
+                            <sc-if value="{{ o.showOk }}" hint-placeholder-val="{{ false }}">
+                              <span style="flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; color: #0F766E">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+                                정답
+                              </span>
+                            </sc-if>
+                            <sc-if value="{{ o.showBad }}" hint-placeholder-val="{{ false }}">
+                              <span style="flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; color: #8A3F07">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+                                오답
+                              </span>
+                            </sc-if>
+                          </button>
+                        </sc-for>
+                      </div>
+                      <sc-if value="{{ q.answered }}" hint-placeholder-val="{{ false }}">
+                        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px">
+                          <sc-if value="{{ q.fbOk }}" hint-placeholder-val="{{ true }}">
+                            <span role="status" style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #0F766E">
+                              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+                              정답이에요
+                            </span>
+                          </sc-if>
+                          <sc-if value="{{ q.fbBad }}" hint-placeholder-val="{{ false }}">
+                            <span role="status" style="display: inline-flex; align-items: flex-start; gap: 6px; font-weight: 600; color: #8A3F07">
+                              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto; margin-top: 3px"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+                              <span>오답이에요 · 정답은 “{{ q.correctText }}”</span>
+                            </span>
+                          </sc-if>
+                          <button type="button" onClick="{{ quizNext }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">{{ q.nextLabel }}</button>
+                        </div>
+                      </sc-if>
+                    </div>
+                  </sc-if>
+
+                  <sc-if value="{{ q.done }}" hint-placeholder-val="{{ false }}">
+                    <div role="status" style="display: flex; flex-direction: column; align-items: flex-start; gap: 8px">
+                      <div style="font-size: 13px; color: #63666E">점수</div>
+                      <div style="font-size: 40px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums">{{ q.score }}</div>
+                      <sc-if value="{{ q.hasWrong }}" hint-placeholder-val="{{ true }}">
+                        <div style="color: #4A4D55">틀린 문제: {{ q.wrongTerms }}</div>
+                      </sc-if>
+                      <sc-if value="{{ q.noWrong }}" hint-placeholder-val="{{ false }}">
+                        <div style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #0F766E">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+                          모두 맞혔어요
+                        </div>
+                      </sc-if>
+                    </div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                      <sc-if value="{{ q.hasWrong }}" hint-placeholder-val="{{ true }}">
+                        <button type="button" onClick="{{ retryWrong }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">틀린 문제만 다시</button>
+                      </sc-if>
+                      <button type="button" onClick="{{ retryAll }}" style="display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px; font-weight: 600; cursor: pointer">처음부터 다시</button>
+                      <button type="button" onClick="{{ saveVocab }}" style="display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px; font-weight: 600; cursor: pointer">과목에 저장</button>
+                    </div>
+                    <sc-if value="{{ toast.on }}" hint-placeholder-val="{{ false }}">
+                      <div role="status" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 14px; border-radius: 8px; background: #E3F3F1">
+                        <span style="display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: #17181C">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+                          {{ toast.text }}
+                        </span>
+                        <button type="button" onClick="{{ go.outputs }}" style="min-height: 36px; padding: 0 12px; border: 1px solid #0F766E; border-radius: 8px; background: #FFFFFF; color: #0F766E; font-size: 13px; font-weight: 600; cursor: pointer">산출물 탭에서 보기</button>
+                      </div>
+                    </sc-if>
+                  </sc-if>
+                </section>
+              </sc-if>
+
+              <sc-if value="{{ m.flow }}" hint-placeholder-val="{{ false }}">
+                <section aria-labelledby="h-flow" style="display: flex; flex-direction: column; gap: 16px; padding: 20px; background: #FFFFFF; border: 1px solid #DEDED7; border-radius: 12px">
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+                    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                      <h2 id="h-flow" style="margin: 0; font-size: 19px; font-weight: 700">순서도</h2>
+                      <span style="font-size: 13px; color: #4A4D55">단계 {{ flow.count }}개 · 이산수학 9주차에 저장됩니다</span>
+                      <sc-if value="{{ src }}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 6px; border-radius: 4px; background: #E8EEFC; color: #1B3E9C; border: 1px solid #C3D0F2; white-space: nowrap">다모아</span></sc-if>
+                    </div>
+                    <button type="button" onClick="{{ saveFlow }}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #2350C8; color: #FFFFFF; font-size: 15px; font-weight: 600; cursor: pointer">과목에 저장</button>
+                  </div>
+
+                  <sc-if value="{{ toast.on }}" hint-placeholder-val="{{ false }}">
+                    <div role="status" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 14px; border-radius: 8px; background: #E3F3F1">
+                      <span style="display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: #17181C">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+                        {{ toast.text }}
+                      </span>
+                      <button type="button" onClick="{{ go.outputs }}" style="min-height: 36px; padding: 0 12px; border: 1px solid #0F766E; border-radius: 8px; background: #FFFFFF; color: #0F766E; font-size: 13px; font-weight: 600; cursor: pointer">산출물 탭에서 보기</button>
+                    </div>
+                  </sc-if>
+
+                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; align-items: start">
+                    <div style="display: flex; flex-direction: column; gap: 12px">
+                      <div style="display: flex; flex-direction: column; gap: 6px">
+                        <label for="flow-title" style="font-size: 13px; font-weight: 600; color: #4A4D55">순서도 제목</label>
+                        <input id="flow-title" type="text" value="{{ flowTitle }}" onChange="{{ onFlowTitle }}" style="box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px">
+                      </div>
+                      <div style="font-size: 13px; font-weight: 600; color: #4A4D55">단계</div>
+                      <div style="display: flex; flex-direction: column; gap: 8px">
+                        <sc-for list="{{ fsteps }}" as="fs" hint-placeholder-count="5">
+                          <div style="display: flex; align-items: center; gap: 8px">
+                            <span aria-hidden="true" style="flex: 0 0 20px; font-size: 13px; font-weight: 600; color: #63666E; text-align: right">{{ fs.num }}</span>
+                            <label for="{{ fs.id }}" class="sr-only">{{ fs.label }}</label>
+                            <input id="{{ fs.id }}" type="text" value="{{ fs.text }}" onChange="{{ fs.onText }}" style="flex: 1 1 auto; min-width: 0; box-sizing: border-box; min-height: 44px; padding: 8px 12px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px">
+                            <button type="button" onClick="{{ fs.remove }}" aria-label="{{ fs.removeLabel }}" style="flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #4A4D55; cursor: pointer">
+                              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"></path><path d="M10 11v6M14 11v6"></path><path d="m6 7 1 13h10l1-13"></path><path d="M9 7V4h6v3"></path></svg>
+                            </button>
+                          </div>
+                        </sc-for>
+                      </div>
+                      <div style="display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 1px solid #DEDED7">
+                        <label for="step-new" style="font-size: 13px; font-weight: 600; color: #4A4D55">새 단계</label>
+                        <div style="display: flex; gap: 8px">
+                          <input id="step-new" type="text" value="{{ stepDraft }}" onChange="{{ onStepDraft }}" onKeyDown="{{ onStepKey }}" placeholder="예: 동치관계 아님" style="flex: 1 1 auto; min-width: 0; box-sizing: border-box; min-height: 44px; padding: 8px 12px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px">
+                          <button type="button" onClick="{{ addStep }}" style="flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 16px; border: 1px solid #DEDED7; border-radius: 8px; background: #FFFFFF; color: #17181C; font-size: 15px; font-weight: 600; cursor: pointer">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>
+                            추가
+                          </button>
+                        </div>
+                        <div style="font-size: 13px; color: #63666E">물음표로 끝나는 단계는 판단 상자로 그립니다.</div>
+                      </div>
+                    </div>
+
+                    <div role="group" aria-label="순서도 미리보기" style="padding: 20px 16px; border-radius: 12px; background: #F6F6F3; border: 1px solid #DEDED7">
+                      <div style="font-size: 13px; font-weight: 600; color: #63666E; margin-bottom: 12px">미리보기 · {{ flowTitle }}</div>
+                      <sc-if value="{{ flow.empty }}" hint-placeholder-val="{{ false }}">
+                        <div style="font-size: 13px; color: #63666E">단계를 추가하면 여기에 그려집니다.</div>
+                      </sc-if>
+                      <div style="display: flex; flex-direction: column; align-items: center">
+                        <sc-for list="{{ nodes }}" as="n" hint-placeholder-count="5">
+                          <sc-if value="{{ n.notFirst }}" hint-placeholder-val="{{ true }}">
+                            <div style="display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; width: 100%; height: 28px">
+                              <span></span>
+                              <svg width="16" height="28" viewBox="0 0 16 28" fill="none" stroke="#63666E" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v22"></path><path d="M3.5 19.5 8 24l4.5-4.5"></path></svg>
+                              <span style="padding-left: 6px; font-size: 12px; font-weight: 600; color: #4A4D55">{{ n.yesText }}</span>
+                            </div>
+                          </sc-if>
+                          <div style="box-sizing: border-box; min-width: 160px; max-width: 100%; padding: 8px 18px; border: 1px solid {{ n.bd }}; border-radius: {{ n.radius }}; background: {{ n.bg }}; color: {{ n.fg }}; text-align: center; font-weight: 600; overflow-wrap: anywhere">
+                            <sc-if value="{{ n.isDecision }}" hint-placeholder-val="{{ false }}">
+                              <div style="font-size: 11px; font-weight: 700; letter-spacing: 0.5px">판단</div>
+                            </sc-if>
+                            {{ n.text }}
+                          </div>
+                        </sc-for>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              </sc-if>
+            </div>
+          </sc-if>
+
+        </div>
+      </main>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":860}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.timer = null;
+    this.syncTimer = null;
+    this.state = this.initState();
+  }
+
+  initState() {
+    return {
+      screen: 'start',
+      tab: 'week',
+      elapsed: 0,
+      showSrc: false,
+      syncTick: 0,
+      uploadOpen: false,
+      picked: '',
+      otherWeek: false,
+      classWeek: 9,
+      added: null,
+      files: [],
+      eclassWeek: 0,
+      tool: 'pick',
+      vocabTitle: '9주차 관계와 함수',
+      cards: [
+        { id: 1, term: '관계', def: '두 집합의 곱집합의 부분집합', ai: false },
+        { id: 2, term: '반사관계', def: '모든 a에 대해 (a,a)가 R에 속함', ai: false },
+        { id: 3, term: '대칭관계', def: '(a,b)가 R에 속하면 (b,a)도 속함', ai: false },
+        { id: 4, term: '추이관계', def: '(a,b),(b,c)가 R에 속하면 (a,c)도 속함', ai: false },
+        { id: 5, term: '동치관계', def: '반사·대칭·추이를 모두 만족', ai: false },
+        { id: 6, term: '부분순서', def: '반사·반대칭·추이를 모두 만족', ai: false },
+      ],
+      nextCardId: 7,
+      aiUsed: false,
+      quizOn: false,
+      quizIds: [],
+      quizIdx: 0,
+      quizPick: -1,
+      quizAnswers: [],
+      quizDone: false,
+      quizCount: 0,
+      quizLast: '',
+      vocabSaved: false,
+      flowTitle: '관계의 성질 판별',
+      steps: [
+        { id: 1, text: '시작' },
+        { id: 2, text: '반사적인가?' },
+        { id: 3, text: '대칭적인가?' },
+        { id: 4, text: '추이적인가?' },
+        { id: 5, text: '동치관계' },
+      ],
+      nextStepId: 6,
+      stepDraft: '',
+      flowSaved: false,
+      toast: '',
+    };
+  }
+
+  samples() {
+    return {
+      pdf: {
+        name: '이산수학_9주차_필기.pdf',
+        size: '2.4MB',
+        reasons: ["파일명에 '이산수학', '9주차'", '올린 날짜 11/2 = 9주차'],
+      },
+      jpg: {
+        name: '관계_정리노트.jpg',
+        size: '1.1MB',
+        reasons: ['이산수학 과목 화면에서 올림', "파일명의 '관계' = 9주차 주제", '올린 날짜 11/2 = 9주차'],
+      },
+    };
+  }
+
+  // 화면이 바뀌면 맨 위에서 시작 (시연 중 이전 스크롤 위치가 남지 않게)
+  scrollTopSoon() {
+    setTimeout(() => {
+      try {
+        let el = this.rootEl || null;
+        while (el) { if (el.scrollTop > 0) el.scrollTop = 0; el = el.parentElement; }
+        const se = typeof document !== 'undefined' ? document.scrollingElement : null;
+        if (se && se.scrollTop > 0) se.scrollTop = 0;
+      } catch (e) {}
+    }, 0);
+  }
+
+  componentWillUnmount() {
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+    this.stopSync();
+  }
+
+  startTimer() {
+    if (this.timer) return;
+    this.timer = setInterval(() => {
+      this.setState({ elapsed: this.state.elapsed + 1 });
+    }, 1000);
+  }
+
+  stopSync() {
+    if (this.syncTimer) {
+      clearInterval(this.syncTimer);
+      this.syncTimer = null;
+    }
+  }
+
+  upd(patch) {
+    this.startTimer();
+    this.setState(patch);
+  }
+
+  nav(patch) {
+    this.startTimer();
+    this.stopSync();
+    if (patch.screen && patch.screen !== this.state.screen) this.scrollTopSoon();
+    this.setState(Object.assign({ toast: '', eclassWeek: 0 }, patch));
+  }
+
+  startSync() {
+    this.startTimer();
+    this.stopSync();
+    this.setState({ screen: 'sync', syncTick: 0, toast: '' });
+    this.syncTimer = setInterval(() => {
+      const next = this.state.syncTick + 1;
+      if (next >= 20) this.stopSync();
+      this.setState({ syncTick: Math.min(20, next) });
+    }, 100);
+  }
+
+  resetAll() {
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+    this.stopSync();
+    this.setState(this.initState());
+  }
+
+  ensureNote(files) {
+    if (files.some((f) => f.week === 9)) return files;
+    const p = this.samples().pdf;
+    return files.filter((f) => f.key !== 'pdf').concat([{ key: 'pdf', name: p.name, size: p.size, week: 9 }]);
+  }
+
+  jump(n) {
+    const base = { syncTick: 20, quizOn: false, uploadOpen: false, picked: '', otherWeek: false, classWeek: 9 };
+    if (n === 1) {
+      this.nav({ screen: 'start', syncTick: 0 });
+      return;
+    }
+    if (n === 2) {
+      this.nav(Object.assign(base, { screen: 'home' }));
+      return;
+    }
+    if (n === 3) {
+      this.nav(Object.assign(base, { screen: 'course', tab: 'week', uploadOpen: true, added: null }));
+      return;
+    }
+    const files = this.ensureNote(this.state.files);
+    if (n === 4) {
+      this.nav(Object.assign(base, { screen: 'make', tool: 'vocab', files }));
+      return;
+    }
+    this.nav(Object.assign(base, {
+      screen: 'course',
+      tab: 'outputs',
+      files,
+      vocabSaved: true,
+      flowSaved: true,
+      quizCount: Math.max(1, this.state.quizCount),
+      quizLast: this.state.quizLast || '4 / 5',
+    }));
+  }
+
+  confirmUpload() {
+    const st = this.state;
+    const smp = this.samples()[st.picked];
+    if (!smp) return;
+    const week = st.otherWeek ? st.classWeek : 9;
+    const files = st.files
+      .filter((f) => f.key !== st.picked)
+      .concat([{ key: st.picked, name: smp.name, size: smp.size, week }]);
+    this.upd({
+      files,
+      picked: '',
+      otherWeek: false,
+      classWeek: 9,
+      added: { name: smp.name, week, fixed: week !== 9 },
+    });
+  }
+
+  validCards() {
+    return this.state.cards.filter((c) => c.term.trim() && c.def.trim());
+  }
+
+  quizOrder(valid) {
+    return valid
+      .map((c, i) => ({ id: c.id, i, k: (i * 7 + 3) % 11 }))
+      .sort((a, b) => (a.k - b.k) || (a.i - b.i))
+      .map((x) => x.id);
+  }
+
+  startQuiz(ids) {
+    const valid = this.validCards();
+    if (valid.length < 4) return;
+    const list = ids && ids.length ? ids : this.quizOrder(valid).slice(0, 5);
+    this.nav({ quizOn: true, quizIds: list, quizIdx: 0, quizPick: -1, quizAnswers: [], quizDone: false });
+  }
+
+  pickAnswer(i, ok, id) {
+    if (this.state.quizPick >= 0) return;
+    this.upd({ quizPick: i, quizAnswers: this.state.quizAnswers.concat([{ id, ok }]) });
+  }
+
+  nextQuestion() {
+    const st = this.state;
+    const nextIdx = st.quizIdx + 1;
+    if (nextIdx >= st.quizIds.length) {
+      const right = st.quizAnswers.filter((a) => a.ok).length;
+      this.upd({
+        quizDone: true,
+        quizPick: -1,
+        quizCount: st.quizCount + 1,
+        quizLast: right + ' / ' + st.quizIds.length,
+      });
+    } else {
+      this.upd({ quizIdx: nextIdx, quizPick: -1 });
+    }
+  }
+
+  quizView(valid) {
+    const st = this.state;
+    const total = st.quizIds.length;
+    const right = st.quizAnswers.filter((a) => a.ok).length;
+    const wrongIds = st.quizAnswers.filter((a) => !a.ok).map((a) => a.id);
+    const termOf = (id) => {
+      const c = st.cards.find((x) => x.id === id);
+      return c ? c.term : '';
+    };
+    const answeredNow = st.quizPick >= 0 ? 1 : 0;
+    const base = {
+      total,
+      no: Math.min(st.quizIdx + 1, Math.max(total, 1)),
+      pct: total ? Math.round(((st.quizIdx + answeredNow) / total) * 100) : 0,
+      done: st.quizDone,
+      playing: !st.quizDone,
+      score: right + ' / ' + total,
+      hasWrong: wrongIds.length > 0,
+      noWrong: wrongIds.length === 0,
+      wrongTerms: wrongIds.map(termOf).join(', '),
+      term: '',
+      opts: [],
+      answered: false,
+      fbOk: false,
+      fbBad: false,
+      correctText: '',
+      nextLabel: '다음',
+    };
+    if (st.quizDone) return base;
+    const n = valid.length;
+    const d = valid.findIndex((c) => c.id === st.quizIds[st.quizIdx]);
+    if (d < 0 || n < 4) return Object.assign(base, { playing: false, done: true });
+    const card = valid[d];
+    const others = [valid[(d + 1) % n], valid[(d + 2) % n], valid[(d + n - 1) % n]];
+    const opts = others.map((c) => ({ text: c.def, ok: false }));
+    opts.splice((st.quizIdx * 3 + 1) % 4, 0, { text: card.def, ok: true });
+    const picked = st.quizPick;
+    const answered = picked >= 0;
+    const pickedOk = answered && opts[picked] && opts[picked].ok;
+    const letters = ['1', '2', '3', '4'];
+    return Object.assign(base, {
+      term: card.term,
+      answered,
+      fbOk: answered && !!pickedOk,
+      fbBad: answered && !pickedOk,
+      correctText: card.def,
+      nextLabel: st.quizIdx + 1 >= total ? '결과 보기' : '다음',
+      opts: opts.map((o, i) => {
+        const showOk = answered && o.ok;
+        const showBad = answered && i === picked && !o.ok;
+        return {
+          text: o.text,
+          letter: letters[i],
+          showOk,
+          showBad,
+          disabled: answered,
+          cursor: answered ? 'default' : 'pointer',
+          bg: showOk ? '#E3F3F1' : showBad ? '#FCEFE3' : '#FFFFFF',
+          bd: showOk ? '#0F766E' : showBad ? '#B4530A' : '#DEDED7',
+          fg: answered && !showOk && !showBad ? '#4A4D55' : '#17181C',
+          pick: () => this.pickAnswer(i, o.ok, card.id),
+        };
+      }),
+    });
+  }
+
+  updateCard(id, field, value) {
+    this.upd({
+      cards: this.state.cards.map((c) => (c.id === id ? Object.assign({}, c, { [field]: value }) : c)),
+    });
+  }
+
+  removeCard(id) {
+    this.upd({ cards: this.state.cards.filter((c) => c.id !== id) });
+  }
+
+  addCard() {
+    const id = this.state.nextCardId;
+    this.upd({ cards: this.state.cards.concat([{ id, term: '', def: '', ai: false }]), nextCardId: id + 1 });
+  }
+
+  importAi() {
+    const st = this.state;
+    if (st.aiUsed) return;
+    let id = st.nextCardId;
+    const add = [
+      { term: '함수', def: '정의역의 각 원소를 공역의 원소 하나에만 대응시키는 관계' },
+      { term: '단사함수', def: 'f(a)=f(b)이면 a=b인 함수(일대일 함수)' },
+      { term: '전사함수', def: '공역의 모든 원소가 어떤 원소의 함숫값이 되는 함수' },
+    ].map((x) => {
+      const card = { id, term: x.term, def: x.def, ai: true };
+      id += 1;
+      return card;
+    });
+    this.upd({ cards: st.cards.concat(add), nextCardId: id, aiUsed: true });
+  }
+
+  updateStep(id, value) {
+    this.upd({ steps: this.state.steps.map((x) => (x.id === id ? { id: x.id, text: value } : x)) });
+  }
+
+  removeStep(id) {
+    this.upd({ steps: this.state.steps.filter((x) => x.id !== id) });
+  }
+
+  addStep() {
+    const text = this.state.stepDraft.trim();
+    if (!text) return;
+    const id = this.state.nextStepId;
+    this.upd({ steps: this.state.steps.concat([{ id, text }]), nextStepId: id + 1, stepDraft: '' });
+  }
+
+  renderVals() {
+    const st = this.state;
+    const sc = st.screen;
+    const src = st.showSrc;
+    const connect = sc === 'start' || sc === 'school' || sc === 'consent' || sc === 'sync';
+    const step = connect ? 1 : sc === 'home' ? 2 : sc === 'make' ? 4 : st.tab === 'outputs' ? 5 : 3;
+
+    const stepNames = ['① 연동', '② 이번 주 마감', '③ 자료 올리기', '④ 단어장·도식 만들기', '⑤ 과목에 쌓임'];
+    const steps = stepNames.map((label, i) => {
+      const cur = step === i + 1;
+      return {
+        label,
+        cur: cur ? 'step' : 'false',
+        bg: cur ? '#FFFFFF' : 'transparent',
+        fg: cur ? '#17181C' : '#FFFFFF',
+        bd: cur ? '#FFFFFF' : 'rgba(255,255,255,0.45)',
+        go: () => this.jump(i + 1),
+      };
+    });
+
+    const fmt = (x) => Math.floor(x / 60) + ':' + String(x % 60).padStart(2, '0');
+    const e = st.elapsed;
+    const timer = {
+      text: fmt(e) + ' / 3:00',
+      color: e > 150 ? '#F5A35B' : '#FFFFFF',
+      over: e > 180,
+      overText: '+' + fmt(Math.max(0, e - 180)) + ' 초과',
+    };
+    const srcBtn = {
+      pressed: src,
+      bg: src ? '#FFFFFF' : 'transparent',
+      fg: src ? '#17181C' : '#FFFFFF',
+      bd: src ? '#FFFFFF' : 'rgba(255,255,255,0.45)',
+    };
+
+    const tick = st.syncTick;
+    const bars = [
+      { label: '과목', total: 67, unit: '개', rate: 8 },
+      { label: '과제', total: 312, unit: '개', rate: 6.5 },
+      { label: '제출물', total: 158, unit: '개', rate: 5.5 },
+      { label: '주차 구성', total: 41, unit: '개 과목', rate: 5 },
+    ].map((b) => {
+      const pct = Math.min(100, Math.round(tick * b.rate));
+      return { label: b.label, pct, count: Math.round((b.total * pct) / 100) + b.unit, done: pct >= 100 };
+    });
+    const syncDone = tick >= 20;
+
+    const s = {
+      connect,
+      app: !connect,
+      start: sc === 'start',
+      school: sc === 'school',
+      consent: sc === 'consent',
+      sync: sc === 'sync',
+      home: sc === 'home',
+      course: sc === 'course',
+      make: sc === 'make',
+    };
+
+    const onHome = sc === 'home';
+    const menu = {
+      homeCur: onHome ? 'page' : 'false',
+      homeBg: onHome ? '#E8EEFC' : 'transparent',
+      homeFg: onHome ? '#1B3E9C' : '#17181C',
+      homeFw: onHome ? '700' : '500',
+      courseCur: onHome ? 'false' : 'page',
+      courseBg: onHome ? 'transparent' : '#E8EEFC',
+      courseFg: onHome ? '#17181C' : '#1B3E9C',
+      courseFw: onHome ? '500' : '700',
+    };
+    const page = { title: onHome ? '홈' : '학기·과목 · 2026년 2학기' };
+
+    const badge = (kind) => {
+      if (kind === 'canvas') return { bLabel: 'Canvas API', bBg: '#EEF0F3', bFg: '#444B5A', bBd: '#C9CED8' };
+      if (kind === 'damoa') return { bLabel: '다모아', bBg: '#E8EEFC', bFg: '#1B3E9C', bBd: '#C3D0F2' };
+      return { bLabel: '직접 입력', bBg: '#FCEFE3', bFg: '#8A3F07', bBd: '#F2CFAE' };
+    };
+
+    const smp = this.samples();
+    const files = st.files;
+    const valid = this.validCards();
+    const nCards = valid.length;
+    const note = files.filter((f) => f.week === 9)[0];
+    const quizMeta = st.quizCount > 0 ? '퀴즈 ' + st.quizCount + '회 · 최근 ' + st.quizLast : '퀴즈 아직 안 풂';
+    const vocabName = st.vocabTitle.trim() || '제목 없는 단어장';
+    const flowName = st.flowTitle.trim() || '제목 없는 순서도';
+
+    const topics = ['강의 소개와 집합의 기초', '집합의 연산', '집합과 증명', '명제', '명제와 논리', '술어와 한정기호', '증명 방법', '중간고사', '관계와 함수', '함수의 합성과 역함수', '수열과 귀납법', '경우의 수', '그래프', '트리', '기말고사'];
+    const ecount = [2, 3, 3, 2, 3, 3, 2, 1, 3, 2, 2, 2, 2, 2, 1];
+    const chipOf = (kind, text, isNew) => Object.assign(
+      { text, isNote: kind === 'note', isVocab: kind === 'vocab', isFlow: kind === 'flow', isNew, src },
+      badge(kind === 'note' ? 'self' : 'damoa')
+    );
+    const weeks = topics.map((topic, i) => {
+      const w = i + 1;
+      const chips = [];
+      if (w === 3) chips.push(chipOf('note', '3주차_집합_정리.pdf', false));
+      if (w === 5) chips.push(chipOf('vocab', '단어장 · 명제와 논리 · 카드 12', false));
+      files.filter((f) => f.week === w).forEach((f) => chips.push(chipOf('note', f.name, true)));
+      if (w === 9 && st.vocabSaved) chips.push(chipOf('vocab', '단어장 · ' + vocabName + ' · 카드 ' + nCards, true));
+      if (w === 9 && st.flowSaved) chips.push(chipOf('flow', '순서도 · ' + flowName, true));
+      const now = w === 9;
+      return {
+        id: 'week-' + w,
+        label: w + '주차',
+        topic,
+        ecount: 'eClass 항목 ' + ecount[i] + '개',
+        eclassLabel: w + '주차 eClass에서 열기',
+        isNow: now,
+        bd: now ? '#2350C8' : '#DEDED7',
+        bw: now ? '2px' : '1px',
+        chips,
+        hasChips: chips.length > 0,
+        showMsg: st.eclassWeek === w,
+        src,
+        openEclass: () => this.upd({ eclassWeek: w }),
+        make: () => this.nav({ screen: 'make', tool: 'pick', quizOn: false }),
+      };
+    });
+
+    const u = {
+      closed: !st.uploadOpen,
+      choose: st.uploadOpen && !st.picked && !st.added,
+      classify: st.uploadOpen && !!st.picked,
+      done: st.uploadOpen && !st.picked && !!st.added,
+    };
+    const samples = ['pdf', 'jpg'].map((k) => {
+      const isUp = files.some((f) => f.key === k);
+      return {
+        name: smp[k].name,
+        size: smp[k].size,
+        disabled: isUp,
+        state: isUp ? '이미 올림' : '고르기',
+        stateFg: isUp ? '#63666E' : '#2350C8',
+        bg: isUp ? '#EFEFEA' : '#FFFFFF',
+        fg: isUp ? '#63666E' : '#17181C',
+        pick: () => this.upd({ picked: k, otherWeek: false, classWeek: 9, added: null }),
+      };
+    });
+    const pickedS = smp[st.picked] || smp.pdf;
+    const cls = {
+      name: pickedS.name,
+      size: pickedS.size,
+      reasons: pickedS.reasons.map((r) => ({ text: r })),
+      other: st.otherWeek,
+      notOther: !st.otherWeek,
+      week: String(st.classWeek),
+    };
+    const added = st.added
+      ? { name: st.added.name, week: st.added.week, fixed: st.added.fixed, kept: !st.added.fixed }
+      : { name: '', week: 9, fixed: false, kept: true };
+    const up = {
+      open: () => this.upd({ uploadOpen: true, picked: '', added: null, otherWeek: false, classWeek: 9 }),
+      close: () => this.upd({ uploadOpen: false, picked: '', added: null, otherWeek: false, classWeek: 9 }),
+      confirm: () => this.confirmUpload(),
+      other: () => this.upd({ otherWeek: true }),
+      cancelOther: () => this.upd({ otherWeek: false, classWeek: 9 }),
+      again: () => this.upd({ picked: '', added: null, otherWeek: false, classWeek: 9 }),
+    };
+
+    const tabDefs = [['week', '주차'], ['assign', '과제'], ['mine', '내 자료'], ['outputs', '산출물']];
+    const tabs = tabDefs.map((d) => {
+      const on = st.tab === d[0];
+      return {
+        id: 'tab-' + d[0],
+        label: d[1],
+        sel: on,
+        bd: on ? '#2350C8' : 'transparent',
+        fg: on ? '#1B3E9C' : '#4A4D55',
+        fw: on ? '700' : '500',
+        pick: () => this.nav({ tab: d[0] }),
+      };
+    });
+    const t = { week: st.tab === 'week', assign: st.tab === 'assign', mine: st.tab === 'mine', outputs: st.tab === 'outputs' };
+
+    const mine = files
+      .map((f) => Object.assign({ name: f.name, meta: f.week + '주차 · 11월 2일 올림 · ' + f.size, isNew: true, src }, badge('self')))
+      .concat([Object.assign({ name: '3주차_집합_정리.pdf', meta: '3주차 · 9월 22일 올림 · 1.6MB', isNew: false, src }, badge('self'))]);
+
+    const outItems = [];
+    if (st.vocabSaved) {
+      outItems.push({ week: 9, kind: 'vocab', type: '단어장', title: vocabName, meta: '카드 ' + nCards + ' · ' + quizMeta, isNew: true, open: () => this.nav({ screen: 'make', tool: 'vocab', quizOn: false }) });
+    }
+    if (st.flowSaved) {
+      outItems.push({ week: 9, kind: 'flow', type: '순서도', title: flowName, meta: '단계 ' + st.steps.filter((x) => x.text.trim()).length + '개', isNew: true, open: () => this.nav({ screen: 'make', tool: 'flow', quizOn: false }) });
+    }
+    files.forEach((f) => {
+      outItems.push({ week: f.week, kind: 'note', type: '필기', title: f.name, meta: '11월 2일 올림 · ' + f.size, isNew: true, open: null });
+    });
+    outItems.push({ week: 5, kind: 'vocab', type: '단어장', title: '명제와 논리', meta: '카드 12', isNew: false, open: null });
+    outItems.push({ week: 3, kind: 'note', type: '필기', title: '3주차_집합_정리.pdf', meta: '9월 22일 올림 · 1.6MB', isNew: false, open: null });
+    const groups = [];
+    for (let w = 15; w >= 1; w -= 1) {
+      const its = outItems.filter((x) => x.week === w);
+      if (its.length) {
+        groups.push({
+          label: w + '주차 · ' + topics[w - 1],
+          isNow: w === 9,
+          items: its.map((x) => Object.assign({
+            title: x.title,
+            meta: x.meta,
+            type: x.type,
+            isNote: x.kind === 'note',
+            isVocab: x.kind === 'vocab',
+            isFlow: x.kind === 'flow',
+            isNew: x.isNew,
+            canOpen: !!x.open,
+            open: x.open || (() => {}),
+            openLabel: x.title + ' 열기',
+            src,
+          }, badge(x.kind === 'note' ? 'self' : 'damoa'))),
+        });
+      }
+    }
+    const nOutputs = 1 + (st.vocabSaved ? 1 : 0) + (st.flowSaved ? 1 : 0);
+    const nMine = 1 + files.length;
+    const out = { total: outItems.length, outputs: nOutputs, mine: nMine };
+    const newCount = files.length + (st.vocabSaved ? 1 : 0) + (st.flowSaved ? 1 : 0);
+    const dm = { mine: nMine, outputs: nOutputs, hasNew: newCount > 0, newText: '이번 주 새로 쌓인 것 ' + newCount + '개' };
+
+    const m = {
+      pick: st.tool === 'pick',
+      notPick: st.tool !== 'pick',
+      vocab: st.tool === 'vocab' && !st.quizOn,
+      quiz: st.tool === 'vocab' && st.quizOn,
+      flow: st.tool === 'flow',
+    };
+    const toolBtn = (k) => {
+      const on = st.tool === k;
+      return {
+        on,
+        bg: on ? '#E8EEFC' : '#FFFFFF',
+        fg: on ? '#1B3E9C' : '#17181C',
+        bd: on ? '#2350C8' : '#DEDED7',
+        go: () => this.nav({ tool: k, quizOn: false }),
+      };
+    };
+    const tt = { vocab: toolBtn('vocab'), flow: toolBtn('flow') };
+
+    const cards = st.cards.map((c, i) => ({
+      num: i + 1,
+      termId: 'term-' + c.id,
+      defId: 'def-' + c.id,
+      termLabel: '카드 ' + (i + 1) + ' 용어',
+      defLabel: '카드 ' + (i + 1) + ' 뜻',
+      removeLabel: '카드 ' + (i + 1) + ' 삭제',
+      term: c.term,
+      def: c.def,
+      ai: c.ai,
+      onTerm: (ev) => this.updateCard(c.id, 'term', ev.target.value),
+      onDef: (ev) => this.updateCard(c.id, 'def', ev.target.value),
+      remove: () => this.removeCard(c.id),
+    }));
+    const vocab = {
+      count: st.cards.length,
+      tooFew: nCards < 4,
+      quizFg: nCards < 4 ? '#63666E' : '#17181C',
+    };
+    const ai = {
+      can: !st.aiUsed && !!note,
+      used: st.aiUsed,
+      noNote: !st.aiUsed && !note,
+      disabled: st.aiUsed || !note,
+      noteName: note ? note.name : '',
+      bg: st.aiUsed || !note ? '#EFEFEA' : '#FFFFFF',
+      fg: st.aiUsed || !note ? '#63666E' : '#17181C',
+    };
+    const q = this.quizView(valid);
+
+    const isQ = (x) => /[?？]\s*$/.test(x);
+    const fsteps = st.steps.map((x, i) => ({
+      id: 'step-' + x.id,
+      num: i + 1,
+      text: x.text,
+      label: '단계 ' + (i + 1),
+      removeLabel: '단계 ' + (i + 1) + ' 삭제',
+      onText: (ev) => this.updateStep(x.id, ev.target.value),
+      remove: () => this.removeStep(x.id),
+    }));
+    const filled = st.steps.filter((x) => x.text.trim());
+    const nodes = filled.map((x, i) => {
+      const dec = isQ(x.text);
+      const edge = (i === 0 || i === filled.length - 1) && !dec;
+      const prevQ = i > 0 && isQ(filled[i - 1].text);
+      return {
+        text: x.text,
+        notFirst: i > 0,
+        yesText: prevQ ? '예' : '',
+        isDecision: dec,
+        bg: dec ? '#E8EEFC' : edge ? '#EFEFEA' : '#FFFFFF',
+        fg: dec ? '#1B3E9C' : '#17181C',
+        bd: dec ? '#2350C8' : '#DEDED7',
+        radius: edge ? '999px' : '8px',
+      };
+    });
+    const flow = { count: filled.length, empty: filled.length === 0 };
+
+    const toast = { on: !!st.toast, text: st.toast };
+
+    const go = {
+      start: () => this.nav({ screen: 'start' }),
+      school: () => this.nav({ screen: 'school' }),
+      consent: () => this.nav({ screen: 'consent' }),
+      sync: () => this.startSync(),
+      home: () => this.nav({ screen: 'home', syncTick: 20 }),
+      course: () => this.nav({ screen: 'course', tab: 'week' }),
+      courseUpload: () => this.nav({ screen: 'course', tab: 'week', uploadOpen: true, picked: '', added: null, otherWeek: false, classWeek: 9 }),
+      make: () => this.nav({ screen: 'make', tool: 'pick', quizOn: false }),
+      makeVocab: () => this.nav({ screen: 'make', tool: 'vocab', quizOn: false }),
+      makeFlow: () => this.nav({ screen: 'make', tool: 'flow', quizOn: false }),
+      outputs: () => this.nav({ screen: 'course', tab: 'outputs' }),
+    };
+
+    return {
+      rootRef: this.setRoot || (this.setRoot = (el) => { this.rootEl = el; }),
+      s,
+      src,
+      steps,
+      timer,
+      srcBtn,
+      bars,
+      sync: { done: syncDone, running: !syncDone },
+      menu,
+      page,
+      go,
+      dm,
+      tabs,
+      t,
+      weeks,
+      u,
+      up,
+      samples,
+      cls,
+      added,
+      mine,
+      groups,
+      out,
+      m,
+      tt,
+      vocabTitle: st.vocabTitle,
+      cards,
+      vocab,
+      ai,
+      q,
+      flowTitle: st.flowTitle,
+      stepDraft: st.stepDraft,
+      fsteps,
+      nodes,
+      flow,
+      toast,
+      toggleSrc: () => this.upd({ showSrc: !st.showSrc }),
+      reset: () => this.resetAll(),
+      onWeekSelect: (ev) => this.upd({ classWeek: parseInt(ev.target.value, 10) || 9 }),
+      onVocabTitle: (ev) => this.upd({ vocabTitle: ev.target.value }),
+      addCard: () => this.addCard(),
+      importAi: () => this.importAi(),
+      startQuiz: () => this.startQuiz(null),
+      saveVocab: () => this.upd({ vocabSaved: true, toast: '이산수학 · 9주차에 저장했어요' }),
+      quizNext: () => this.nextQuestion(),
+      retryWrong: () => this.startQuiz(st.quizAnswers.filter((a) => !a.ok).map((a) => a.id)),
+      retryAll: () => this.startQuiz(null),
+      backToVocab: () => this.nav({ quizOn: false }),
+      onFlowTitle: (ev) => this.upd({ flowTitle: ev.target.value }),
+      onStepDraft: (ev) => this.upd({ stepDraft: ev.target.value }),
+      onStepKey: (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          this.addStep();
+        }
+      },
+      addStep: () => this.addStep(),
+      saveFlow: () => this.upd({ flowSaved: true, toast: '이산수학 · 9주차에 저장했어요' }),
+    };
+  }
+}
+</script>
+</body>
+</html>

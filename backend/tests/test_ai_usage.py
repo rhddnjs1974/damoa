@@ -1,0 +1,157 @@
+"""AI 호출 기록(M4) 테스트: call_llm은 성공·실패 모두 ai_usage_logs에 한 행을 남긴다."""
+
+from __future__ import annotations
+
+import ast
+import logging
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+import sqlalchemy as sa
+from sqlalchemy.orm import Session
+
+from app.domain.models import AiUsageLog, User
+from app.domain.services.ai_usage import call_llm
+from app.integrations.llm.base import LlmClient, LlmError, LlmResult
+from app.integrations.llm.fake import FakeLlmClient
+from app.integrations.llm.usage import (
+    MODEL_PRICES,
+    ModelPrice,
+    compute_cost,
+    estimate_cost,
+    load_price_table,
+)
+
+# 테스트 전용 단가(실제 가격 아님)
+TEST_PRICE = ModelPrice(
+    input_usd_per_mtok=Decimal("1.00"),
+    output_usd_per_mtok=Decimal("2.00"),
+    source="테스트용 가짜 단가",
+    checked_on="2026-10-29",
+)
+TEST_PRICES = load_price_table({("fake", "fake-model"): TEST_PRICE})
+
+SECRET_PROMPT = "비밀 프롬프트 원문 FAKE-PROMPT-123"
+
+
+@pytest.fixture
+def user(session: Session) -> User:
+    row = User(display_name="테스트학생")
+    session.add(row)
+    session.commit()
+    return row
+
+
+def logs(session: Session) -> list[AiUsageLog]:
+    session.expire_all()
+    return list(session.scalars(sa.select(AiUsageLog).order_by(AiUsageLog.created_at)))
+
+
+def test_fake_client_matches_protocol() -> None:
+    assert isinstance(FakeLlmClient(), LlmClient)
+
+
+def test_success_writes_row_with_tokens_cost_and_latency(session: Session, user: User) -> None:
+    client = FakeLlmClient(reply="답", input_tokens=1000, output_tokens=200, request_id="req-1")
+
+    result = call_llm(session, client, feature="vocab_quiz", user_id=user.id, prompt=SECRET_PROMPT, prices=TEST_PRICES)
+
+    assert result.text == "답"
+    [row] = logs(session)
+    assert (row.user_id, row.feature, row.provider, row.model) == (user.id, "vocab_quiz", "fake", "fake-model")
+    assert (row.input_tokens, row.output_tokens) == (1000, 200)
+    # 1000 × $1/1M + 200 × $2/1M = 0.001 + 0.0004
+    assert Decimal(str(row.cost_usd)).quantize(Decimal("0.000001")) == Decimal("0.001400")
+    assert row.success is True and row.error is None
+    assert row.latency_ms is not None and row.latency_ms >= 0
+    assert row.request_id == "req-1"
+    assert client.calls[0]["prompt"] == SECRET_PROMPT
+    # 프롬프트·응답 원문은 저장하지 않는다
+    assert SECRET_PROMPT not in repr(
+        [tuple(r) for r in session.execute(sa.select(AiUsageLog.__table__))]
+    )
+
+
+def test_failure_writes_row_and_reraises_even_if_caller_rolls_back(session: Session, user: User) -> None:
+    client = FakeLlmClient(error=LlmError("제공사 오류", input_tokens=30, request_id="req-err"))
+
+    with pytest.raises(LlmError):
+        call_llm(session, client, feature="classify_file", user_id=user.id, prompt=SECRET_PROMPT, prices=TEST_PRICES)
+    session.rollback()  # 호출자가 자기 작업을 되돌려도 기록은 남아야 한다
+
+    [row] = logs(session)
+    assert row.success is False
+    assert row.error == "LlmError"  # 종류만(메시지·프롬프트 없음)
+    assert (row.input_tokens, row.output_tokens) == (30, 0)
+    assert Decimal(str(row.cost_usd)).quantize(Decimal("0.000001")) == Decimal("0.000030")
+    assert row.request_id == "req-err" and row.latency_ms is not None
+
+
+def test_non_llm_exception_is_also_logged(session: Session, user: User) -> None:
+    client = FakeLlmClient(error=TimeoutError("시간 초과"))
+    with pytest.raises(TimeoutError):
+        call_llm(session, client, feature="vocab_quiz", user_id=None, prompt="p", prices=TEST_PRICES)
+    [row] = logs(session)
+    assert (row.success, row.error, row.input_tokens, row.user_id) == (False, "TimeoutError", 0, None)
+
+
+def test_unknown_model_cost_is_null_with_warning(
+    session: Session, user: User, caplog: pytest.LogCaptureFixture
+) -> None:
+    client = FakeLlmClient(model="unpriced-model", input_tokens=500, output_tokens=50)
+
+    with caplog.at_level(logging.WARNING, logger="app.domain.services.ai_usage"):
+        call_llm(session, client, feature="vocab_quiz", user_id=user.id, prompt="p", prices=TEST_PRICES)
+
+    [row] = logs(session)
+    assert row.cost_usd is None  # 0이나 추정값이 아니다
+    assert (row.input_tokens, row.output_tokens, row.success) == (500, 50, True)
+    assert any("단가 미확인" in r.getMessage() and "unpriced-model" in r.getMessage() for r in caplog.records)
+
+
+def test_default_price_table_has_no_invented_prices(session: Session, user: User) -> None:
+    # 기본 단가표는 자리 표시뿐 → 어떤 모델도 비용이 계산되지 않는다(NULL)
+    assert all(price is None for price in MODEL_PRICES.values())
+    call_llm(session, FakeLlmClient(), feature="vocab_quiz", user_id=user.id, prompt="안녕 하세요")
+    [row] = logs(session)
+    assert row.cost_usd is None and row.input_tokens == 2
+
+
+def test_commit_false_only_flushes(session: Session, user: User) -> None:
+    call_llm(session, FakeLlmClient(), feature="vocab_quiz", user_id=user.id, prompt="p",
+             prices=TEST_PRICES, commit=False)
+    session.rollback()
+    assert logs(session) == []  # 호출자가 commit하지 않으면 남지 않는다(문서화된 동작)
+
+
+def test_feature_is_required(session: Session, user: User) -> None:
+    client = FakeLlmClient()
+    with pytest.raises(ValueError):
+        call_llm(session, client, feature="  ", user_id=user.id, prompt="p")
+    assert client.calls == []
+
+
+def test_cost_math_and_validation() -> None:
+    assert compute_cost(TEST_PRICE, 0, 0) == Decimal("0.000000")
+    assert compute_cost(TEST_PRICE, 1_000_000, 1_000_000) == Decimal("3.000000")
+    assert compute_cost(TEST_PRICE, 1, 0) == Decimal("0.000001")  # 반올림(0.000001)
+    assert estimate_cost(TEST_PRICES, "fake", "other", 10, 10) is None
+    with pytest.raises(ValueError):
+        ModelPrice(Decimal("1"), Decimal("1"), source="", checked_on="2026-10-29")  # 출처 필수
+    with pytest.raises(ValueError):
+        LlmResult(text="x", input_tokens=-1, output_tokens=0, model="m")
+
+
+def test_llm_integration_package_does_not_touch_db() -> None:
+    """경계 규칙: integrations/llm은 DB·ORM·domain을 import하지 않는다."""
+    package = Path(__file__).resolve().parent.parent / "app" / "integrations" / "llm"
+    for path in package.glob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            names: list[str] = []
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                names = [node.module]
+            for name in names:
+                assert not name.startswith(("sqlalchemy", "app.db", "app.domain")), f"{path.name}: {name}"

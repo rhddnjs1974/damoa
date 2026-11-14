@@ -1,0 +1,69 @@
+"""파일 메타데이터와 제출물-파일 연결.
+
+- 실물은 STORAGE_DIR 아래에 저장하고 DB에는 storage_key(상대 경로)만 둔다.
+- LMS 다운로드 URL은 저장하지 않는다: 서명(verifier)이 붙어 있고 만료되며, 그 자체가 접근 권한이다.
+  다시 받아야 하면 동기화 때 LMS API로 새 URL을 받는다.
+- M4 저장 용량 비용은 실물이 있는 파일(storage_key가 있는 행)의 size_bytes 합으로 계산한다.
+"""
+
+import uuid
+from typing import TYPE_CHECKING
+
+import sqlalchemy as sa
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db import Base
+from app.domain.models.base import CreatedAtMixin, IdMixin, TimestampMixin, enum_type
+from app.domain.models.enums import FileOrigin, Source
+
+if TYPE_CHECKING:
+    from app.domain.models.academic import Course, Term
+    from app.domain.models.projects import Project
+
+
+class File(IdMixin, TimestampMixin, Base):
+    """업로드·동기화된 파일 한 개. course_id·week_no는 현재(사용자가 확정한) 분류 결과다."""
+
+    __tablename__ = "files"
+    __table_args__ = (
+        sa.UniqueConstraint("user_id", "source", "external_id"),
+        sa.Index("ix_files_user_sha256", "user_id", "sha256"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id", ondelete="CASCADE"))
+    origin: Mapped[FileOrigin] = mapped_column(enum_type(FileOrigin))
+    filename: Mapped[str] = mapped_column(sa.String(255))  # 표시용 파일 이름
+    content_type: Mapped[str | None] = mapped_column(sa.String(255))
+    size_bytes: Mapped[int | None] = mapped_column(sa.BigInteger)
+    storage_key: Mapped[str | None] = mapped_column(sa.String(512))  # 실물을 받지 않았으면 None
+    source: Mapped[Source] = mapped_column(enum_type(Source), default=Source.MANUAL)
+    external_id: Mapped[str | None] = mapped_column(sa.String(64))  # LMS 첨부 id
+    sha256: Mapped[str | None] = mapped_column(sa.String(64))  # 중복 업로드 확인용(hex)
+    course_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("courses.id", ondelete="SET NULL"), index=True
+    )
+    term_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("terms.id", ondelete="SET NULL"), index=True
+    )
+    week_no: Mapped[int | None] = mapped_column(sa.Integer)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("projects.id", ondelete="SET NULL"), index=True
+    )
+
+    course: Mapped["Course | None"] = relationship()
+    term: Mapped["Term | None"] = relationship()
+    project: Mapped["Project | None"] = relationship()
+
+
+class SubmissionFile(IdMixin, CreatedAtMixin, Base):
+    """제출물과 첨부 파일의 연결(다대다). 보통은 Submission.files로 다룬다."""
+
+    __tablename__ = "submission_files"
+    __table_args__ = (sa.UniqueConstraint("submission_id", "file_id"),)
+
+    submission_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("submissions.id", ondelete="CASCADE")
+    )
+    file_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("files.id", ondelete="CASCADE"), index=True
+    )
