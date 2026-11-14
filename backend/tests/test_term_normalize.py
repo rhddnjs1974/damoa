@@ -196,3 +196,29 @@ def test_split_section(course_name: str | None, base: str, section: str | None) 
 )
 def test_parse_week_no(text: str | None, week: int | None) -> None:
     assert parse_week_no(text) == week
+
+
+# --- pick_current_term ------------------------------------------------------
+
+from datetime import UTC, datetime  # noqa: E402
+
+from app.domain.normalize import UNKNOWN_TERM_SORT_KEY, pick_current_term  # noqa: E402
+
+
+def _d(y: int, m: int, d: int) -> datetime:
+    return datetime(y, m, d, tzinfo=UTC)
+
+
+def test_pick_current_term_prefers_ongoing_then_latest_started_then_name_order() -> None:
+    terms = [
+        ("2026-1", _d(2026, 3, 1), _d(2026, 6, 30), 20261),
+        ("2026-summer", _d(2026, 6, 22), _d(2026, 8, 10), 20262),
+        ("2026-2", _d(2026, 9, 1), _d(2026, 12, 31), 20263),
+        ("default", _d(2000, 1, 1), None, UNKNOWN_TERM_SORT_KEY),
+    ]
+    assert pick_current_term(terms, _d(2026, 11, 14)) == "2026-2"
+    assert pick_current_term(terms, _d(2026, 6, 25)) == "2026-summer"  # 겹치면 늦게 시작한 학기
+    assert pick_current_term(terms, _d(2026, 8, 20)) == "2026-summer"  # 방학 중 → 가장 최근에 시작한 학기
+    assert pick_current_term(terms, _d(2025, 1, 1)) is None  # 시작한 학기 없음
+    assert pick_current_term([("a", None, None, 20251), ("b", None, None, 20263)], _d(2026, 1, 1)) == "b"
+    assert pick_current_term([("default", None, None, UNKNOWN_TERM_SORT_KEY)], _d(2026, 1, 1)) is None

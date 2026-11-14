@@ -1,0 +1,126 @@
+"""학기별 과목 목록 API.
+
+GET /api/terms  학기(최근 학기 먼저) → 과목. 연도를 모르는 학기("기본 학기")와 학기 없는 과목은 맨 뒤.
+과목마다 과제·주차 개수와, 과제·주차를 한 번이라도 가져왔는지(details_synced)를 함께 준다.
+details_synced가 False면 개수 0은 "없음"이 아니라 "아직 안 가져옴"이다(이번 학기만 동기화한 경우).
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import sqlalchemy as sa
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_demo
+from app.db import get_session
+from app.domain.models import Assignment, Course, CourseModule, LmsConnection, SyncRun, SyncStatus, Term, User, utcnow
+from app.domain.normalize import UNKNOWN_TERM_SORT_KEY, pick_current_term
+
+router = APIRouter(tags=["courses"])
+
+NO_TERM_NAME = "학기 정보 없음"
+
+
+class CourseOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    section: str | None
+    course_code: str | None
+    lms_state: str | None
+    assignment_count: int
+    module_count: int
+    details_synced: bool
+
+
+class TermOut(BaseModel):
+    id: uuid.UUID | None  # None = 학기 없는 과목 묶음
+    name: str
+    year: int | None
+    season: str | None
+    is_current: bool
+    courses: list[CourseOut]
+
+
+class TermsOut(BaseModel):
+    terms: list[TermOut]
+    course_count: int
+
+
+def _synced_course_ids(session: Session, user: User) -> set[str]:
+    """과제·주차 단계를 성공적으로 거친 적이 있는 과목의 LMS id.
+
+    실패(FAILED)한 실행도 본다. 과목 단위로 commit하므로, 도중에 인증이 만료돼도 앞서 끝난 과목은
+    저장돼 있고 details.courses에 그 과목들만 들어 있다.
+    """
+    rows = session.scalars(
+        sa.select(SyncRun.details).where(SyncRun.user_id == user.id, SyncRun.status != SyncStatus.RUNNING)
+    ).all()
+    synced: set[str] = set()
+    for details in rows:
+        for course in (details or {}).get("courses", []):
+            if course.get("assignment_count") is not None or course.get("module_count") is not None:
+                synced.add(str(course.get("external_id")))
+    return synced
+
+
+def _counts(session: Session, column: Any, model: Any, user: User) -> dict[uuid.UUID, int]:
+    query = (
+        sa.select(column, sa.func.count())
+        .select_from(model)
+        .join(Course, Course.id == column)
+        .where(Course.user_id == user.id)
+        .group_by(column)
+    )
+    return {course_id: count for course_id, count in session.execute(query).all()}
+
+
+@router.get("/terms", response_model=TermsOut)
+def list_terms(
+    session: Session = Depends(get_session),
+    demo: tuple[User, LmsConnection] = Depends(get_demo),
+) -> TermsOut:
+    user, _ = demo
+    terms = session.scalars(sa.select(Term).where(Term.user_id == user.id)).all()
+    courses = session.scalars(sa.select(Course).where(Course.user_id == user.id).order_by(Course.name)).all()
+    assignment_counts = _counts(session, Assignment.course_id, Assignment, user)
+    module_counts = _counts(session, CourseModule.course_id, CourseModule, user)
+    synced = _synced_course_ids(session, user)
+
+    current = pick_current_term([(t.id, t.start_at, t.end_at, t.sort_key) for t in terms], utcnow())
+
+    by_term: dict[uuid.UUID | None, list[CourseOut]] = {}
+    for course in courses:
+        by_term.setdefault(course.term_id, []).append(
+            CourseOut(
+                id=course.id,
+                name=course.name,
+                section=course.section,
+                course_code=course.course_code,
+                lms_state=course.lms_state,
+                assignment_count=assignment_counts.get(course.id, 0),
+                module_count=module_counts.get(course.id, 0),
+                details_synced=(course.external_id or "") in synced,
+            )
+        )
+
+    # 최근 학기 먼저, 연도를 모르는 학기는 그 뒤, 학기 없는 과목은 맨 끝
+    ordered = sorted(terms, key=lambda t: (t.sort_key == UNKNOWN_TERM_SORT_KEY, -t.sort_key, t.name))
+    out = [
+        TermOut(
+            id=t.id,
+            name=t.name,
+            year=t.year,
+            season=str(t.season) if t.season is not None else None,
+            is_current=t.id == current,
+            courses=by_term[t.id],
+        )
+        for t in ordered
+        if by_term.get(t.id)
+    ]
+    if by_term.get(None):
+        out.append(TermOut(id=None, name=NO_TERM_NAME, year=None, season=None, is_current=False, courses=by_term[None]))
+    return TermsOut(terms=out, course_count=len(courses))

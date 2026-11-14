@@ -14,7 +14,10 @@ LMS가 주는 원문 문자열을 공통 모델 값으로 바꾼다. 외부 라�
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime
+from typing import TypeVar
 
 from app.domain.models.enums import Season
 
@@ -28,6 +31,8 @@ SEASON_ORDER: dict[Season, int] = {
 
 # 어떤 실제 학기(연도*10+순서, 최대 21009)보다 크다
 UNKNOWN_TERM_SORT_KEY = 99_999
+
+T = TypeVar("T")
 
 # 주차로 인정하는 범위(0주차 = 오리엔테이션)
 MIN_WEEK_NO = 0
@@ -170,3 +175,26 @@ def parse_week_no(text: str | None) -> int | None:
     if not candidates:
         return None
     return min(candidates)[1]
+
+
+def pick_current_term(
+    terms: Iterable[tuple[T, datetime | None, datetime | None, int]], now: datetime
+) -> T | None:
+    """(학기, 시작, 끝, sort_key) 목록에서 '이번 학기'를 고른다. 고를 수 없으면 None.
+
+    1. 오늘이 기간 안인 학기(여럿이면 가장 늦게 시작한 것)
+    2. 이미 시작한 학기 중 가장 최근 것(방학 중)
+    3. 날짜가 하나도 없으면 이름으로 계산한 sort_key가 가장 큰 것
+    연도를 모르는 학기("기본 학기" 등, sort_key = UNKNOWN_TERM_SORT_KEY)는 고르지 않는다.
+    """
+    rows = [row for row in terms if row[3] != UNKNOWN_TERM_SORT_KEY]
+    dated = [row for row in rows if row[1] is not None]
+    ongoing = [row for row in dated if row[1] <= now and (row[2] is None or now <= row[2])]  # type: ignore[operator]
+    if ongoing:
+        return max(ongoing, key=lambda row: row[1])[0]  # type: ignore[arg-type,return-value]
+    started = [row for row in dated if row[1] <= now]  # type: ignore[operator]
+    if started:
+        return max(started, key=lambda row: row[1])[0]  # type: ignore[arg-type,return-value]
+    if rows and not dated:
+        return max(rows, key=lambda row: row[3])[0]
+    return None

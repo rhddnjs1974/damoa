@@ -47,6 +47,12 @@ class Settings(BaseSettings):
         for prefix in ("postgresql://", "postgres://"):
             if value.startswith(prefix):
                 return "postgresql+pg8000://" + value[len(prefix):]
+        # SQLite 상대 경로는 실행 위치가 아니라 backend/ 기준으로 고정한다
+        # (저장소 루트에서 서버를 띄우면 빈 DB 파일이 새로 생기는 문제 방지)
+        if value.startswith("sqlite:///"):
+            path = value[len("sqlite:///"):]
+            if path and path != ":memory:" and not path.startswith("/") and not Path(path).is_absolute():
+                return "sqlite:///" + (BACKEND_DIR / path).resolve().as_posix()
         return value
 
     @field_validator("CANVAS_ACCESS_TOKEN", "CANVAS_SESSION_COOKIE", "LLM_MODEL")

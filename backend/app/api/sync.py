@@ -1,0 +1,221 @@
+"""LMS 동기화 API.
+
+- POST /api/sync      동기화 시작. 바로 202와 실행 기록 id를 돌려주고, 실제 동기화는 응답 뒤 백그라운드에서 돈다.
+- GET  /api/sync      연동 상태와 가장 최근 실행 기록(화면이 진행 상황을 볼 때 주기적으로 부른다).
+- GET  /api/sync/runs/{id}  실행 기록 하나.
+
+범위: current_term(기본, 수동 버튼) / all(전체 학기, 11/14 실측 약 70초).
+한 사용자에게 동시에 두 개를 돌리지 않는다(409). 서버가 도중에 꺼져 RUNNING으로 남은 기록은
+STALE_AFTER가 지나면 실패로 정리한다.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import uuid
+from datetime import datetime, timedelta
+from typing import Any
+
+import sqlalchemy as sa
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.api.deps import (
+    AdapterFactory,
+    SessionFactory,
+    get_adapter_factory,
+    get_demo,
+    get_lms_configured,
+    get_session_factory,
+)
+from app.db import get_session
+from app.domain.models import LmsConnection, SyncRun, SyncStatus, User, utcnow
+from app.domain.services.lms_sync import SyncScope, sync
+from app.integrations.lms.base import LmsAdapter, LmsAuthError
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/sync", tags=["sync"])
+
+STALE_AFTER = timedelta(minutes=15)
+STALE_MESSAGE = "서버가 동기화 도중 멈춰 실패로 처리했습니다"
+_start_lock = threading.Lock()  # "실행 중인지 확인 → 새 기록 생성"을 한 번에(같은 프로세스 안)
+
+
+class SyncRequest(BaseModel):
+    scope: SyncScope = SyncScope.CURRENT_TERM
+
+
+class SyncRunOut(BaseModel):
+    id: uuid.UUID
+    status: SyncStatus
+    scope: str | None
+    current_term: str | None
+    started_at: datetime
+    finished_at: datetime | None
+    course_count: int
+    detail_course_count: int | None
+    assignment_count: int
+    module_count: int
+    error_count: int
+
+
+class SyncStateOut(BaseModel):
+    configured: bool  # .env에 토큰·쿠키가 있는지
+    connection_status: str
+    last_synced_at: datetime | None
+    last_error: str | None
+    has_full_sync: bool  # 전체 학기 동기화를 한 번이라도 끝냈는지
+    run: SyncRunOut | None
+
+
+def _run_out(run: SyncRun) -> SyncRunOut:
+    details: dict[str, Any] = run.details or {}
+    return SyncRunOut(
+        id=run.id,
+        status=run.status,
+        scope=details.get("scope"),
+        current_term=details.get("current_term"),
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        course_count=run.course_count or 0,
+        detail_course_count=details.get("detail_course_count"),
+        assignment_count=run.assignment_count or 0,
+        module_count=run.module_count or 0,
+        error_count=len(run.errors or []),
+    )
+
+
+def _latest_run(session: Session, user: User) -> SyncRun | None:
+    query = sa.select(SyncRun).where(SyncRun.user_id == user.id).order_by(SyncRun.started_at.desc()).limit(1)
+    return session.scalars(query).first()
+
+
+def _expire_stale(session: Session, user: User) -> None:
+    cutoff = utcnow() - STALE_AFTER
+    stale = session.scalars(
+        sa.select(SyncRun).where(
+            SyncRun.user_id == user.id, SyncRun.status == SyncStatus.RUNNING, SyncRun.started_at < cutoff
+        )
+    ).all()
+    for run in stale:
+        run.status = SyncStatus.FAILED
+        run.finished_at = utcnow()
+        run.errors = [*(run.errors or []), {"stage": "internal", "error": "Stale", "message": STALE_MESSAGE}]
+    if stale:
+        session.commit()
+
+
+def _has_full_sync(session: Session, user: User) -> bool:
+    finished = session.scalars(
+        sa.select(SyncRun.details).where(
+            SyncRun.user_id == user.id, SyncRun.status.in_([SyncStatus.SUCCEEDED, SyncStatus.PARTIAL])
+        )
+    ).all()
+    return any((details or {}).get("scope") == SyncScope.ALL for details in finished)
+
+
+def run_sync_in_background(
+    session_factory: SessionFactory,
+    adapter: LmsAdapter,
+    user_id: uuid.UUID,
+    connection_id: uuid.UUID,
+    run_id: uuid.UUID,
+    scope: SyncScope,
+) -> None:
+    """응답을 보낸 뒤 실행된다. 결과는 sync_runs에 남으므로 여기서는 돌려주지 않는다."""
+    with adapter, session_factory() as session:
+        user = session.get(User, user_id)
+        connection = session.get(LmsConnection, connection_id)
+        run = session.get(SyncRun, run_id)
+        if user is None or connection is None or run is None:
+            logger.error("동기화 대상 행을 찾지 못했습니다(run=%s)", run_id)
+            return
+        try:
+            sync(session, user, connection, adapter, scope=scope, run=run)
+        except Exception as exc:  # sync가 실패를 기록하지 못한 경우(입력 오류 등)도 RUNNING으로 남기지 않는다
+            logger.exception("백그라운드 동기화 실패(run=%s)", run_id)
+            session.rollback()
+            run = session.get(SyncRun, run_id)
+            if run is not None and run.status == SyncStatus.RUNNING:
+                run.status = SyncStatus.FAILED
+                run.finished_at = utcnow()
+                run.errors = [*(run.errors or []), {"stage": "internal", "error": type(exc).__name__}]
+                session.commit()
+
+
+@router.post("", status_code=status.HTTP_202_ACCEPTED, response_model=SyncRunOut)
+def start_sync(
+    background: BackgroundTasks,
+    body: SyncRequest | None = None,
+    session: Session = Depends(get_session),
+    demo: tuple[User, LmsConnection] = Depends(get_demo),
+    session_factory: SessionFactory = Depends(get_session_factory),
+    adapter_factory: AdapterFactory = Depends(get_adapter_factory),
+) -> SyncRunOut:
+    user, connection = demo
+    scope = (body or SyncRequest()).scope
+    with _start_lock:
+        _expire_stale(session, user)
+        running = session.scalars(
+            sa.select(SyncRun).where(SyncRun.user_id == user.id, SyncRun.status == SyncStatus.RUNNING).limit(1)
+        ).first()
+        if running is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"message": "이미 동기화가 진행 중입니다", "run_id": str(running.id)},
+            )
+        try:
+            adapter = adapter_factory()
+        except LmsAuthError as exc:
+            # 메시지는 "backend/.env에 ... 넣으세요" 안내뿐이고 비밀값은 들어 있지 않다
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": str(exc)}) from None
+        run = SyncRun(
+            user_id=user.id,
+            connection_id=connection.id,
+            status=SyncStatus.RUNNING,
+            started_at=utcnow(),
+            details={"scope": str(scope)},
+        )
+        session.add(run)
+        session.commit()
+    background.add_task(run_sync_in_background, session_factory, adapter, user.id, connection.id, run.id, scope)
+    return _run_out(run)
+
+
+@router.get("", response_model=SyncStateOut)
+def sync_state(
+    session: Session = Depends(get_session),
+    demo: tuple[User, LmsConnection] = Depends(get_demo),
+    configured: bool = Depends(get_lms_configured),
+) -> SyncStateOut:
+    user, connection = demo
+    _expire_stale(session, user)
+    session.refresh(connection)
+    run = _latest_run(session, user)
+    if run is not None:
+        session.refresh(run)  # 백그라운드가 다른 세션에서 갱신한 값을 읽는다
+    return SyncStateOut(
+        configured=configured,
+        connection_status=str(connection.status),
+        last_synced_at=connection.last_synced_at,
+        last_error=connection.last_error,
+        has_full_sync=_has_full_sync(session, user),
+        run=_run_out(run) if run is not None else None,
+    )
+
+
+@router.get("/runs/{run_id}", response_model=SyncRunOut)
+def get_run(
+    run_id: uuid.UUID,
+    session: Session = Depends(get_session),
+    demo: tuple[User, LmsConnection] = Depends(get_demo),
+) -> SyncRunOut:
+    user, _ = demo
+    run = session.get(SyncRun, run_id)
+    if run is None or run.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "실행 기록이 없습니다"})
+    session.refresh(run)
+    return _run_out(run)

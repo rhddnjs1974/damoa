@@ -6,6 +6,7 @@ from app.domain.normalize.term import (
     extract_section,
     parse_term_name,
     parse_week_no,
+    pick_current_term,
     split_section,
     term_sort_key,
 )
@@ -16,6 +17,7 @@ __all__ = [
     "extract_section",
     "parse_term_name",
     "parse_week_no",
+    "pick_current_term",
     "split_section",
     "term_sort_key",
 ]

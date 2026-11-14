@@ -9,6 +9,12 @@
    과목 단위로 commit한다.
 5. 개수·details·errors·status·finished_at을 sync_runs에 기록하고 commit한다.
 
+범위(scope)
+- ALL: 모든 과목의 과제·주차를 읽는다. 11/14 실측 67과목 기준 70초(docs/eclass-measurements.md).
+- CURRENT_TERM: 과목 목록(학기·과목 행)은 전부 갱신하고, 과제·주차는 이번 학기 과목만 읽는다.
+  수동 동기화 버튼용(인수인계 9절: 사용자 인내심 3~5초).
+- 과목별 과제·주차 요청은 여러 개를 동시에 보내고(max_workers), DB 쓰기는 과목 순서대로 한 스레드에서 한다.
+
 규칙
 - 같은 행을 찾는 키는 (소유 범위, source, external_id). 여러 번 돌려도 행이 늘지 않고 바뀐 값만 갱신된다(멱등).
 - 첨부 파일은 메타데이터만 저장한다. 다운로드하지 않고, 다운로드 URL과 DTO.raw는 저장하지 않는다.
@@ -21,8 +27,13 @@
 from __future__ import annotations
 
 import logging
+import threading
 from collections import Counter
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import datetime
+from enum import StrEnum
 from typing import Any, TypeVar
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
@@ -50,7 +61,13 @@ from app.domain.models import (
     User,
     utcnow,
 )
-from app.domain.normalize import UNKNOWN_TERM_SORT_KEY, parse_term_name, parse_week_no, split_section
+from app.domain.normalize import (
+    UNKNOWN_TERM_SORT_KEY,
+    parse_term_name,
+    parse_week_no,
+    pick_current_term,
+    split_section,
+)
 from app.integrations.lms.base import (
     LmsAdapter,
     LmsAssignment,
@@ -62,7 +79,7 @@ from app.integrations.lms.base import (
     LmsTerm,
 )
 
-__all__ = ["sync"]
+__all__ = ["DEFAULT_MAX_WORKERS", "SyncScope", "sync"]
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +88,16 @@ ModelT = TypeVar("ModelT")
 # 저장하면 안 되는 query 파라미터(서명·토큰). 이런 값이 붙은 주소는 query를 버리고 저장한다.
 _SECRET_QUERY_KEYS = frozenset({"verifier", "access_token", "token", "signature", "sig", "key"})
 
-AUTH_FAILED_MESSAGE = "LMS 인증 실패(토큰·쿠키 없음, 오류 또는 만료) — 다시 연결이 필요합니다"
+# 과목별 과제·주차를 동시에 요청하는 개수. 학교 서버에 부담을 주지 않을 만큼만.
+DEFAULT_MAX_WORKERS = 4
+
+
+class SyncScope(StrEnum):
+    ALL = "all"
+    CURRENT_TERM = "current_term"
+
+
+AUTH_FAILED_MESSAGE ="LMS 인증 실패(토큰·쿠키 없음, 오류 또는 만료) — 다시 연결이 필요합니다"
 
 
 # ---------------------------------------------------------------------------
@@ -163,6 +189,9 @@ class _RunState:
     module_item_count: int = 0
     file_count: int = 0
     courses_listed: bool = False
+    scope: "SyncScope" = SyncScope.ALL
+    current_term: str | None = None
+    detail_course_count: int = 0
 
     def record(self, stage: str, exc: BaseException, course_external_id: str | None = None) -> None:
         """errors에 한 건 추가. 메시지는 어댑터가 비밀값·query 없이 만든 것만 쓴다."""
@@ -200,13 +229,49 @@ def _call(state: _RunState, stage: str, course_external_id: str | None, fn: Any,
         return None
 
 
+# 다른 스레드에서 받은 결과: ("ok", 값) 또는 ("error", 예외)
+_Fetched = tuple[str, Any]
+
+
+def _capture(fn: Callable[..., Any], *args: Any) -> _Fetched:
+    """어댑터 호출 결과를 예외까지 담아 돌려준다(작업 스레드용). 기록은 _resolve가 순서대로 한다."""
+    try:
+        return ("ok", fn(*args))
+    except LmsError as exc:
+        return ("error", exc)
+
+
+def _resolve(state: _RunState, stage: str, course_external_id: str | None, fetched: _Fetched) -> Any:
+    """_call과 같은 규칙: LmsAuthError는 기록 후 다시 던지고, 다른 LmsError는 기록 후 None."""
+    kind, value = fetched
+    if kind == "ok":
+        return value
+    state.record(stage, value, course_external_id)
+    if isinstance(value, LmsAuthError):
+        raise value
+    return None
+
+
 # ---------------------------------------------------------------------------
 # 진입점
 # ---------------------------------------------------------------------------
 
 
-def sync(session: Session, user: User, connection: LmsConnection, adapter: LmsAdapter) -> SyncRun:
+def sync(
+    session: Session,
+    user: User,
+    connection: LmsConnection,
+    adapter: LmsAdapter,
+    *,
+    scope: SyncScope = SyncScope.ALL,
+    run: SyncRun | None = None,
+    now: datetime | None = None,
+    max_workers: int = DEFAULT_MAX_WORKERS,
+) -> SyncRun:
     """한 사용자의 LMS 연동 하나를 동기화하고, 기록한 SyncRun(M1)을 돌려준다.
+
+    run: API가 미리 만들어 둔 RUNNING 행(요청 즉시 id를 돌려주기 위해). 없으면 여기서 만든다.
+    now: '이번 학기'를 고르는 기준 시각(테스트용). 없으면 현재 시각.
 
     반환된 run.status: SUCCEEDED(오류 없음) / PARTIAL(일부 과목·단계 실패, errors 참고) /
     FAILED(인증 실패 또는 과목 목록을 못 받음). 예상하지 못한 예외(DB 오류 등)는 run을 FAILED로
@@ -218,15 +283,22 @@ def sync(session: Session, user: User, connection: LmsConnection, adapter: LmsAd
         raise ValueError(f"연동 종류({connection.provider})와 어댑터({adapter.provider})가 다릅니다")
     if connection.status == ConnectionStatus.DISCONNECTED:
         raise ValueError("연동 해제된 연결은 동기화하지 않습니다")
+    if max_workers < 1:
+        raise ValueError("max_workers는 1 이상이어야 합니다")
     source = Source(str(adapter.provider))
 
-    run = SyncRun(user_id=user.id, connection_id=connection.id, status=SyncStatus.RUNNING, started_at=utcnow())
-    session.add(run)
-    session.commit()
+    if run is None:
+        run = SyncRun(
+            user_id=user.id, connection_id=connection.id, status=SyncStatus.RUNNING, started_at=utcnow()
+        )
+        session.add(run)
+        session.commit()
+    elif run.user_id != user.id or run.status != SyncStatus.RUNNING:
+        raise ValueError("run은 이 사용자의 RUNNING 상태 기록이어야 합니다")
 
-    state = _RunState()
+    state = _RunState(scope=SyncScope(scope))
     try:
-        _sync_all(session, user, connection, adapter, source, state)
+        _sync_all(session, user, connection, adapter, source, state, now or utcnow(), max_workers)
     except LmsAuthError:
         # 진행 중이던 과목만 되돌린다(이미 commit한 과목은 남는다). 오류는 _call이 기록했다.
         session.rollback()
@@ -285,6 +357,9 @@ def _finish(
         "module_item_count": state.module_item_count,
         "created": dict(state.created),  # 이번 실행에서 새로 생긴 행 수(재실행이면 0 → 멱등 확인용)
         "skipped_stages": list(state.skipped_stages),
+        "scope": str(state.scope),
+        "current_term": state.current_term,
+        "detail_course_count": state.detail_course_count,  # 과제·주차 단계까지 간 과목 수
     }
     connection.status = connection_status
     connection.last_error = _clip(last_error, 1000)
@@ -305,6 +380,8 @@ def _sync_all(
     adapter: LmsAdapter,
     source: Source,
     state: _RunState,
+    now: datetime,
+    max_workers: int,
 ) -> None:
     lms_user = _call(state, "current_user", None, adapter.get_current_user)
     if lms_user is not None and _ext(lms_user.external_id):
@@ -341,11 +418,76 @@ def _sync_all(
     if not do_modules:
         state.skipped_stages.append("modules")
 
-    # 2) 과목별 과제·제출물·첨부·주차 → 과목 단위 commit
-    for dto, course in synced:
-        result = _sync_course(session, user, adapter, source, dto, course, state, do_assignments, do_modules)
-        session.commit()
-        state.add_course(result)
+    # 2) 범위 안의 과목만 과제·주차를 읽는다
+    targets = synced
+    if state.scope == SyncScope.CURRENT_TERM:
+        targets = _current_term_courses(synced, now, state)
+
+    # 3) 과목별 과제·주차 요청은 동시에, 저장은 과목 순서대로 → 과목 단위 commit
+    auth_failed = threading.Event()  # 인증 실패를 본 뒤에는 새 요청을 보내지 않는다
+
+    def fetch(dto: LmsCourse) -> dict[str, _Fetched]:
+        external_id = _ext(dto.external_id) or ""
+        fetched: dict[str, _Fetched] = {}
+        if dto.access_restricted:
+            return fetched  # 요청해 봐야 권한 오류만 난다
+        for stage, enabled, fn in (
+            ("assignments", do_assignments, adapter.list_assignments),
+            ("modules", do_modules, adapter.list_modules),
+        ):
+            if not enabled or auth_failed.is_set():
+                continue
+            fetched[stage] = _capture(fn, external_id)
+            if isinstance(fetched[stage][1], LmsAuthError):
+                auth_failed.set()
+        return fetched
+
+    with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="lms-sync") as pool:
+        futures: list[Future[dict[str, _Fetched]]] = [pool.submit(fetch, dto) for dto, _ in targets]
+        try:
+            for (dto, course), future in zip(targets, futures, strict=True):
+                result = _sync_course(session, user, source, dto, course, state, future.result())
+                session.commit()
+                state.add_course(result)
+                if not dto.access_restricted:
+                    state.detail_course_count += 1
+        finally:
+            for future in futures:
+                future.cancel()  # 인증 실패 등으로 멈추면 아직 시작 안 한 요청은 보내지 않는다
+
+
+def _current_term_courses(
+    synced: list[tuple[LmsCourse, Course]], now: datetime, state: _RunState
+) -> list[tuple[LmsCourse, Course]]:
+    """이번 학기 과목만. 학기를 고를 수 없으면 빈 목록(details.skipped_stages에 표시)."""
+    terms: dict[str, LmsTerm] = {}
+    for dto, _ in synced:
+        if dto.term is None or dto.term.is_default:
+            continue
+        key = _term_identity(dto.term)
+        if key is not None:
+            terms.setdefault(key, dto.term)
+    candidates = [
+        (key, term.start_at, term.end_at, parse_term_name(term.name).sort_key) for key, term in terms.items()
+    ]
+    current_key = pick_current_term(candidates, now)
+    if current_key is None:
+        state.skipped_stages.append("current_term_unknown")
+        return []
+    state.current_term = (terms[current_key].name or "").strip() or None
+    return [
+        (dto, course)
+        for dto, course in synced
+        if dto.term is not None and not dto.term.is_default and _term_identity(dto.term) == current_key
+    ]
+
+
+def _term_identity(term: LmsTerm) -> str | None:
+    external_id = _ext(term.external_id)
+    if external_id is not None:
+        return f"id:{external_id}"
+    name = (term.name or "").strip()
+    return f"name:{name}" if name else None
 
 
 def _upsert_term(
@@ -439,13 +581,11 @@ def _upsert_course(
 def _sync_course(
     session: Session,
     user: User,
-    adapter: LmsAdapter,
     source: Source,
     dto: LmsCourse,
     course: Course,
     state: _RunState,
-    do_assignments: bool,
-    do_modules: bool,
+    fetched: dict[str, _Fetched],
 ) -> _CourseResult:
     external_id = course.external_id or ""
     detail: dict[str, Any] = {
@@ -465,16 +605,16 @@ def _sync_course(
         detail["access_restricted"] = True
         return result
 
-    if do_assignments:
-        assignments = _call(state, "assignments", external_id, adapter.list_assignments, external_id)
+    if "assignments" in fetched:
+        assignments = _resolve(state, "assignments", external_id, fetched["assignments"])
         if assignments is not None:
             _save_assignments(session, user, source, course, assignments, state, result)
             detail["assignment_count"] = result.assignments
             detail["submission_count"] = result.submissions
             detail["file_count"] = result.files
 
-    if do_modules:
-        modules = _call(state, "modules", external_id, adapter.list_modules, external_id)
+    if "modules" in fetched:
+        modules = _resolve(state, "modules", external_id, fetched["modules"])
         if modules is not None:
             _save_modules(session, source, course, modules, result)
             detail["module_count"] = result.modules

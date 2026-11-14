@@ -529,10 +529,12 @@ def test_auth_failure_midway_keeps_finished_courses_and_stops(
     assignments["202"] = LmsAuthError("토큰 만료", status_code=401, path="/api/v1/courses/202/assignments")
     adapter = FakeAdapter(courses, assignments, modules)
 
-    run = sync(session, user, connection, adapter)
+    # 요청 순서가 정해지도록 한 번에 하나씩. 동시 요청이면 이미 보낸 요청은 막을 수 없다
+    run = sync(session, user, connection, adapter, max_workers=1)
 
     assert run.status == SyncStatus.FAILED
     assert [(e["stage"], e.get("course_external_id")) for e in run.errors] == [("assignments", "202")]
+    assert ("modules", "202") not in adapter.calls  # 인증 실패를 본 뒤로 새 요청 없음
     assert ("assignments", "303") not in adapter.calls  # 바로 중단
     # 과목 목록과 앞서 끝난 과목(101)은 저장돼 있다
     assert run.course_count == 6 and run.assignment_count == 1
@@ -716,3 +718,93 @@ def test_real_canvas_adapter_syncs_into_common_model(session: Session) -> None:
     assert run2.status == SyncStatus.SUCCEEDED and run2.details["created"] == {}
     assert after["sync_runs"] == before["sync_runs"] + 1
     assert {k: v for k, v in after.items() if k != "sync_runs"} == {k: v for k, v in before.items() if k != "sync_runs"}
+
+
+# ---------------------------------------------------------------------------
+# 범위(scope): 이번 학기만
+# ---------------------------------------------------------------------------
+
+
+def test_current_term_scope_lists_all_courses_but_reads_details_only_for_current_term(
+    session: Session, owner: tuple[User, LmsConnection]
+) -> None:
+    user, connection = owner
+    adapter = make_adapter()
+
+    # 합성 데이터에서 날짜가 있는 학기는 2021년 1학기(3/1~6/30)뿐
+    run = sync(session, user, connection, adapter, scope=lms_sync.SyncScope.CURRENT_TERM, now=ts(2021, 4, 15))
+
+    assert run.status == SyncStatus.SUCCEEDED
+    assert run.course_count == 6  # 과목 목록은 전부 갱신
+    assert count(session, Course) == 6
+    detail_calls = {c for c in adapter.calls if c[0] in ("assignments", "modules")}
+    assert detail_calls == {("assignments", "101"), ("modules", "101")}
+    assert run.details["scope"] == "current_term"
+    assert run.details["current_term"] == "2021년 1학기"
+    assert run.details["detail_course_count"] == 1
+    assert [c["external_id"] for c in run.details["courses"]] == ["101"]
+
+
+def test_current_term_scope_without_determinable_term_reads_no_details(
+    session: Session, owner: tuple[User, LmsConnection]
+) -> None:
+    user, connection = owner
+    adapter = make_adapter()
+
+    # 날짜 있는 학기(2021-1)가 아직 시작 전 → 고를 수 없음
+    run = sync(session, user, connection, adapter, scope=lms_sync.SyncScope.CURRENT_TERM, now=ts(2020, 1, 1))
+
+    assert run.status == SyncStatus.SUCCEEDED
+    assert run.course_count == 6
+    assert not [c for c in adapter.calls if c[0] in ("assignments", "modules")]
+    assert run.details["current_term"] is None
+    assert "current_term_unknown" in run.details["skipped_stages"]
+
+
+def test_all_scope_records_scope_and_reads_every_accessible_course(
+    session: Session, owner: tuple[User, LmsConnection]
+) -> None:
+    user, connection = owner
+    adapter = make_adapter()
+
+    run = sync(session, user, connection, adapter)
+
+    assert run.details["scope"] == "all"
+    assert run.details["current_term"] is None
+    assert run.details["detail_course_count"] == 5  # 접근 제한 과목(606)은 요청하지 않으므로 세지 않음
+    assert ("assignments", "606") not in adapter.calls
+
+
+def test_sync_reuses_given_running_run(session: Session, owner: tuple[User, LmsConnection]) -> None:
+    user, connection = owner
+    pending = SyncRun(user_id=user.id, connection_id=connection.id, status=SyncStatus.RUNNING)
+    session.add(pending)
+    session.commit()
+
+    run = sync(session, user, connection, make_adapter(), run=pending)
+
+    assert run is pending
+    assert run.status != SyncStatus.RUNNING and run.finished_at is not None
+    assert run.course_count == 6
+    assert count(session, SyncRun) == 1
+
+
+def test_sync_rejects_finished_run(session: Session, owner: tuple[User, LmsConnection]) -> None:
+    user, connection = owner
+    done = SyncRun(user_id=user.id, connection_id=connection.id, status=SyncStatus.SUCCEEDED)
+    session.add(done)
+    session.commit()
+
+    with pytest.raises(ValueError):
+        sync(session, user, connection, make_adapter(), run=done)
+
+
+def test_parallel_and_sequential_sync_store_the_same_rows(session: Session, owner: tuple[User, LmsConnection]) -> None:
+    user, connection = owner
+    sync(session, user, connection, make_adapter(), max_workers=1)
+    sequential = table_counts(session)
+
+    run = sync(session, user, connection, make_adapter(), max_workers=4)
+
+    assert table_counts(session) == {**sequential, "sync_runs": sequential["sync_runs"] + 1}
+    assert run.details["created"] == {}  # 두 번째 실행은 새 행이 없다(멱등)
