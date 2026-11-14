@@ -18,7 +18,7 @@
 옵션
   --course 이산수학       [4]에서 쓸 과목명 일부(기본: 이산수학)
   --item 강의01           [4]에서 쓸 항목 제목 일부(기본: 강의01). 11/4에 이미 열어 본 항목을 기본값으로 둔다
-  --skip-lti              [4] 건너뜀
+  --lti                   [4] 실행. 11/14 결정으로 강의 자료는 업로드 방식이라 기본은 건너뜀
   --time-sync             [5] 실행(과목 50개면 호출 100번 이상)
 
 주의
@@ -405,7 +405,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="eClass 실측 프로브(읽기 전용)")
     parser.add_argument("--course", default="이산수학")
     parser.add_argument("--item", default="강의01")
-    parser.add_argument("--skip-lti", action="store_true")
+    parser.add_argument("--lti", action="store_true")
     parser.add_argument("--time-sync", action="store_true")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
@@ -439,7 +439,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         print(f"\n과목 {len(courses)}개")
         step_attachment(client, courses, report)
-        if not args.skip_lti:
+        if args.lti:
             step_lti(client, base_url, courses, args.course, args.item, report)
         if args.time_sync:
             step_time_sync(client, courses, report)
