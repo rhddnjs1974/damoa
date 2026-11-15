@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     # 가입 코드. 이 값을 아는 사람만 가입할 수 있다. 비워 두면 가입을 받지 않는다.
     SIGNUP_CODE: str | None = None
     SESSION_DAYS: int = 14
+    # 하루 1회 자동 동기화(app/api/cron.py). Vercel이 이 값을 Authorization 헤더에 넣어 부른다. 비우면 자동 동기화를 끈다.
+    CRON_SECRET: str | None = None
 
     # 기본값은 SQLite 파일(설치 없이 바로 실행용). PostgreSQL 예: postgresql+pg8000://damoa:damoa@localhost:5432/damoa
     DATABASE_URL: str = DEFAULT_DATABASE_URL
@@ -81,7 +83,7 @@ class Settings(BaseSettings):
 
         return self.APP_ENV.strip().lower() == "production" or bool(os.environ.get("VERCEL"))
 
-    @field_validator("CANVAS_ACCESS_TOKEN", "CANVAS_SESSION_COOKIE", "LLM_MODEL", "SECRET_KEY", "SIGNUP_CODE")
+    @field_validator("CANVAS_ACCESS_TOKEN", "CANVAS_SESSION_COOKIE", "LLM_MODEL", "SECRET_KEY", "SIGNUP_CODE", "CRON_SECRET")
     @classmethod
     def empty_to_none(cls, value: str | None) -> str | None:
         # .env에 "KEY=" 처럼 비워 두면 None으로 취급

@@ -55,6 +55,7 @@ class SyncRunOut(BaseModel):
     id: uuid.UUID
     status: SyncStatus
     scope: str | None
+    trigger: str | None  # "auto"면 하루 1회 자동 동기화가 만든 기록, 없으면 사용자가 누름
     current_term: str | None
     started_at: datetime
     finished_at: datetime | None
@@ -71,6 +72,7 @@ class SyncStateOut(BaseModel):
     last_synced_at: datetime | None
     last_error: str | None
     has_full_sync: bool  # 전체 학기 동기화를 한 번이라도 끝냈는지
+    auto_sync: bool  # 하루 1회 자동 동기화가 켜져 있는지(배포 서버 + CRON_SECRET, app/api/cron.py)
     run: SyncRunOut | None
 
 
@@ -80,6 +82,7 @@ def _run_out(run: SyncRun) -> SyncRunOut:
         id=run.id,
         status=run.status,
         scope=details.get("scope"),
+        trigger=details.get("trigger"),
         current_term=details.get("current_term"),
         started_at=run.started_at,
         finished_at=run.finished_at,
@@ -206,6 +209,8 @@ def sync_state(
     session: Session = Depends(get_session),
     lms: tuple[User, LmsConnection] = Depends(get_lms),
 ) -> SyncStateOut:
+    from app.api.cron import auto_sync_enabled  # cron이 이 모듈을 불러오므로 순환을 피해 여기서
+
     user, connection = lms
     _expire_stale(session, user)
     session.refresh(connection)
@@ -218,6 +223,7 @@ def sync_state(
         last_synced_at=connection.last_synced_at,
         last_error=connection.last_error,
         has_full_sync=_has_full_sync(session, user),
+        auto_sync=auto_sync_enabled(),
         run=_run_out(run) if run is not None else None,
     )
 

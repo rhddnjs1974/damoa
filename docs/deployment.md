@@ -36,6 +36,7 @@
    - `SECRET_KEY`: `.\backend\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48), end='')" | vercel.cmd env add SECRET_KEY production`
    - `SIGNUP_CODE`: `vercel.cmd env add SIGNUP_CODE production` 후 12자 이상의 가입 코드를 직접 입력. 팀원에게만 알린다
    - `APP_ENV`: `vercel.cmd env add APP_ENV production` 후 `production`
+   - `CRON_SECRET`(하루 1회 자동 동기화): `.\backend\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32), end='')" | vercel.cmd env add CRON_SECRET production`. 넣은 뒤 한 번 더 배포해야 들어간다. 없으면 매일 일정이 와도 503으로 아무것도 하지 않고, 화면에도 자동 동기화 안내가 나오지 않는다
    - 운영 환경변수는 Vercel이 sensitive로 두어 `vercel env pull`로도 값을 받을 수 없다. 제대로 들어갔는지는 아래 "11/15 첫 배포 확인"처럼 서버 반응으로 본다
 5. 배포: `vercel deploy --prod`
 6. 접속해서 가입 → 설정에서 내 eClass 토큰 → 전체 학기 가져오기
@@ -101,6 +102,21 @@ E2E_EMAIL=... E2E_PASSWORD=... E2E_SIGNUP_CODE=... npm run e2e
 - 같은 커밋(0de2d01)을 운영에도 배포. 운영 화면 번들 파일 이름(내용 해시)이 스테이징과 같고, 상태·설정·비로그인 401 응답 정상
 - 시험 계정에는 eClass 과목이 없어 파일은 "분류 안 됨"으로 들어간다. 분류 자체는 내 PC 테스트(357개)와 `scripts/eval_folder_classification.py`로 본다
 - 실행마다 시험 파일 약 6MB가 스테이징 Blob에 남는다(지우는 기능이 아직 없음)
+
+## 하루 1회 자동 동기화
+
+인수인계 9절 "하루 1회 이상". `vercel.json`의 `schedules.daily-sync`가 매일 오전 5시(Asia/Seoul)에 `GET /api/cron/daily-sync`를 부른다(무료 요금제는 최대 15분 늦게 올 수 있음, Vercel 문서 기준). 코드는 `backend/app/api/cron.py`.
+
+- 인증: Vercel이 `Authorization: Bearer <CRON_SECRET>`을 붙여 보낸다. 값이 없으면 503, 다르면 401이고 아무것도 하지 않는다. 사람이 부르는 API가 아니다
+- 대상: eClass 토큰을 저장한 사용자 모두(비밀번호 없는 옛 계정, 연동 해제, 다른 학교 주소 제외). 마지막 동기화가 오래된 순
+- 범위: 이번 학기(수동 "이번 학기 동기화" 버튼과 같은 함수). 그 전 20시간 안에 직접이든 자동이든 동기화했으면 건너뛴다. 이미 진행 중이면 건너뛴다
+- 시간: 함수 한 번은 300초면 끊기므로 150초가 지나면 새 사용자를 시작하지 않고 다음 날로 미룬다(한 사람 이번 학기 동기화 실측 13.6초라 팀 규모에서는 모두 들어간다)
+- 겹침: 같은 일정이 두 번 와도 PostgreSQL advisory lock으로 한 번만 돈다. 잠금은 전용 연결 하나에 걸고 같은 연결에서 푼다(세션에 걸면 commit 때 연결이 풀로 돌아가 다른 연결에서 풀려다 실패한다는 것을 11/15 검토에서 찾음)
+- 기록: `sync_runs.details.trigger = "auto"`. 설정 화면에 "자동 이번 학기 동기화 완료"처럼 보이고, 자동 동기화가 켜진 서버에서만 "매일 오전 5시쯤…" 안내가 나온다(`GET /api/sync`의 `auto_sync`)
+- 토큰을 풀 수 없으면(예: `SECRET_KEY`를 바꿈) 실패 기록을 남기고 연결 상태를 오류로 바꿔, 화면에서 토큰을 다시 넣게 한다
+- 로그: 사용자 수와 결과 수만 남긴다(이메일·이름 없음)
+
+11/15 스테이징 확인: 빌드가 `schedules` 설정을 받아들임. `GET /api/cron/daily-sync`가 헤더 없음 401, 틀린 값 401, 맞는 값 200(시험 계정에는 eClass 토큰이 없어 대상 0명, 0.8초). 실제 eClass를 부르는 자동 동기화는 내 PC 테스트(가짜 eClass 어댑터 13개)로만 확인했다. 운영에서 처음 도는 것은 배포 다음 날 오전 5시다.
 
 ## 아직 확인하지 못한 것
 

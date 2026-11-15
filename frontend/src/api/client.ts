@@ -54,6 +54,7 @@ export type SyncRun = {
   id: string
   status: SyncStatus
   scope: SyncScope | null
+  trigger: 'auto' | null // 하루 1회 자동 동기화가 만든 기록이면 'auto'
   current_term: string | null
   started_at: string
   finished_at: string | null
@@ -70,6 +71,7 @@ export type SyncState = {
   last_synced_at: string | null
   last_error: string | null
   has_full_sync: boolean
+  auto_sync: boolean // 하루 1회 자동 동기화가 켜져 있는지(배포 서버 + CRON_SECRET)
   run: SyncRun | null
 }
 

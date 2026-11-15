@@ -44,14 +44,14 @@ function RunSummary({ run, now }: { run: SyncRun; now: number }) {
   if (run.status === 'RUNNING') {
     return (
       <p className="status status-pending" role="status">
-        {scope} 가져오는 중… {seconds(run.started_at, now).toFixed(0)}초
+        {run.trigger === 'auto' ? '자동 ' : ''}{scope} 가져오는 중… {seconds(run.started_at, now).toFixed(0)}초
         {run.scope === 'all' && ' (전체 학기는 1분 남짓 걸립니다)'}
       </p>
     )
   }
   const tone = run.status === 'FAILED' ? 'error' : run.status === 'PARTIAL' ? 'warn' : 'ok'
   const parts = [
-    `${formatTime(run.finished_at ?? run.started_at)} ${scope} 동기화 ${STATUS_LABEL[run.status]}`,
+    `${formatTime(run.finished_at ?? run.started_at)} ${run.trigger === 'auto' ? '자동 ' : ''}${scope} 동기화 ${STATUS_LABEL[run.status]}`,
   ]
   if (run.current_term) parts.push(run.current_term)
   if (run.status !== 'FAILED') {
@@ -121,6 +121,11 @@ function SyncPanel() {
           )}
           {run ? <RunSummary run={run} now={now} /> : <p className="status status-pending">아직 동기화한 적이 없습니다.</p>}
           {start.error && <p className="status status-error">{start.error.message}</p>}
+          {data.configured && data.auto_sync && (
+            <p className="muted">
+              매일 오전 5시쯤(최대 15분 늦게) 이번 학기를 자동으로 가져옵니다. 그 전 20시간 안에 동기화했으면 건너뜁니다.
+            </p>
+          )}
         </div>
         <div className="sync-actions">
           <button

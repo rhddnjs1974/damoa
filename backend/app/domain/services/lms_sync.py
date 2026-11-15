@@ -376,6 +376,7 @@ def _finish(
     run.module_count = state.module_count
     run.file_count = state.file_count
     run.errors = list(state.errors)
+    trigger = (run.details or {}).get("trigger")  # 자동 동기화가 만든 기록인지(app/api/cron.py). 덮어쓰지 않게 이어받는다
     run.details = {
         "courses": list(state.course_details),
         "module_item_count": state.module_item_count,
@@ -387,6 +388,8 @@ def _finish(
         "submission_text_count": state.submission_text_count,  # 이번에 본문을 받아 저장한 제출물 수
         "submission_text_skipped": state.submission_text_skipped,  # 일시적 실패로 다음에 다시 받을 제출물 수
     }
+    if trigger:
+        run.details["trigger"] = trigger
     connection.status = connection_status
     connection.last_error = _clip(last_error, 1000)
     if status != SyncStatus.FAILED:
