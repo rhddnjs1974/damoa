@@ -12,7 +12,6 @@ from typing import Any
 from sqlalchemy import MetaData, create_engine, event
 from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
-from sqlalchemy.pool import NullPool
 
 from app.config import settings
 
@@ -67,9 +66,14 @@ def make_engine(url: str, **kwargs: Any) -> Engine:
         connect_args["check_same_thread"] = False
     elif url.startswith("postgresql+pg8000"):
         url, connect_args = _pg8000_args(url)
-        # 배포 서버(Vercel 함수)는 요청 사이에 멈췄다 깨므로 연결을 들고 있지 않는다
+        # 배포 서버(Vercel 함수): 한 인스턴스가 여러 요청을 받으므로 연결 몇 개를 다시 쓴다(11/15 실측: 요청마다 새로
+        # 연결하면 TLS·인증에 1초 넘게 걸림). 멈췄다 깬 사이 DB가 끊었을 수 있어 쓰기 전에 확인(pre_ping)하고,
+        # 오래된 연결은 버린다(Neon은 쉬면 연결을 닫음)
         if os.environ.get("VERCEL") and "poolclass" not in kwargs:
-            kwargs["poolclass"] = NullPool
+            kwargs.setdefault("pool_size", 3)
+            kwargs.setdefault("max_overflow", 5)
+            kwargs.setdefault("pool_pre_ping", True)
+            kwargs.setdefault("pool_recycle", 240)
     engine = create_engine(url, connect_args=connect_args, **kwargs)
     if is_sqlite(url):
         event.listen(engine, "connect", _enable_sqlite_foreign_keys)

@@ -48,10 +48,38 @@ def auto_migrate_enabled() -> bool:
     return bool(os.environ.get("VERCEL"))
 
 
+def log_db_location() -> None:
+    """배포 서버 진단용: DB 호스트의 지역 부분과 왕복 시간만 로그에 남긴다(계정·비밀번호·DB 이름은 남기지 않음).
+
+    11/15: 서버(서울)와 DB 지역이 달라 쿼리마다 왕복이 길어 동기화가 300초를 넘겼다. 지역을 맞추려고 남긴다.
+    """
+    import time
+
+    from sqlalchemy import text
+    from sqlalchemy.engine import make_url
+
+    from app.db import engine
+
+    host = make_url(settings.DATABASE_URL).host or ""
+    region = ".".join(host.split(".")[1:]) if "." in host else "(로컬)"
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+            start = time.perf_counter()
+            for _ in range(5):
+                conn.execute(text("SELECT 1"))
+            rtt_ms = (time.perf_counter() - start) / 5 * 1000
+        logger.warning("DB 위치: %s | 쿼리 왕복 %.1fms | 서버 지역: %s", region, rtt_ms, os.environ.get("VERCEL_REGION", "?"))
+    except Exception as exc:  # 진단이라 실패해도 서버는 뜬다
+        logger.warning("DB 위치: %s | 측정 실패(%s)", region, type(exc).__name__)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     if auto_migrate_enabled():
         await run_in_threadpool(migrate_to_head)
+    if os.environ.get("VERCEL"):
+        await run_in_threadpool(log_db_location)
     yield
 
 

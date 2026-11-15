@@ -41,6 +41,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/sync", tags=["sync"])
 
 STALE_AFTER = timedelta(minutes=15)
+# 배포 서버는 함수가 300초면 끊기므로(vercel.json maxDuration) 그보다 조금 넘으면 멈춘 것으로 본다
+STALE_AFTER_INLINE = timedelta(minutes=6)
 STALE_MESSAGE = "서버가 동기화 도중 멈춰 실패로 처리했습니다"
 _start_lock = threading.Lock()  # "실행 중인지 확인 → 새 기록 생성"을 한 번에(같은 프로세스 안)
 
@@ -95,7 +97,7 @@ def _latest_run(session: Session, user: User) -> SyncRun | None:
 
 
 def _expire_stale(session: Session, user: User) -> None:
-    cutoff = utcnow() - STALE_AFTER
+    cutoff = utcnow() - (STALE_AFTER_INLINE if sync_inline() else STALE_AFTER)
     stale = session.scalars(
         sa.select(SyncRun).where(
             SyncRun.user_id == user.id, SyncRun.status == SyncStatus.RUNNING, SyncRun.started_at < cutoff
