@@ -2,6 +2,8 @@
 
 11/15 결정(최재원): 팀원이 인터넷 주소로 쓰도록 Vercel에 배포한다. DB는 Neon(PostgreSQL), 올린 파일은 Vercel Blob(비공개). 팀원별 로그인(가입 코드), 각자 자기 eClass 토큰.
 
+**주소: https://damoa-bice.vercel.app** (11/15 첫 배포, Vercel 프로젝트 `damoa`, 함수 지역 서울 `icn1`)
+
 ## 구성
 
 한 Vercel 프로젝트에 서비스 두 개를 올린다(`vercel.json`의 `services`).
@@ -23,15 +25,16 @@
 
 ## 처음 한 번 (최재원이 할 일)
 
-아래 명령은 저장소 폴더(`damoa`)에서 PowerShell로 한다. 값이 비밀인 것(토큰·비밀값·가입 코드)은 직접 넣는다.
+아래 명령은 저장소 폴더(`damoa`)에서 PowerShell로 한다. 값이 비밀인 것(토큰·비밀값·가입 코드)은 직접 넣는다. PowerShell에서는 상대 경로 프로그램 앞에 `.\`를 붙이고, `vercel`이 실행 정책에 막히면 `vercel.cmd`로 부른다.
 
 1. 프로젝트 만들기: `vercel link` → 새 프로젝트 `damoa` 만들기. GitHub 저장소를 연결하면 main에 올릴 때마다 자동 배포된다.
-2. DB: `vercel integration add neon` (Vercel Marketplace의 Neon 무료 요금제. `DATABASE_URL` 등이 프로젝트 환경변수로 들어간다)
+2. DB: neon.tech에 직접 가입해 프로젝트를 만들고, 연결 풀링을 끈 연결 주소를 `vercel.cmd env add DATABASE_URL production`으로 넣는다. 11/15에 Vercel Marketplace(`vercel integration add neon`)로 만들려 했더니 결제 단계가 나와 직접 가입으로 바꿨다. 풀링 주소를 쓰지 않는 이유: 서버가 뜰 때 마이그레이션이 잡는 PostgreSQL 세션 잠금(advisory lock)이 연결 풀러에서는 안전하지 않다
 3. 파일 저장소: `vercel blob create-store damoa-files --access private` 후 프로젝트에 연결. 업로드 토큰을 만들려면 저장소의 읽기·쓰기 토큰(`vercel_blob_rw_`로 시작)이 `BLOB_READ_WRITE_TOKEN` 환경변수로 있어야 한다. 연결로 `BLOB_STORE_ID`만 들어왔으면 Vercel 대시보드의 저장소 화면에서 토큰을 복사해 `vercel env add BLOB_READ_WRITE_TOKEN production`으로 직접 넣는다. 없으면 서버는 Blob 방식을 끈다(그때는 4.5MB 넘는 파일을 올릴 수 없다)
 4. 환경변수(Production)
-   - `SECRET_KEY`: `backend\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))" | vercel env add SECRET_KEY production`
-   - `SIGNUP_CODE`: `vercel env add SIGNUP_CODE production` 후 12자 이상의 가입 코드를 직접 입력. 팀원에게만 알린다
-   - `APP_ENV`: `vercel env add APP_ENV production` 후 `production`
+   - `SECRET_KEY`: `.\backend\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48), end='')" | vercel.cmd env add SECRET_KEY production`
+   - `SIGNUP_CODE`: `vercel.cmd env add SIGNUP_CODE production` 후 12자 이상의 가입 코드를 직접 입력. 팀원에게만 알린다
+   - `APP_ENV`: `vercel.cmd env add APP_ENV production` 후 `production`
+   - 운영 환경변수는 Vercel이 sensitive로 두어 `vercel env pull`로도 값을 받을 수 없다. 제대로 들어갔는지는 아래 "11/15 첫 배포 확인"처럼 서버 반응으로 본다
 5. 배포: `vercel deploy --prod`
 6. 접속해서 가입 → 설정에서 내 eClass 토큰 → 전체 학기 가져오기
 
@@ -42,8 +45,18 @@
 - 내 PC에서 `vercel deploy`로 올릴 때는 `.vercelignore`가 `backend/.env`, `*.db`, `backend/storage/`를 뺀다. 새 비밀 파일을 만들면 여기에도 넣는다.
 - 무료 요금제 한도(11/15 문서 기준, 실측 아님): Neon 저장 0.5GB, Blob 저장 1GB.
 
+## 11/15 첫 배포 확인
+
+- 빌드: 서비스 두 개 모두 성공(Python 3.12, uv로 `backend/requirements.txt` 설치, 15초)
+- `GET /api/health`: `{"status":"ok","db":"ok"}`. 첫 요청은 24.2초(서버 시작 + 마이그레이션), 다음 요청부터 1초 안
+- `GET /api/config`: `upload_mode: blob`(Blob 읽기·쓰기 토큰이 들어가 있음)
+- 로그인 안 한 `GET /api/auth/me`: 401. API 문서(`/docs`)는 열리지 않고 화면으로 넘어감
+- 없는 계정 로그인: 401 "이메일이나 비밀번호가 맞지 않습니다" → users 표가 있고 `SECRET_KEY`가 32자 이상(짧으면 500)
+- 틀린 가입 코드: 400 "가입 코드가 맞지 않습니다" → `SIGNUP_CODE`가 12자 이상으로 들어가 있음(짧으면 "가입을 받지 않습니다")
+- 화면: 로그인 화면이 뜨고, `/courses` 같은 주소로 바로 들어가도 200
+
 ## 아직 확인하지 못한 것
 
-- 실제 Vercel에서 서비스 두 개 구성이 그대로 빌드되는지(내 PC에서는 테스트와 빌드, Vercel CLI에 든 Python 분석기로 requirements.txt 읽기만 확인)
-- Blob 올리기 전체 흐름(내 PC에서는 Blob을 쓰지 않아 가짜로 시험하고, 토큰 형식만 SDK와 대조)
-- 전체 학기 동기화가 300초 안에 끝나는지(내 PC 실측 49초)
+- 가입 → eClass 토큰 → 동기화(전체 학기가 300초 안에 끝나는지, 내 PC 실측 49초)
+- Blob 올리기 전체 흐름(토큰 형식은 SDK와 대조했지만 실제 업로드는 아직)
+- GitHub 자동 배포: Vercel 계정에 GitHub 로그인 연결이 없어 연결하지 못함. 지금은 `vercel deploy --prod`로 올린다
