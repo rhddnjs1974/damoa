@@ -41,7 +41,7 @@ router = APIRouter(tags=["dashboard"])
 
 REGULAR_WEEKS = 16
 MAX_RANGE = timedelta(days=62)
-_DONE = {SubmissionState.SUBMITTED, SubmissionState.GRADED, SubmissionState.PENDING_REVIEW}
+UPCOMING_DAYS = 7
 _OFFLINE = {"none", "on_paper", "not_graded", "external_tool"}
 
 
@@ -95,10 +95,15 @@ class DashboardOut(BaseModel):
     courses: list[CourseCardOut]
     assignments: list[AssignmentOut]
     week: WeekOut
+    upcoming: list[AssignmentOut]  # 오늘 다음 날부터 7일 안에 마감(달력 범위와 상관없이)
 
 
 def _state(due: datetime, sub: Submission | None, types: list[str], now: datetime) -> str:
-    if sub is not None and (sub.state in _DONE or sub.submitted_at is not None):
+    # 채점만 되고 낸 적은 없는 과제(미제출 0점 처리 등)는 제출로 보지 않는다(검토에서 찾음)
+    submitted = sub is not None and not sub.missing and (
+        sub.submitted_at is not None or sub.state in (SubmissionState.SUBMITTED, SubmissionState.PENDING_REVIEW)
+    )
+    if submitted:
         return "done"
     if types and all(t in _OFFLINE for t in types):
         return "none"
@@ -142,8 +147,9 @@ def dashboard(
     # 이번 주(월요일 0시 KST) ~ 다음 월요일
     week_start_day = today - timedelta(days=today.weekday())
     week_lo, week_hi = _kst_midnight(week_start_day), _kst_midnight(week_start_day + timedelta(days=7))
-    lo = min(_kst_midnight(start), week_lo)
-    hi = max(_kst_midnight(end), week_hi)
+    up_lo, up_hi = _kst_midnight(today + timedelta(days=1)), _kst_midnight(today + timedelta(days=UPCOMING_DAYS + 1))
+    lo = min(_kst_midnight(start), week_lo, _kst_midnight(today))
+    hi = max(_kst_midnight(end), week_hi, up_hi)
 
     rows = session.execute(
         sa.select(Assignment, Course.name)
@@ -161,6 +167,7 @@ def dashboard(
     } if rows else {}
 
     in_range: list[AssignmentOut] = []
+    upcoming: list[AssignmentOut] = []
     week_total = week_done = 0
     todo_week: dict[uuid.UUID, int] = {}
     for a, course_name in rows:
@@ -172,13 +179,14 @@ def dashboard(
             week_done += state == "done"
             if state != "done":
                 todo_week[a.course_id] = todo_week.get(a.course_id, 0) + 1
+        out = AssignmentOut(
+            id=a.id, course_id=a.course_id, course_name=course_name, title=a.title,
+            due_at=due, state=state, html_url=a.html_url,
+        )
         if _kst_midnight(start) <= due < _kst_midnight(end):
-            in_range.append(
-                AssignmentOut(
-                    id=a.id, course_id=a.course_id, course_name=course_name, title=a.title,
-                    due_at=due, state=state, html_url=a.html_url,
-                )
-            )
+            in_range.append(out)
+        if up_lo <= due < up_hi and state != "none":
+            upcoming.append(out)
 
     cards: list[CourseCardOut] = []
     if current is not None:
@@ -221,4 +229,5 @@ def dashboard(
         courses=cards,
         assignments=in_range,
         week=WeekOut(start=week_start_day, total=week_total, done=week_done),
+        upcoming=upcoming,
     )

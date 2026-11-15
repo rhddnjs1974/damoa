@@ -34,7 +34,8 @@ CODE = "join-damoa-2026"
 @pytest.fixture(autouse=True)
 def signup_code(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(settings, "SIGNUP_CODE", CODE)
-    auth_api.throttle.__init__()  # 테스트마다 실패 기록을 비운다
+    auth_api.throttle.__init__()  # 테스트마다 시도 기록을 비운다
+    auth_api.ip_throttle.__init__(limit=20)
     yield
 
 
@@ -56,8 +57,9 @@ def test_password_hash_roundtrip_and_no_plaintext() -> None:
 
 def test_session_token_rejects_tampering_and_expiry() -> None:
     uid = uuid.uuid4()
-    token = make_session_token(uid, TEST_SECRET, timedelta(days=1))
-    assert read_session_token(token, TEST_SECRET) == uid
+    token = make_session_token(uid, TEST_SECRET, timedelta(days=1), epoch=3)
+    assert read_session_token(token, TEST_SECRET) == (uid, 3)
+    assert read_session_token(token[:-1] + "\xe9", TEST_SECRET) is None  # 글자가 아닌 값(500이 아니라 거절)
     assert read_session_token(token, "other-secret-" + "y" * 40) is None
     other = uuid.uuid4().hex
     assert read_session_token(other + token[32:], TEST_SECRET) is None  # 다른 사용자 id로 바꿔치기
@@ -73,13 +75,13 @@ def test_token_box_roundtrip_and_wrong_key() -> None:
         decrypt_token(box, "other-secret-" + "y" * 40)
 
 
-def test_login_throttle_blocks_after_limit() -> None:
+def test_login_throttle_counts_before_checking() -> None:
     t = LoginThrottle()
-    for _ in range(LoginThrottle.LIMIT):
-        assert not t.blocked("a", now=100)
-        t.failed("a", now=100)
-    assert t.blocked("a", now=101)
-    assert not t.blocked("a", now=100 + LoginThrottle.WINDOW + 1)
+    assert all(t.take("a", now=100) for _ in range(LoginThrottle.LIMIT))
+    assert not t.take("a", now=101)  # 한도를 넘은 시도는 확인 전에 막는다
+    assert t.take("a", now=100 + LoginThrottle.WINDOW + 1)
+    t.succeeded("a")
+    assert t.take("a", now=200)
 
 
 # --- 가입·로그인 API -----------------------------------------------------------------
@@ -135,11 +137,54 @@ def test_login_logout_and_wrong_password(anon_client: TestClient, user: User) ->
     assert anon_client.get("/api/auth/me").status_code == 401
 
 
-def test_login_is_throttled(anon_client: TestClient, user: User) -> None:
+def test_login_is_throttled_per_ip_and_email(anon_client: TestClient, user: User) -> None:
     for _ in range(LoginThrottle.LIMIT):
         anon_client.post("/api/auth/login", json={"email": TEST_EMAIL, "password": "nope-nope"})
     res = anon_client.post("/api/auth/login", json={"email": TEST_EMAIL, "password": TEST_PASSWORD})
     assert res.status_code == 429
+    # 다른 곳(IP)에서는 같은 계정으로 로그인할 수 있다(남이 일부러 틀려 내 계정을 막지 못하게)
+    other = anon_client.post(
+        "/api/auth/login",
+        json={"email": TEST_EMAIL, "password": TEST_PASSWORD},
+        headers={"x-forwarded-for": "203.0.113.9"},
+    )
+    assert other.status_code == 200
+
+
+def test_signup_is_throttled(anon_client: TestClient) -> None:
+    codes = [signup(anon_client, email=f"x{i}@example.com", signup_code="wrong").status_code for i in range(21)]
+    assert codes[:20] == [400] * 20 and codes[20] == 429
+
+
+def test_production_needs_a_long_signup_code(anon_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "APP_ENV", "production")
+    monkeypatch.setattr(settings, "SIGNUP_CODE", "short-code")
+    assert "가입을 받지 않습니다" in signup(anon_client, signup_code="short-code").json()["detail"]["message"]
+    monkeypatch.setattr(settings, "SIGNUP_CODE", "a-long-enough-code")
+    assert signup(anon_client, signup_code="a-long-enough-code").status_code == 201
+
+
+def test_logout_revokes_copied_cookies(anon_client: TestClient, user: User) -> None:
+    anon_client.post("/api/auth/login", json={"email": TEST_EMAIL, "password": TEST_PASSWORD})
+    copied = anon_client.cookies.get(SESSION_COOKIE)
+    assert anon_client.post("/api/auth/logout").status_code == 204
+    anon_client.cookies.set(SESSION_COOKIE, copied or "")
+    assert anon_client.get("/api/auth/me").status_code == 401
+    # 다시 로그인하면 새 쿠키로 들어간다
+    anon_client.cookies.clear()
+    anon_client.post("/api/auth/login", json={"email": TEST_EMAIL, "password": TEST_PASSWORD})
+    assert anon_client.get("/api/auth/me").status_code == 200
+
+
+def test_non_ascii_cookie_is_401_not_500(anon_client: TestClient) -> None:
+    res = anon_client.get("/api/auth/me", headers=[(b"cookie", b"damoa_session=a.b.c.\xe9")])
+    assert res.status_code == 401
+
+
+def test_vercel_counts_as_production(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "APP_ENV", "development")
+    monkeypatch.setenv("VERCEL", "1")
+    assert settings.is_production
 
 
 def test_account_without_password_cannot_use_a_cookie(anon_client: TestClient, session: Session) -> None:

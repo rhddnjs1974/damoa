@@ -1,14 +1,28 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
+import { ApiError } from './api/client.ts'
 import App from './App.tsx'
 import './index.css'
 
+// 쓰는 중에 로그인이 풀리면(만료·다른 곳에서 로그아웃) 어느 요청이든 401 → 로그인 화면으로 돌아간다
+function onAuthLost(error: unknown) {
+  if (error instanceof ApiError && error.status === 401) {
+    queryClient.setQueryData(['me'], null)
+  }
+}
+
 // 서버 데이터 캐시(react-query). 앱 전체에서 하나만 쓴다.
-const queryClient = new QueryClient({
+const queryClient: QueryClient = new QueryClient({
+  queryCache: new QueryCache({ onError: onAuthLost }),
+  mutationCache: new MutationCache({ onError: onAuthLost }),
   defaultOptions: {
-    queries: { retry: 1, refetchOnWindowFocus: false },
+    queries: {
+      refetchOnWindowFocus: false,
+      // 401은 다시 해 봐야 같으므로 바로 로그인 화면으로
+      retry: (count, error) => !(error instanceof ApiError && error.status === 401) && count < 1,
+    },
   },
 })
 

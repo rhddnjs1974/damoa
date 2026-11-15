@@ -143,8 +143,9 @@ function Topbar({ me }: { me: Me }) {
   const out = useMutation({
     mutationFn: logout,
     onSuccess: () => {
-      queryClient.clear()
       navigate('/')
+      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' })
+      queryClient.setQueryData(['me'], null)
     },
   })
   return (
@@ -177,6 +178,16 @@ function Topbar({ me }: { me: Me }) {
 function PageDrop({ children }: { children: ReactNode }) {
   const { dropFrom } = useUpload()
   const [over, setOver] = useState(0)
+  // 어디에 놓든, 끌기를 취소하든 막을 걷는다(놓은 뒤에는 dragleave가 오지 않는다)
+  useEffect(() => {
+    const reset = () => setOver(0)
+    window.addEventListener('drop', reset, true)
+    window.addEventListener('dragend', reset, true)
+    return () => {
+      window.removeEventListener('drop', reset, true)
+      window.removeEventListener('dragend', reset, true)
+    }
+  }, [])
   return (
     <div
       onDragEnter={(e) => {

@@ -68,9 +68,9 @@ def get_storage_dir() -> Path:
 def get_current_user(
     request: Request, session: Session = Depends(get_session), secret: str = Depends(get_secret)
 ) -> User:
-    user_id = read_session_token(request.cookies.get(SESSION_COOKIE), secret)
-    user = session.get(User, user_id) if user_id is not None else None
-    if user is None or not user.password_hash:
+    parsed = read_session_token(request.cookies.get(SESSION_COOKIE), secret)
+    user = session.get(User, parsed[0]) if parsed is not None else None
+    if user is None or not user.password_hash or parsed is None or parsed[1] != (user.session_epoch or 0):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail={"message": "로그인이 필요합니다"})
     return user
 

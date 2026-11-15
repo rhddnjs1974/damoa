@@ -43,6 +43,10 @@ def test_dashboard_week_calendar_and_cards(
     add_assignment(session, ml, "제안서", datetime(2026, 10, 12, 1, tzinfo=UTC))  # 이번 주 월요일, 마감 지남
     add_assignment(session, ml, "출석", datetime(2026, 10, 16, 1, tzinfo=UTC), types=["none"])  # 온라인 제출 아님
     add_assignment(session, ml, "기말", datetime(2026, 12, 10, 1, tzinfo=UTC))  # 범위 밖
+    graded = add_assignment(session, dm, "미제출 0점", datetime(2026, 10, 13, 1, tzinfo=UTC))
+    session.add(Submission(assignment_id=graded.id, user_id=user.id, source=Source.CANVAS,
+                           state=SubmissionState.GRADED, missing=True, score=0))
+    add_assignment(session, ml, "다음 주", datetime(2026, 10, 20, 1, tzinfo=UTC))  # 7일 안
     session.commit()
 
     body = api.get("/api/dashboard", params={"start": "2026-10-01", "end": "2026-11-01"}).json()
@@ -51,10 +55,13 @@ def test_dashboard_week_calendar_and_cards(
     assert body["current_term"]["name"] == "2026년 2학기"
     assert body["current_term"]["week_no"] == 7 and body["current_term"]["week_total"] == 16  # 8/31(월) 주가 1주차
     states = {a["title"]: a["state"] for a in body["assignments"]}
-    assert states == {"과제 1": "done", "과제 2": "todo", "제안서": "missed", "출석": "none"}
-    assert body["week"] == {"start": "2026-10-12", "total": 3, "done": 1}
+    assert states == {"과제 1": "done", "과제 2": "todo", "제안서": "missed", "출석": "none",
+                      "미제출 0점": "missed", "다음 주": "todo"}
+    assert body["week"] == {"start": "2026-10-12", "total": 4, "done": 1}
+    assert [a["title"] for a in body["upcoming"]] == ["과제 2", "다음 주"]  # 오늘 다음 날부터 7일, 제출 대상만
     cards = {c["base_name"]: c for c in body["courses"]}
-    assert cards["이산수학"]["todo_this_week"] == 1 and cards["이산수학"]["next_due"]["title"] == "과제 2"
+    # 이번 주 미제출: 과제 2(아직) + 미제출 0점(기한 지남)
+    assert cards["이산수학"]["todo_this_week"] == 2 and cards["이산수학"]["next_due"]["title"] == "과제 2"
     assert cards["머신러닝프로젝트"]["next_due"]["title"] == "출석"
 
 
@@ -75,6 +82,13 @@ def test_drop_on_a_course_card_places_it_there_without_a_classification_event(
     assert r["file"]["course_id"] == str(courses["cg"].id) and r["file"]["week_no"] == 3
     assert r["suggestion"]["reasons"] == ["컴퓨터그래픽스 01분반 카드에 직접 놓았습니다"]
     assert session.scalar(sa.select(sa.func.count()).select_from(ClassificationEvent)) == 0
+    # 확정하거나 고쳐도 자동 분류 지표에 들어가지 않는다
+    file_id = r["file"]["id"]
+    assert api.post(f"/api/files/{file_id}/confirm").status_code == 200
+    moved = api.patch(f"/api/files/{file_id}", json={"course_id": str(courses["ml"].id), "week_no": 2})
+    assert moved.json()["course_id"] == str(courses["ml"].id)
+    assert session.scalar(sa.select(sa.func.count()).select_from(ClassificationEvent)) == 0
+    assert api.get("/api/metrics/classification").json()["total"] == 0
     # 남의 과목(또는 없는 과목) id는 거절
     bad = api.post("/api/files", files=[("files", ("a.txt", b"x", "text/plain"))],
                    data={"course_id": "00000000-0000-0000-0000-000000000000"})

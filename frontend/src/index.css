@@ -788,6 +788,7 @@ button:focus-visible {
 }
 
 .ccard-dropnote {
+  pointer-events: none;
   position: absolute;
   inset: 0;
   display: grid;

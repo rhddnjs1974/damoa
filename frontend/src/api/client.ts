@@ -315,6 +315,7 @@ export type Dashboard = {
   courses: CourseCard[]
   assignments: DashboardAssignment[]
   week: { start: string; total: number; done: number }
+  upcoming: DashboardAssignment[] // 오늘 다음 날부터 7일 안 마감(달력 범위와 상관없이)
 }
 
 export function getDashboard(start: string, end: string): Promise<Dashboard> {

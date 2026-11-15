@@ -84,11 +84,18 @@ def _dummy_hash() -> str:
 
 
 def signup(
-    session: Session, *, email: str, password: str, display_name: str, code: str, expected_code: str | None
+    session: Session,
+    *,
+    email: str,
+    password: str,
+    display_name: str,
+    code: str,
+    expected_code: str | None,
+    min_code_chars: int = 1,
 ) -> User:
     """가입 코드를 확인하고 사용자를 만든다(commit은 호출한 쪽에서)."""
-    if not expected_code:
-        raise AuthError("지금은 가입을 받지 않습니다(관리자가 가입 코드를 정하지 않음)")
+    if not expected_code or len(expected_code.strip()) < min_code_chars:
+        raise AuthError("지금은 가입을 받지 않습니다(관리자가 가입 코드를 정하지 않았거나 너무 짧음)")
     if not hmac.compare_digest((code or "").strip().encode(), expected_code.strip().encode()):
         raise AuthError("가입 코드가 맞지 않습니다")
     email = normalize_email(email)
@@ -124,23 +131,26 @@ def _sign(secret: str, payload: str) -> str:
     return _b64(mac)
 
 
-def make_session_token(user_id: uuid.UUID, secret: str, lifetime: timedelta, now: float | None = None) -> str:
+def make_session_token(
+    user_id: uuid.UUID, secret: str, lifetime: timedelta, now: float | None = None, epoch: int = 0
+) -> str:
+    """epoch: 사용자의 세션 세대(users.session_epoch). 로그아웃하면 올라가 그 전 쿠키가 모두 무효가 된다."""
     expires = int((now if now is not None else time.time()) + lifetime.total_seconds())
-    payload = f"{user_id.hex}.{expires}"
+    payload = f"{user_id.hex}.{expires}.{epoch}"
     return f"{payload}.{_sign(secret, 'session:' + payload)}"
 
 
-def read_session_token(token: str | None, secret: str, now: float | None = None) -> uuid.UUID | None:
-    """서명과 만료를 확인하고 사용자 id를 돌려준다. 틀리면 None."""
-    if not token or token.count(".") != 2:
+def read_session_token(token: str | None, secret: str, now: float | None = None) -> tuple[uuid.UUID, int] | None:
+    """서명과 만료를 확인하고 (사용자 id, 세션 세대)를 돌려준다. 틀리면 None."""
+    if not token or not token.isascii() or token.count(".") != 3:
         return None
-    user_hex, expires, signature = token.split(".")
-    if not hmac.compare_digest(signature, _sign(secret, f"session:{user_hex}.{expires}")):
+    user_hex, expires, epoch, signature = token.split(".")
+    if not hmac.compare_digest(signature, _sign(secret, f"session:{user_hex}.{expires}.{epoch}")):
         return None
     try:
         if int(expires) < (now if now is not None else time.time()):
             return None
-        return uuid.UUID(hex=user_hex)
+        return uuid.UUID(hex=user_hex), int(epoch)
     except ValueError:
         return None
 
@@ -149,42 +159,48 @@ def read_session_token(token: str | None, secret: str, now: float | None = None)
 
 
 @dataclass
-class _Failures:
+class _Attempts:
     count: int
     first_at: float
 
 
 class LoginThrottle:
-    """같은 아이디로 WINDOW 안에 LIMIT번 틀리면 WINDOW가 지날 때까지 막는다."""
+    """같은 키로 WINDOW 안에 LIMIT번까지만 시도를 받는다(성공하면 그 키는 비운다).
+
+    시도를 확인하기 전에 먼저 센다(take). 확인한 뒤에 세면 동시에 보낸 요청이 모두 확인 전 검사를 통과한다
+    (검토에서 찾음: 40개를 동시에 보내면 40번 맞춰 볼 수 있었음). 키는 호출하는 쪽이 정한다
+    (로그인: IP + 이메일, IP만. 가입: IP). 이메일만으로 세면 남이 일부러 틀려 내 계정을 막을 수 있다.
+    한계: 서버 인스턴스마다 따로 센다(배포 서버가 여러 개 뜨면 그만큼 느슨해짐). 그래서 가입 코드와 비밀번호를
+    충분히 길게 둔다(배포 서버의 가입 코드는 12자 이상만 받음).
+    """
 
     LIMIT = 5
     WINDOW = 60.0
+    MAX_KEYS = 10_000
 
-    def __init__(self) -> None:
+    def __init__(self, limit: int | None = None) -> None:
         self._lock = threading.Lock()
-        self._failures: dict[str, _Failures] = {}
+        self._attempts: dict[str, _Attempts] = {}
+        self.limit = limit or self.LIMIT
 
-    def blocked(self, key: str, now: float | None = None) -> bool:
+    def take(self, key: str, now: float | None = None) -> bool:
+        """시도 한 번을 센다. 한도를 넘었으면 False(이번 시도는 막음)."""
         now = now if now is not None else time.time()
         with self._lock:
-            f = self._failures.get(key)
-            if f is None or now - f.first_at > self.WINDOW:
-                self._failures.pop(key, None)
+            if len(self._attempts) > self.MAX_KEYS:
+                self._attempts = {k: a for k, a in self._attempts.items() if now - a.first_at <= self.WINDOW}
+            a = self._attempts.get(key)
+            if a is None or now - a.first_at > self.WINDOW:
+                self._attempts[key] = _Attempts(1, now)
+                return True
+            if a.count >= self.limit:
                 return False
-            return f.count >= self.LIMIT
-
-    def failed(self, key: str, now: float | None = None) -> None:
-        now = now if now is not None else time.time()
-        with self._lock:
-            f = self._failures.get(key)
-            if f is None or now - f.first_at > self.WINDOW:
-                self._failures[key] = _Failures(1, now)
-            else:
-                f.count += 1
+            a.count += 1
+            return True
 
     def succeeded(self, key: str) -> None:
         with self._lock:
-            self._failures.pop(key, None)
+            self._attempts.pop(key, None)
 
 
 def _b64(raw: bytes) -> str:

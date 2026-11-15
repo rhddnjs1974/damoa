@@ -44,7 +44,9 @@ from app.domain.services.token_box import encrypt_token
 from app.integrations.lms.base import LmsAuthError, LmsError
 
 router = APIRouter(tags=["auth"])
-throttle = LoginThrottle()
+throttle = LoginThrottle()  # 로그인: (IP, 이메일)마다 5번/분
+ip_throttle = LoginThrottle(limit=20)  # 로그인·가입: IP마다 20번/분(여러 이메일을 돌려 가며 시도하는 경우)
+MIN_SIGNUP_CODE = 12  # 배포 서버의 가입 코드 최소 길이(짧으면 맞혀 볼 수 있음)
 
 MAX_TOKEN_CHARS = 500
 
@@ -85,11 +87,17 @@ def _bad(message: str, code: int = status.HTTP_400_BAD_REQUEST) -> HTTPException
     return HTTPException(status_code=code, detail={"message": message})
 
 
+def _client_ip(request: Request) -> str:
+    # Vercel은 실제 접속 IP를 x-forwarded-for 첫 값으로 넘긴다. 내 PC에서는 연결 주소
+    forwarded = request.headers.get("x-forwarded-for", "")
+    return forwarded.split(",")[0].strip() or (request.client.host if request.client else "?")
+
+
 def _set_cookie(response: Response, user: User, secret: str) -> None:
     lifetime = session_lifetime()
     response.set_cookie(
         SESSION_COOKIE,
-        make_session_token(user.id, secret, lifetime),
+        make_session_token(user.id, secret, lifetime, epoch=user.session_epoch or 0),
         max_age=int(lifetime.total_seconds()),
         httponly=True,
         samesite="lax",
@@ -116,10 +124,13 @@ def _me(user: User, connection: LmsConnection) -> MeOut:
 @router.post("/auth/signup", response_model=MeOut, status_code=status.HTTP_201_CREATED)
 def signup_route(
     body: SignupIn,
+    request: Request,
     response: Response,
     session: Session = Depends(get_session),
     secret: str = Depends(get_secret),
 ) -> MeOut:
+    if not ip_throttle.take("signup:" + _client_ip(request)):
+        raise _bad("시도가 너무 많습니다. 1분 뒤에 다시 해 주세요", status.HTTP_429_TOO_MANY_REQUESTS)
     try:
         user = signup(
             session,
@@ -128,6 +139,7 @@ def signup_route(
             display_name=body.display_name,
             code=body.signup_code,
             expected_code=settings.SIGNUP_CODE,
+            min_code_chars=MIN_SIGNUP_CODE if settings.is_production else 1,
         )
         session.commit()
     except AuthError as exc:
@@ -146,13 +158,14 @@ def login_route(
     session: Session = Depends(get_session),
     secret: str = Depends(get_secret),
 ) -> MeOut:
-    key = normalize_email(body.email)
-    if throttle.blocked(key):
+    ip = _client_ip(request)
+    key = f"{ip}|{normalize_email(body.email)}"
+    # 확인하기 전에 먼저 센다(동시 요청이 모두 통과하지 않게)
+    if not ip_throttle.take("login:" + ip) or not throttle.take(key):
         raise _bad("로그인 시도가 너무 많습니다. 1분 뒤에 다시 해 주세요", status.HTTP_429_TOO_MANY_REQUESTS)
     try:
         user = authenticate(session, body.email, body.password)
     except AuthError as exc:
-        throttle.failed(key)
         raise _bad(str(exc), status.HTTP_401_UNAUTHORIZED) from None
     throttle.succeeded(key)
     _set_cookie(response, user, secret)
@@ -161,7 +174,17 @@ def login_route(
 
 
 @router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
-def logout_route(response: Response) -> Response:
+def logout_route(
+    request: Request, response: Response, session: Session = Depends(get_session), secret: str = Depends(get_secret)
+) -> Response:
+    """쿠키를 지우고, 로그인돼 있었으면 세션 세대를 올려 이 사용자의 다른 쿠키(복사된 것 포함)도 무효로 한다."""
+    try:
+        user = get_current_user(request, session, secret)
+    except HTTPException:
+        user = None
+    if user is not None:
+        user.session_epoch = (user.session_epoch or 0) + 1
+        session.commit()
     response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="lax", secure=settings.is_production)
     response.status_code = status.HTTP_204_NO_CONTENT
     return response

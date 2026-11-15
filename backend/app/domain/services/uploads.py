@@ -230,8 +230,12 @@ def _check_week(week_no: int | None) -> None:
 
 def correct_file(
     session: Session, user: User, file: File, course_id: uuid.UUID | None, week_no: int | None
-) -> ClassificationEvent:
-    """사용자가 과목·주차를 정함(수락이든 수정이든). 제안과 다르면 accepted=False → 수정률에 들어간다."""
+) -> ClassificationEvent | None:
+    """사용자가 과목·주차를 정함(수락이든 수정이든). 제안과 다르면 accepted=False → 수정률에 들어간다.
+
+    자동 분류 기록이 없는 파일(과목 카드에 직접 놓은 파일, 동기화로 받은 제출물)은 자리만 바꾸고
+    기록을 만들지 않는다. 자동 분류 수정률(M2)은 자동 분류한 파일만 센다(검토에서 찾음).
+    """
     if file.user_id != user.id:
         raise ValueError("다른 사용자의 파일입니다")
     _check_week(week_no)
@@ -241,15 +245,13 @@ def correct_file(
             raise ValueError("과목을 찾을 수 없습니다")
     event = latest_event(session, file)
     if event is None:
-        # 자동 분류를 거치지 않은 파일(예: 예전 데이터): 제안 = 그때의 분류로 보고 기록을 만든다
-        event = record_classification(
-            session,
-            user_id=user.id,
-            method=ClassificationMethod.RULE,
-            file_id=file.id,
-            suggested_course_id=file.course_id,
-            suggested_week=file.week_no,
-        )
+        file.course_id = course_id
+        file.week_no = week_no
+        if course_id is not None:
+            course = session.get(Course, course_id)
+            file.term_id = course.term_id if course is not None else None
+        session.commit()
+        return None
     decide_classification(session, event, final_course_id=course_id, final_week=week_no)
     if course_id is None:
         file.term_id = None
@@ -257,6 +259,6 @@ def correct_file(
     return event
 
 
-def confirm_file(session: Session, user: User, file: File) -> ClassificationEvent:
+def confirm_file(session: Session, user: User, file: File) -> ClassificationEvent | None:
     """지금 놓인 자리 그대로 확정("맞아요"). 아직 안 고쳤다면 = 제안 수락."""
     return correct_file(session, user, file, file.course_id, file.week_no)

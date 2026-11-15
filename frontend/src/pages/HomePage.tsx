@@ -132,8 +132,7 @@ function SidePanel({ data, colors }: { data: Dashboard | undefined; colors: Map<
   const today = data.today
   const all = data.assignments.filter((a) => a.state !== 'none')
   const todays = all.filter((a) => kstDate(a.due_at) === today)
-  const weekLater = new Date(Date.parse(today) + 7 * 86400000).toISOString().slice(0, 10)
-  const upcoming = all.filter((a) => kstDate(a.due_at) > today && kstDate(a.due_at) <= weekLater)
+  const upcoming = data.upcoming
   const pct = data.week.total ? Math.round((data.week.done / data.week.total) * 100) : 0
   return (
     <div className="side">
@@ -173,7 +172,7 @@ function SidePanel({ data, colors }: { data: Dashboard | undefined; colors: Map<
             ))}
           </ul>
         ) : (
-          <p className="muted">7일 안에 마감인 과제가 없습니다(이번 달 화면 기준)</p>
+          <p className="muted">7일 안에 마감인 과제가 없습니다</p>
         )}
       </div>
     </div>
@@ -203,7 +202,10 @@ function CourseCardView({ c, color, term }: { c: CourseCard; color: string; term
         e.stopPropagation()
         setOver(true)
       }}
-      onDragLeave={() => setOver(false)}
+      onDragLeave={(e) => {
+        // 카드 안의 다른 칸으로 옮겨 갈 때도 dragleave가 온다. 카드 밖으로 나갈 때만 끈다
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false)
+      }}
       onDrop={onDrop}
     >
       <div className="ccard-head">

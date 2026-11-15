@@ -22,6 +22,8 @@ class User(IdMixin, TimestampMixin, Base):
     display_name: Mapped[str] = mapped_column(sa.String(100))
     email: Mapped[str | None] = mapped_column(sa.String(255), unique=True)
     password_hash: Mapped[str | None] = mapped_column(sa.String(255))
+    # 세션 세대. 로그아웃하면 1 올려서 그 전에 발급한 로그인 쿠키를 모두 무효로 만든다
+    session_epoch: Mapped[int] = mapped_column(sa.Integer, default=0, server_default="0")
 
     connections: Mapped[list["LmsConnection"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True

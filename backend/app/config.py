@@ -75,7 +75,11 @@ class Settings(BaseSettings):
 
     @property
     def is_production(self) -> bool:
-        return self.APP_ENV.strip().lower() == "production"
+        """배포 서버인지. Vercel에서 돌면(VERCEL 환경변수) APP_ENV를 빠뜨려도 production으로 본다
+        (검토에서 찾음: 빠뜨리면 저장소에 공개된 개발용 비밀값으로 쿠키를 서명하게 됨)."""
+        import os
+
+        return self.APP_ENV.strip().lower() == "production" or bool(os.environ.get("VERCEL"))
 
     @field_validator("CANVAS_ACCESS_TOKEN", "CANVAS_SESSION_COOKIE", "LLM_MODEL", "SECRET_KEY", "SIGNUP_CODE")
     @classmethod
