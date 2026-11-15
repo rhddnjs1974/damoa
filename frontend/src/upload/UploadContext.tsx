@@ -12,8 +12,10 @@ type Job = { files: PickedFile[]; courseId?: string }
 // userId: 배포 서버에서 Blob 경로(u/<id>/)를 만들 때 쓴다
 export function UploadProvider({ children, userId }: { children: ReactNode; userId: string }) {
   const queryClient = useQueryClient()
-  const config = useQuery({ queryKey: ['config'], queryFn: getConfig, staleTime: Infinity })
-  const blobMode = config.data?.upload_mode === 'blob'
+  // 화면이 뜨자마자 올리면 설정을 아직 못 받았을 수 있다. 그때 내 PC 방식(서버로 직접)으로 보내면 배포 서버가 500을 내므로
+  // (11/15 브라우저 자동 시험에서 찾음) 올리기 전에 설정을 꼭 받아 두고 정한다
+  const configQuery = { queryKey: ['config'], queryFn: getConfig, staleTime: Infinity } as const
+  useQuery(configQuery) // 미리 받아 두기
   const [notice, setNotice] = useState<string | null>(null)
   const [progress, setProgress] = useState<Progress | null>(null)
   const [batches, setBatches] = useState<Uploaded[][]>([])
@@ -22,7 +24,9 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
   // 폴더 하나가 여러 요청으로 나뉘어도, 요청마다 결과를 바로 보여 준다. 하나가 실패하면 거기서 멈춘다
   const upload = useMutation({
     mutationFn: async ({ files, courseId }: Job) => {
-      const parts = chunks(files, blobMode ? (config.data?.max_request_bytes ?? Infinity) : Infinity)
+      const config = await queryClient.ensureQueryData(configQuery)
+      const blobMode = config.upload_mode === 'blob'
+      const parts = chunks(files, blobMode ? config.max_request_bytes : Infinity)
       setProgress({ done: 0, total: files.length })
       let done = 0
       try {

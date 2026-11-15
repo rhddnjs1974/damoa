@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import os
 import uuid
 from datetime import UTC, datetime
 from urllib.parse import quote
@@ -283,6 +284,13 @@ def upload_files(
     course_id: 홈의 과목 카드에 놓았을 때. 그 과목에 넣고 주차만 찾는다(자동 분류 기록 안 함).
     """
     user, _ = lms
+    if os.environ.get("VERCEL"):
+        # 배포 서버의 디스크는 요청이 끝나면 사라지므로 여기로 받은 파일은 남지 않는다(11/15 브라우저 자동 시험에서
+        # 화면이 설정을 받기 전에 이리로 보내 500이 난 것을 찾음). 파일은 Blob 경로(/api/files/register)로만 받는다
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"message": "배포 서버는 파일을 이 경로로 받지 않습니다. 화면을 새로고침한 뒤 다시 올려 주세요"},
+        )
     if not files:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "올린 파일이 없습니다"})
     if len(files) > MAX_FILES_PER_REQUEST:

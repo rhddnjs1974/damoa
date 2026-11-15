@@ -16,7 +16,7 @@
 
 ## 0. 한눈에 보기
 
-- **직접 의존성 25개가 전부 MIT·BSD·Apache-2.0입니다(cryptography는 Apache-2.0 OR BSD-3-Clause 중 선택).** 백엔드 런타임 11, 백엔드 개발 2, 프론트 런타임 5, 프론트 개발 7입니다(11/14 pypdf, 11/15 cryptography·vercel-blob·@vercel/blob 추가).
+- **직접 의존성 26개가 전부 MIT·BSD·Apache-2.0입니다(cryptography는 Apache-2.0 OR BSD-3-Clause 중 선택).** 백엔드 런타임 11, 백엔드 개발 2, 프론트 런타임 5, 프론트 개발 8입니다(11/14 pypdf, 11/15 cryptography·vercel-blob·@vercel/blob·@playwright/test 추가).
 - 간접 의존성까지 합치면 Python 50개(런타임 41, 개발 전용 9), npm 런타임 42개입니다(11/15 기준). npm 개발용까지 합친 수는 `docs/licenses/npm-all.json`에 있습니다. npm은 package-lock 기준이며 다른 OS용 바이너리를 포함합니다.
   - 허용 목록 밖은 **MPL-2.0 두 종류**뿐입니다. 하나는 `certifi`(백엔드 런타임, 간접)이고 다른 하나는 `lightningcss`(프론트 빌드 도구, 간접)입니다. 검토 사유는 3.1, 3.2절에 있습니다.
 - 사용자 브라우저로 배포되는 프론트 런타임 패키지 11개는 **전부 MIT**입니다. 번들에는 빌드 도구가 넣는 작은 코드 조각(vite의 modulepreload 폴리필, rolldown의 CommonJS 런타임 도우미)도 들어가며 이것도 MIT입니다(3.4절).
@@ -108,6 +108,7 @@
 | @types/node | 24.19.2 | MIT | 가능 | 타입 정의 | 개발 |
 | @types/react | 19.3.0 | MIT | 가능 | 타입 정의 | 개발 (\*) |
 | @types/react-dom | 19.3.0 | MIT | 가능 | 타입 정의 | 개발 |
+| @playwright/test | 1.64.1 | Apache-2.0 | 가능 | 브라우저 자동 시험(`frontend/e2e`, 스테이징 대상). 하위 `playwright`·`playwright-core`도 Apache-2.0. 브라우저는 내려받지 않고 PC의 Edge를 쓴다. 11/15 추가 | 개발 |
 
 (\*) `@types/react`와 `csstype`(MIT)은 `npm-production.json`에도 나옵니다.
 
@@ -130,9 +131,9 @@
 | Python 개발 전용 | 9 (직접 2 + 간접 7) | MIT 5, BSD-3-Clause 2, BSD-2-Clause 1, Apache-2.0 OR BSD-2-Clause 1 |
 | Python 기타 | 1 | pip 26.2.2 MIT (venv 설치 도구) |
 | npm 런타임 | 42 (직접 5 + 간접 37) | MIT 34, Apache-2.0 5, ISC 3 (11/15 @vercel/blob 추가) |
-| npm 개발 | 85 (직접 7 + 간접 78) | MIT 49, Apache-2.0 22, ISC 1, BSD-3-Clause 1, **MPL-2.0 12 (lightningcss와 OS별 바이너리)** |
+| npm 개발 | 88 (직접 8 + 간접 80) | MIT 49, Apache-2.0 25, ISC 1, BSD-3-Clause 1, **MPL-2.0 12 (lightningcss와 OS별 바이너리)** |
 
-npm 개발 85개는 이 PC에 설치된 23개와 다른 OS용 선택 바이너리 62개를 합친 수입니다. 62개는 package-lock.json의 license 필드로 확인했습니다.
+npm 개발 88개는 이 PC에 설치된 26개와 다른 OS용 선택 바이너리 62개를 합친 수입니다(11/15 @playwright/test와 하위 2개 추가). 62개는 package-lock.json의 license 필드로 확인했습니다.
 
 Python 런타임 간접 의존성 (어디서 들어오는지는 `python-scopes.json` 기준):
 

@@ -13,6 +13,13 @@
     "path": "node_modules\\@oxlint\\binding-win32-x64-msvc",
     "licenseFile": "node_modules\\@oxlint\\binding-win32-x64-msvc\\README.md"
   },
+  "@playwright/test@1.64.1": {
+    "licenses": "Apache-2.0",
+    "repository": "https://github.com/microsoft/playwright",
+    "publisher": "Microsoft Corporation",
+    "path": "node_modules\\@playwright\\test",
+    "licenseFile": "node_modules\\@playwright\\test\\LICENSE"
+  },
   "@rolldown/binding-win32-x64-msvc@1.2.15": {
     "licenses": "MIT",
     "repository": "https://github.com/rolldown/rolldown",
@@ -272,6 +279,20 @@
     "publisher": "Jon Schlinkert",
     "path": "node_modules\\picomatch",
     "licenseFile": "node_modules\\picomatch\\LICENSE"
+  },
+  "playwright-core@1.64.1": {
+    "licenses": "Apache-2.0",
+    "repository": "https://github.com/microsoft/playwright",
+    "publisher": "Microsoft Corporation",
+    "path": "node_modules\\playwright-core",
+    "licenseFile": "node_modules\\playwright-core\\LICENSE"
+  },
+  "playwright@1.64.1": {
+    "licenses": "Apache-2.0",
+    "repository": "https://github.com/microsoft/playwright",
+    "publisher": "Microsoft Corporation",
+    "path": "node_modules\\playwright",
+    "licenseFile": "node_modules\\playwright\\LICENSE"
   },
   "postcss@8.5.32": {
     "licenses": "MIT",

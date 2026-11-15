@@ -62,6 +62,45 @@
 
 - 전체 학기 가져오기(처음 한 번은 제출물 본문도 받음)와 파일 올리기(Blob 경로): 최재원이 배포 사이트에서 해 보고 "잘 된다"고 확인(11/15). 걸린 시간은 재지 않았다
 
+## 스테이징(damoa-staging)과 브라우저 자동 시험
+
+11/15 결정(최재원): 테스트는 Claude가 맡고, 운영 사이트(damoa-bice)에는 Claude가 로그인하지 않는다. 그래서 운영과 똑같이 만든 시험용 배포를 따로 둔다.
+
+**주소: https://damoa-staging.vercel.app** (Vercel 프로젝트 `damoa-staging`)
+
+| | 운영 `damoa` | 스테이징 `damoa-staging` |
+| --- | --- | --- |
+| 코드·`vercel.json` | 같음 | 같음 |
+| DB | Neon 운영 DB | Neon의 별도 DB(최재원이 만들어 `DATABASE_URL`로 넣음) |
+| 파일 저장소 | Blob `damoa-files` | Blob `damoa-files-staging`(`cle1`) |
+| `SECRET_KEY`·`SIGNUP_CODE` | 최재원만 앎 | 운영과 다른 값. 시험 계정과 함께 Claude 작업 폴더(저장소 밖)에만 있음 |
+| 쓰는 사람 | 팀원 | 자동 시험 계정 하나. eClass 토큰은 넣지 않는다 |
+
+스테이징에 올리기(저장소 폴더에서, 운영 연결을 건드리지 않게 프로젝트 ID를 지정):
+
+```bash
+VERCEL_ORG_ID=team_jatMGEBwbGEHKM7uzZHnQUF7 VERCEL_PROJECT_ID=prj_G00JGWPrPS0nlUFpe8ChNCdwvNkp vercel deploy --prod --yes
+```
+
+브라우저 자동 시험(`frontend/e2e/`, Playwright 1.64.1, Apache-2.0). 브라우저를 따로 내려받지 않고 PC의 Edge로 돈다. 시험 계정은 환경변수로만 받고, 주소에 `damoa-bice`가 들어 있으면 시작하지 않는다.
+
+```bash
+cd frontend
+E2E_EMAIL=... E2E_PASSWORD=... E2E_SIGNUP_CODE=... npm run e2e
+```
+
+| 시험 | 확인하는 것 |
+| --- | --- |
+| 가입·로그인 → 올리기 → 내려받기 → 로그아웃 | 계정이 없으면 가입 코드로 가입, 있으면 로그인. 서버가 Blob 방식인지. 작은 텍스트 파일과 6MB 파일(Vercel 요청 한도 4.5MB보다 큼)을 화면의 "파일 고르기"로 올려 등록 응답 201, 크기 일치, 결과 카드 표시. 원본을 내려받아 바이트 비교. 로그아웃 뒤 로그인 화면이 나오고 원본 요청이 401 |
+| 로그인 없이 API | `/api/auth/me`, `/api/files`, `/api/dashboard` 모두 401 |
+
+11/15 결과
+
+- 첫 실행에서 실패: 화면이 서버 설정(`/api/config`)을 받기 전에 파일을 고르면 내 PC 방식(서버로 직접)으로 보내고, 배포 서버가 500을 냈다. 운영에서도 같은 일이 날 수 있었다. 고침: 올리기 전에 설정을 꼭 받아 두고 정한다(`frontend/src/upload/UploadContext.tsx`). 배포 서버는 직접 올리기를 500 대신 409 "새로고침한 뒤 다시"로 거절한다(`backend/app/api/files.py`, 테스트 추가)
+- 고친 뒤 스테이징 재배포, 2개 모두 통과(15.5초)
+- 시험 계정에는 eClass 과목이 없어 파일은 "분류 안 됨"으로 들어간다. 분류 자체는 내 PC 테스트(357개)와 `scripts/eval_folder_classification.py`로 본다
+- 실행마다 시험 파일 약 6MB가 스테이징 Blob에 남는다(지우는 기능이 아직 없음)
+
 ## 아직 확인하지 못한 것
 
 - GitHub 자동 배포: Vercel 계정에 GitHub 로그인 연결이 없어 연결하지 못함. 지금은 `vercel deploy --prod`로 올린다

@@ -47,3 +47,7 @@ desktop.ini
 .vercel
 .env*
 !.env.example
+
+# ---- 브라우저 자동 시험 결과 ----
+frontend/test-results/
+frontend/playwright-report/

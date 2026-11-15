@@ -83,6 +83,14 @@ def test_register_is_off_without_blob(api: TestClient, user: User) -> None:  # n
     assert res.status_code == 400
 
 
+def test_direct_upload_is_refused_on_vercel(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    # 배포 서버 디스크는 요청 뒤 사라지므로 직접 올리기는 받지 않는다(설정을 받기 전에 올린 화면이 500을 보던 문제)
+    monkeypatch.setenv("VERCEL", "1")
+    res = api.post("/api/files", files=[("files", ("a.txt", b"hello", "text/plain"))])
+    assert res.status_code == 409
+    assert "새로고침" in res.json()["detail"]["message"]
+
+
 # --- 업로드 토큰(/api/blob-upload) ----------------------------------------------------
 
 
