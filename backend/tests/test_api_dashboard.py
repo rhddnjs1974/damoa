@@ -1,0 +1,81 @@
+"""홈 화면 API(app/api/dashboard.py)와 과목 카드에 놓기 테스트. 합성 데이터만."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+import pytest
+import sqlalchemy as sa
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.api import dashboard as dashboard_api
+from app.domain.models import Assignment, ClassificationEvent, Course, Source, Submission, SubmissionState, User
+from tests.test_api_files import api, courses, ms, upload  # noqa: F401  (픽스처 재사용)
+
+NOW = datetime(2026, 10, 14, 3, 0, tzinfo=UTC)  # 2026-10-14(수) 12시 KST
+
+
+@pytest.fixture
+def at_now(monkeypatch: pytest.MonkeyPatch) -> datetime:
+    monkeypatch.setattr(dashboard_api, "utcnow", lambda: NOW)
+    return NOW
+
+
+def add_assignment(session: Session, course: Course, title: str, due: datetime, *, done: bool = False,
+                   types: list[str] | None = None, user: User | None = None) -> Assignment:
+    a = Assignment(course_id=course.id, source=Source.CANVAS, external_id=title, title=title, due_at=due,
+                   submission_types=types or ["online_upload"])
+    session.add(a)
+    session.flush()
+    if done and user is not None:
+        session.add(Submission(assignment_id=a.id, user_id=user.id, source=Source.CANVAS,
+                               state=SubmissionState.SUBMITTED, submitted_at=due))
+    return a
+
+
+def test_dashboard_week_calendar_and_cards(
+    api: TestClient, session: Session, courses: dict[str, Course], user: User, at_now: datetime  # noqa: F811
+) -> None:
+    dm, ml = courses["dm"], courses["ml"]
+    add_assignment(session, dm, "과제 1", datetime(2026, 10, 13, 14, tzinfo=UTC), done=True, user=user)  # 이번 주, 제출
+    add_assignment(session, dm, "과제 2", datetime(2026, 10, 15, 14, tzinfo=UTC))  # 이번 주, 아직
+    add_assignment(session, ml, "제안서", datetime(2026, 10, 12, 1, tzinfo=UTC))  # 이번 주 월요일, 마감 지남
+    add_assignment(session, ml, "출석", datetime(2026, 10, 16, 1, tzinfo=UTC), types=["none"])  # 온라인 제출 아님
+    add_assignment(session, ml, "기말", datetime(2026, 12, 10, 1, tzinfo=UTC))  # 범위 밖
+    session.commit()
+
+    body = api.get("/api/dashboard", params={"start": "2026-10-01", "end": "2026-11-01"}).json()
+
+    assert body["today"] == "2026-10-14"
+    assert body["current_term"]["name"] == "2026년 2학기"
+    assert body["current_term"]["week_no"] == 7 and body["current_term"]["week_total"] == 16  # 8/31(월) 주가 1주차
+    states = {a["title"]: a["state"] for a in body["assignments"]}
+    assert states == {"과제 1": "done", "과제 2": "todo", "제안서": "missed", "출석": "none"}
+    assert body["week"] == {"start": "2026-10-12", "total": 3, "done": 1}
+    cards = {c["base_name"]: c for c in body["courses"]}
+    assert cards["이산수학"]["todo_this_week"] == 1 and cards["이산수학"]["next_due"]["title"] == "과제 2"
+    assert cards["머신러닝프로젝트"]["next_due"]["title"] == "출석"
+
+
+def test_dashboard_rejects_too_long_range(api: TestClient, courses: dict[str, Course]) -> None:  # noqa: F811
+    assert api.get("/api/dashboard", params={"start": "2026-01-01", "end": "2026-06-01"}).status_code == 400
+
+
+def test_drop_on_a_course_card_places_it_there_without_a_classification_event(
+    api: TestClient, session: Session, courses: dict[str, Course]  # noqa: F811
+) -> None:
+    res = api.post(
+        "/api/files",
+        files=[("files", ("IMG_0001.jpg", b"\xff\xd8\xffjpeg", "image/jpeg"))],
+        data={"modified_at": [str(ms(2026, 9, 16))], "course_id": str(courses["cg"].id)},
+    )
+    assert res.status_code == 201
+    [r] = res.json()["results"]
+    assert r["file"]["course_id"] == str(courses["cg"].id) and r["file"]["week_no"] == 3
+    assert r["suggestion"]["reasons"] == ["컴퓨터그래픽스 01분반 카드에 직접 놓았습니다"]
+    assert session.scalar(sa.select(sa.func.count()).select_from(ClassificationEvent)) == 0
+    # 남의 과목(또는 없는 과목) id는 거절
+    bad = api.post("/api/files", files=[("files", ("a.txt", b"x", "text/plain"))],
+                   data={"course_id": "00000000-0000-0000-0000-000000000000"})
+    assert bad.status_code == 400

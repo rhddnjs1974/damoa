@@ -16,8 +16,8 @@
 
 ## 0. 한눈에 보기
 
-- **직접 의존성 21개가 전부 MIT·BSD·Apache-2.0입니다.** 백엔드 런타임 8, 백엔드 개발 2, 프론트 런타임 4, 프론트 개발 7입니다.
-- 간접 의존성까지 합치면 Python 40개, npm 96개입니다. npm은 package-lock 기준이며 다른 OS용 바이너리를 포함합니다.
+- **직접 의존성 23개가 전부 MIT·BSD·Apache-2.0입니다(cryptography는 Apache-2.0 OR BSD-3-Clause 중 선택).** 백엔드 런타임 10, 백엔드 개발 2, 프론트 런타임 4, 프론트 개발 7입니다(11/14 pypdf, 11/15 cryptography 추가).
+- 간접 의존성까지 합치면 Python 43개(11/15 cryptography와 하위 2개 추가), npm 96개입니다. npm은 package-lock 기준이며 다른 OS용 바이너리를 포함합니다.
   - 허용 목록 밖은 **MPL-2.0 두 종류**뿐입니다. 하나는 `certifi`(백엔드 런타임, 간접)이고 다른 하나는 `lightningcss`(프론트 빌드 도구, 간접)입니다. 검토 사유는 3.1, 3.2절에 있습니다.
 - 사용자 브라우저로 배포되는 프론트 런타임 패키지 11개는 **전부 MIT**입니다. 번들에는 빌드 도구가 넣는 작은 코드 조각(vite의 modulepreload 폴리필, rolldown의 CommonJS 런타임 도우미)도 들어가며 이것도 MIT입니다(3.4절).
 - 강한 카피레프트(GPL·AGPL 등)와 라이선스 미확인 패키지는 **0개**입니다.
@@ -87,6 +87,7 @@
 | pg8000 | 1.31.6 | BSD-3-Clause | 가능 | PostgreSQL 드라이버 (LGPL인 psycopg 대신) | 런타임 |
 | python-multipart | 0.0.32 | Apache-2.0 | 가능 | 파일 업로드 파싱 | 런타임 |
 | pypdf | 7.1.0 | BSD-3-Clause | 가능 | 업로드한 PDF의 본문 추출(자동 분류). 하위 의존성 없음 | 런타임 |
+| cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | 가능 | 사용자별 eClass 토큰 암호화(Fernet, 11/15 추가). 하위 의존성 cffi, pycparser | 런타임 |
 | pytest | 9.2.0 | MIT | 가능 | 테스트 | 개발 |
 | pip-licenses | 5.5.5 | MIT | 가능 | 라이선스 보고서 생성 | 개발 |
 
@@ -123,7 +124,7 @@
 
 | 묶음 | 개수 | 라이선스 분포 |
 |---|---|---|
-| Python 런타임 | 30 (직접 8 + 간접 22) | MIT 14, BSD-3-Clause 9, Apache-2.0 3, Apache-2.0 AND BSD-3-Clause 1, MIT-0 1, PSF-2.0 1, **MPL-2.0 1 (certifi)** |
+| Python 런타임 | 34 (직접 10 + 간접 24) | MIT 14, BSD-3-Clause 11, Apache-2.0 3, Apache-2.0 AND BSD-3-Clause 1, Apache-2.0 OR BSD-3-Clause 1, MIT-0 2, PSF-2.0 1, **MPL-2.0 1 (certifi)** |
 | Python 개발 전용 | 9 (직접 2 + 간접 7) | MIT 5, BSD-3-Clause 2, BSD-2-Clause 1, Apache-2.0 OR BSD-2-Clause 1 |
 | Python 기타 | 1 | pip 26.2.2 MIT (venv 설치 도구) |
 | npm 런타임 | 11 (직접 4 + 간접 7) | MIT 11 |
@@ -139,6 +140,7 @@ Python 런타임 간접 의존성 (어디서 들어오는지는 `python-scopes.j
 | annotated-types | 0.8.0 | MIT | pydantic |
 | anyio | 4.15.1 | MIT | httpx, starlette |
 | asn1crypto | 1.5.1 | MIT | scramp |
+| cffi | 2.1.1 | MIT-0 | cryptography (11/15) |
 | **certifi** | 2026.10.23 | **MPL-2.0** | httpx, httpcore (3.1절) |
 | click | 8.5.0 | BSD-3-Clause | uvicorn |
 | h11 | 0.16.0 | MIT | httpcore, uvicorn |
@@ -148,6 +150,7 @@ Python 런타임 간접 의존성 (어디서 들어오는지는 `python-scopes.j
 | MarkupSafe | 3.0.4 | BSD-3-Clause | Mako |
 | opentelemetry-api | 1.45.1 | Apache-2.0 | fastapi (메타데이터에 extras 조건 없이 `opentelemetry-api>=1.44.0`) |
 | pydantic | 2.14.1 | MIT | fastapi, pydantic-settings |
+| pycparser | 3.12 | BSD-3-Clause | cffi (11/15) |
 | pydantic_core | 2.50.1 | MIT | pydantic |
 | python-dateutil | 3.0.0 | Apache-2.0 AND BSD-3-Clause | pg8000 (3.3절) |
 | python-dotenv | 1.2.4 | BSD-3-Clause | pydantic-settings |

@@ -1,0 +1,224 @@
+"""홈 화면 API (11/15, 팀원 목업의 홈: 월 달력 + 이번 주 할 일 + 다가오는 7일 + 이번 학기 과목 카드).
+
+GET /api/dashboard?start=YYYY-MM-DD&end=YYYY-MM-DD
+- current_term: 이번 학기 이름과 지금이 몇 주차인지(1학기 3/2, 2학기 9/1이 든 주의 월요일 기준, 16주)
+- courses: 이번 학기 과목 카드(저장된 파일 수, 이번 주 할 일, 다음 마감, 최근 분류한 파일)
+- assignments: [start, end) 안에 마감인 과제(모든 학기). 달력과 "다가오는 7일"이 쓴다
+- week: 이번 주(월~일) 마감 과제 수와 그중 제출한 수
+
+과제 상태(state): done(제출함) / todo(아직, 마감 전) / missed(마감 지났는데 제출 기록 없음) / none(온라인 제출 대상이 아님).
+eClass에 없는 정보(강의 수강 여부, 시험·팀플·개인 일정)는 주지 않는다.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, date, datetime, time, timedelta
+
+import sqlalchemy as sa
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_lms
+from app.db import get_session
+from app.domain.classify.loader import KST, term_windows
+from app.domain.models import (
+    Assignment,
+    Course,
+    File,
+    LmsConnection,
+    Season,
+    Submission,
+    SubmissionState,
+    Term,
+    User,
+    utcnow,
+)
+from app.domain.normalize import pick_current_term, split_section
+
+router = APIRouter(tags=["dashboard"])
+
+REGULAR_WEEKS = 16
+MAX_RANGE = timedelta(days=62)
+_DONE = {SubmissionState.SUBMITTED, SubmissionState.GRADED, SubmissionState.PENDING_REVIEW}
+_OFFLINE = {"none", "on_paper", "not_graded", "external_tool"}
+
+
+class TermNow(BaseModel):
+    id: uuid.UUID
+    name: str
+    week_no: int | None
+    week_total: int | None
+
+
+class DueOut(BaseModel):
+    title: str
+    due_at: datetime
+
+
+class LatestFileOut(BaseModel):
+    id: uuid.UUID
+    filename: str
+    created_at: datetime
+
+
+class CourseCardOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    base_name: str
+    file_count: int
+    todo_this_week: int
+    next_due: DueOut | None
+    latest_file: LatestFileOut | None
+
+
+class AssignmentOut(BaseModel):
+    id: uuid.UUID
+    course_id: uuid.UUID
+    course_name: str
+    title: str
+    due_at: datetime
+    state: str
+    html_url: str | None
+
+
+class WeekOut(BaseModel):
+    start: date
+    total: int
+    done: int
+
+
+class DashboardOut(BaseModel):
+    today: date
+    current_term: TermNow | None
+    courses: list[CourseCardOut]
+    assignments: list[AssignmentOut]
+    week: WeekOut
+
+
+def _state(due: datetime, sub: Submission | None, types: list[str], now: datetime) -> str:
+    if sub is not None and (sub.state in _DONE or sub.submitted_at is not None):
+        return "done"
+    if types and all(t in _OFFLINE for t in types):
+        return "none"
+    return "missed" if due < now else "todo"
+
+
+def _kst_midnight(day: date) -> datetime:
+    return datetime.combine(day, time(0, 0), tzinfo=KST).astimezone(UTC)
+
+
+@router.get("/dashboard", response_model=DashboardOut)
+def dashboard(
+    start: date | None = Query(default=None),
+    end: date | None = Query(default=None),
+    session: Session = Depends(get_session),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
+) -> DashboardOut:
+    user, _ = lms
+    now = utcnow()
+    today = now.astimezone(KST).date()
+    start = start or today.replace(day=1)
+    end = end or (start + timedelta(days=42))
+    if end <= start or end - start > MAX_RANGE:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "기간은 62일까지입니다"})
+
+    terms = session.scalars(sa.select(Term).where(Term.user_id == user.id)).all()
+    current_id = pick_current_term([(t.id, t.start_at, t.end_at, t.sort_key) for t in terms], now)
+    current = next((t for t in terms if t.id == current_id), None)
+    term_now: TermNow | None = None
+    if current is not None:
+        window = term_windows(list(terms)).get(current.id)
+        week = None
+        if window is not None and window.week_start is not None and now >= window.week_start:
+            week = (now - window.week_start).days // 7 + 1
+        regular = current.season in (Season.SPRING, Season.FALL)
+        total = REGULAR_WEEKS if regular else None
+        if week is not None and total is not None and week > total:
+            week = None  # 방학 중
+        term_now = TermNow(id=current.id, name=current.name, week_no=week, week_total=total)
+
+    # 이번 주(월요일 0시 KST) ~ 다음 월요일
+    week_start_day = today - timedelta(days=today.weekday())
+    week_lo, week_hi = _kst_midnight(week_start_day), _kst_midnight(week_start_day + timedelta(days=7))
+    lo = min(_kst_midnight(start), week_lo)
+    hi = max(_kst_midnight(end), week_hi)
+
+    rows = session.execute(
+        sa.select(Assignment, Course.name)
+        .join(Course, Course.id == Assignment.course_id)
+        .where(Course.user_id == user.id, Assignment.due_at.is_not(None), Assignment.due_at >= lo, Assignment.due_at < hi)
+        .order_by(Assignment.due_at)
+    ).all()
+    subs = {
+        s.assignment_id: s
+        for s in session.scalars(
+            sa.select(Submission).where(
+                Submission.user_id == user.id, Submission.assignment_id.in_([a.id for a, _ in rows])
+            )
+        ).all()
+    } if rows else {}
+
+    in_range: list[AssignmentOut] = []
+    week_total = week_done = 0
+    todo_week: dict[uuid.UUID, int] = {}
+    for a, course_name in rows:
+        due = a.due_at
+        assert due is not None
+        state = _state(due, subs.get(a.id), list(a.submission_types or []), now)
+        if week_lo <= due < week_hi and state != "none":
+            week_total += 1
+            week_done += state == "done"
+            if state != "done":
+                todo_week[a.course_id] = todo_week.get(a.course_id, 0) + 1
+        if _kst_midnight(start) <= due < _kst_midnight(end):
+            in_range.append(
+                AssignmentOut(
+                    id=a.id, course_id=a.course_id, course_name=course_name, title=a.title,
+                    due_at=due, state=state, html_url=a.html_url,
+                )
+            )
+
+    cards: list[CourseCardOut] = []
+    if current is not None:
+        courses = session.scalars(
+            sa.select(Course).where(Course.user_id == user.id, Course.term_id == current.id).order_by(Course.name)
+        ).all()
+        ids = [c.id for c in courses]
+        file_counts = dict(
+            session.execute(
+                sa.select(File.course_id, sa.func.count()).where(File.course_id.in_(ids)).group_by(File.course_id)
+            ).all()
+        ) if ids else {}
+        for c in courses:
+            next_due = session.execute(
+                sa.select(Assignment.title, Assignment.due_at)
+                .where(Assignment.course_id == c.id, Assignment.due_at >= now)
+                .order_by(Assignment.due_at)
+                .limit(1)
+            ).first()
+            latest = session.scalars(
+                sa.select(File).where(File.course_id == c.id, File.user_id == user.id).order_by(File.created_at.desc()).limit(1)
+            ).first()
+            cards.append(
+                CourseCardOut(
+                    id=c.id,
+                    name=c.name,
+                    base_name=split_section(c.name)[0] or c.name,
+                    file_count=file_counts.get(c.id, 0),
+                    todo_this_week=todo_week.get(c.id, 0),
+                    next_due=DueOut(title=next_due[0], due_at=next_due[1]) if next_due else None,
+                    latest_file=LatestFileOut(id=latest.id, filename=latest.filename, created_at=latest.created_at)
+                    if latest is not None
+                    else None,
+                )
+            )
+
+    return DashboardOut(
+        today=today,
+        current_term=term_now,
+        courses=cards,
+        assignments=in_range,
+        week=WeekOut(start=week_start_day, total=week_total, done=week_done),
+    )

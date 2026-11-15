@@ -91,6 +91,7 @@ def collect(root: Path, folder: str, per_course: int, split: str, docs_only: boo
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="폴더 정답으로 자동 분류 정확도 측정(DB에 쓰지 않음)")
     parser.add_argument("--mapping", required=True)
+    parser.add_argument("--email", help="잴 사용자(로그인 이메일). 없으면 예전 시연 사용자, 그것도 없으면 사용자가 하나일 때 그 사용자")
     parser.add_argument("--per-course", type=int, default=40)
     parser.add_argument("--split", choices=["dev", "test", "all"], default="all")
     parser.add_argument("--docs-only", action="store_true")
@@ -111,15 +112,23 @@ def main(argv: list[str] | None = None) -> int:
     from app.db import SessionLocal
     from app.domain.classify import BatchFile, TfIdf, classify_batch, load_candidates
     from app.domain.models import File, FileOrigin
+    from app.domain.models import User
+    from app.domain.services.auth import normalize_email
     from app.domain.services.demo import get_demo_user
     from app.integrations.extract import extract_text
 
     spec = json.loads(Path(args.mapping).read_text(encoding="utf-8"))
     root = Path(spec["root"])
     with SessionLocal() as session:
-        user = get_demo_user(session)
+        if args.email:
+            user = session.scalars(sa.select(User).where(User.email == normalize_email(args.email))).first()
+        else:
+            user = get_demo_user(session)
+            if user is None:
+                users = session.scalars(sa.select(User).limit(2)).all()
+                user = users[0] if len(users) == 1 else None
         if user is None:
-            print("시연 사용자가 없습니다. 먼저 화면에서 eClass 전체 학기 동기화를 하세요.")
+            print("잴 사용자를 찾지 못했습니다. --email로 로그인 이메일을 주세요.")
             return 1
         candidates, _ = load_candidates(session, user.id, datetime.now(UTC))
     by_name = {c.name: c for c in candidates}

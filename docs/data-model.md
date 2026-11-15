@@ -24,7 +24,7 @@
 | LMS 중립 | 테이블·컬럼 이름에 Canvas 용어를 쓰지 않는다. LMS 원문 값이 꼭 필요하면 `lms_state`, `submission_types`처럼 "원문"임을 밝힌 컬럼에만 둔다 | Moodle 어댑터를 추가해도 모델이 바뀌지 않게 |
 | `source` + `external_id` | 외부에서 온 행은 `source`(`canvas`/`moodle`/`manual`)와 `external_id`(LMS 쪽 id, 문자열)를 갖고 `(소유 범위, source, external_id)`가 유니크 | 동기화를 여러 번 돌려도 같은 과목·과제가 중복으로 생기지 않는다(있으면 갱신, 없으면 추가). 직접 입력한 행은 `source=manual`, `external_id=NULL`이라 여러 개 만들 수 있다 |
 | 다운로드 URL 미저장 | `files`에는 LMS 첨부의 다운로드 URL을 저장하지 않는다. 실물을 받았으면 `storage_key`(저장소 안 상대 경로)만, 안 받았으면 `NULL` | Canvas 첨부 URL에는 서명(`verifier=...`)이 붙어 있어 그 자체가 접근 권한이고, 시간이 지나면 만료된다. 저장해 봐야 못 쓰고 유출되면 위험하다. 다시 받아야 하면 동기화 때 API로 새 URL을 받는다 |
-| 토큰 미저장 | LMS 토큰·세션 쿠키는 DB에 저장하지 않는다(`lms_connections`에 토큰 컬럼 없음). 프로토타입은 `backend/.env`에서 읽는다 | 인수인계 4.5: 사용자에게 토큰 발급을 요구하는 방식은 Instructure API 정책 위반이고, 프로토타입은 팀원 본인 계정 한정. 정식 경로(학교 관리자 developer key, OAuth2)를 쓰게 되면 그때 암호화 저장 테이블을 따로 설계한다 |
+| 토큰 암호문 저장(11/15 변경) | 처음에는 LMS 토큰을 DB에 두지 않고 `backend/.env`에서 읽었다. 11/15 배포 결정(팀원별 로그인, 각자 자기 eClass 데이터)으로 사용자가 화면에서 넣은 액세스 토큰을 `lms_connections.token_ciphertext`에 암호문으로만 둔다(Fernet, 키는 SECRET_KEY에서 HKDF). 원문은 응답·로그·`last_error`에 넣지 않는다. 비밀번호는 `users.password_hash`(scrypt) | 인수인계 4.5: 사용자에게 토큰 발급을 요구하는 방식은 Instructure API 정책 위반이고, 프로토타입은 팀원 본인 계정 한정. 그래서 가입은 가입 코드를 아는 팀원만 할 수 있게 했다. 팀원 밖으로 가입을 열면 이 정책에 걸린다. 정식 경로는 학교 관리자 developer key(OAuth2) |
 | 기본키 UUID | 모든 테이블의 PK는 `id`(UUID), 파이썬에서 `uuid4`로 만든다 | 공개 프로필 링크 등 밖으로 나가는 id가 순번이면 개수·순서가 드러난다. 여러 테이블을 가리키는 로그(`search_events.clicked_id`)도 같은 형식으로 담을 수 있다 |
 | 시각은 UTC | 모든 시각 컬럼은 `UTCDateTime` 타입(DB: `TIMESTAMP WITH TIME ZONE`). timezone 없는 값은 저장 시 오류, KST 값은 UTC로 바꿔 저장, 읽으면 항상 UTC | SQLite(테스트)와 PostgreSQL(운영)에서 똑같이 동작시키기 위해. 화면 표시는 프론트에서 KST로 바꾼다 |
 | 날짜만 필요한 값은 DATE | 프로젝트 기간, 자격증 취득·만료일 | 시간대 개념이 없는 "날짜" |

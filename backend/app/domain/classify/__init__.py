@@ -13,6 +13,7 @@ from app.domain.classify.classifier import (
     classify,
     classify_batch,
     derive_aliases,
+    place_in_course,
 )
 from app.domain.classify.loader import load_candidates
 from app.domain.classify.similarity import TfIdf, features, name_similarity, normalize
@@ -35,4 +36,5 @@ __all__ = [
     "load_candidates",
     "name_similarity",
     "normalize",
+    "place_in_course",
 ]

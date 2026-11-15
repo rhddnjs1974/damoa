@@ -21,14 +21,13 @@ from app.domain.models import (
     Course,
     CourseModule,
     FileText,
-    LmsProvider,
     ModuleItem,
     ModuleItemKind,
     Season,
     Source,
     Term,
+    User,
 )
-from app.domain.services.demo import get_or_create_demo
 from app.main import app as fastapi_app
 
 FALL_START = datetime(2026, 9, 1, tzinfo=UTC)
@@ -45,10 +44,7 @@ def api(client: TestClient, tmp_path: Path) -> Iterator[TestClient]:
 
 
 @pytest.fixture
-def courses(session: Session) -> dict[str, Course]:
-    from app.config import settings
-
-    user, _ = get_or_create_demo(session, LmsProvider.CANVAS, settings.CANVAS_BASE_URL)
+def courses(session: Session, user: User) -> dict[str, Course]:
     term = Term(user_id=user.id, source=Source.CANVAS, external_id="t1", name="2026년 2학기", year=2026,
                 season=Season.FALL, sort_key=20263, start_at=FALL_START, end_at=datetime(2026, 12, 20, tzinfo=UTC))
     session.add(term)

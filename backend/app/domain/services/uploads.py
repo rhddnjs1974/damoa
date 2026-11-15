@@ -20,7 +20,7 @@ from pathlib import Path, PurePath
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from app.domain.classify import BatchFile, Suggestion, classify_batch, load_candidates
+from app.domain.classify import BatchFile, Suggestion, classify_batch, load_candidates, place_in_course
 from app.domain.models import (
     ClassificationEvent,
     ClassificationMethod,
@@ -67,7 +67,7 @@ class UploadResult:
     file: File
     text_method: str
     text_chars: int
-    event: ClassificationEvent
+    event: ClassificationEvent | None  # 과목 카드에 직접 놓은 파일은 자동 분류가 아니라 기록하지 않는다(M2에서 뺌)
     suggestion: Suggestion
     duplicate_of: File | None
 
@@ -128,10 +128,13 @@ def store_uploads(
     uploads: Sequence[UploadInput],
     storage_dir: Path,
     now: datetime | None = None,
+    course_id: uuid.UUID | None = None,
 ) -> list[UploadResult]:
     """여러 파일을 한 번에 저장·분류하고 commit한다. 후보(과목 프로필)는 한 번만 만든다.
 
     한 요청으로 온 파일은 사용자가 한 번에 끌어 놓은 묶음이므로 묶음으로 분류한다(classify_batch).
+    course_id를 주면(홈의 과목 카드에 놓음) 그 과목에 넣고 주차만 찾는다. 자동 분류가 아니므로
+    classification_events에 남기지 않는다(자동 분류 수정률 M2에 섞이지 않게).
     """
     if len(uploads) > MAX_FILES_PER_REQUEST:
         raise ValueError(f"한 번에 {MAX_FILES_PER_REQUEST}개까지 올릴 수 있습니다")
@@ -142,16 +145,22 @@ def store_uploads(
     candidates, tfidf = load_candidates(session, user.id, now)
     courses = {c.id: c for c in session.scalars(sa.select(Course).where(Course.user_id == user.id)).all()}
 
+    target = None
+    if course_id is not None:
+        target = next((c for c in candidates if c.id == course_id), None)
+        if target is None or course_id not in courses:
+            raise ValueError("고른 과목이 없습니다")
+
     filenames = [clean_filename(item.filename) for item in uploads]
     extractions = [extract_text(name, item.data) for name, item in zip(filenames, uploads, strict=True)]
-    suggestions = classify_batch(
-        [
-            BatchFile(name, extracted.text, _file_date(item.modified_at, now), folder_of(item.relative_path), len(item.data))
-            for name, extracted, item in zip(filenames, extractions, uploads, strict=True)
-        ],
-        candidates,
-        tfidf,
-    )
+    batch = [
+        BatchFile(name, extracted.text, _file_date(item.modified_at, now), folder_of(item.relative_path), len(item.data))
+        for name, extracted, item in zip(filenames, extractions, uploads, strict=True)
+    ]
+    if target is not None:
+        suggestions = [place_in_course(f.filename, f.file_date, target, f.folder) for f in batch]
+    else:
+        suggestions = classify_batch(batch, candidates, tfidf)
 
     results: list[UploadResult] = []
     for item, filename, extracted, suggestion in zip(uploads, filenames, extractions, suggestions, strict=True):
@@ -189,15 +198,17 @@ def store_uploads(
                 error=extracted.error,
             )
         )
-        event = record_classification(
-            session,
-            user_id=user.id,
-            method=ClassificationMethod.RULE_SIMILARITY,
-            file_id=file.id,
-            suggested_course_id=file.course_id,
-            suggested_week=file.week_no,
-            confidence=suggestion.confidence if course is not None else None,
-        )
+        event = None
+        if target is None:
+            event = record_classification(
+                session,
+                user_id=user.id,
+                method=ClassificationMethod.RULE_SIMILARITY,
+                file_id=file.id,
+                suggested_course_id=file.course_id,
+                suggested_week=file.week_no,
+                confidence=suggestion.confidence if course is not None else None,
+            )
         results.append(UploadResult(file, extracted.method, extracted.char_count, event, suggestion, duplicate))
     session.commit()
     return results

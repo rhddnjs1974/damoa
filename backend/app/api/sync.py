@@ -26,9 +26,9 @@ from app.api.deps import (
     AdapterFactory,
     SessionFactory,
     get_adapter_factory,
-    get_demo,
-    get_lms_configured,
+    get_lms,
     get_session_factory,
+    lms_configured,
 )
 from app.db import get_session
 from app.domain.models import LmsConnection, SyncRun, SyncStatus, User, utcnow
@@ -63,7 +63,7 @@ class SyncRunOut(BaseModel):
 
 
 class SyncStateOut(BaseModel):
-    configured: bool  # .env에 토큰·쿠키가 있는지
+    configured: bool  # 동기화할 수 있는지(내 eClass 토큰이 저장돼 있음)
     connection_status: str
     last_synced_at: datetime | None
     last_error: str | None
@@ -151,11 +151,11 @@ def start_sync(
     background: BackgroundTasks,
     body: SyncRequest | None = None,
     session: Session = Depends(get_session),
-    demo: tuple[User, LmsConnection] = Depends(get_demo),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
     session_factory: SessionFactory = Depends(get_session_factory),
     adapter_factory: AdapterFactory = Depends(get_adapter_factory),
 ) -> SyncRunOut:
-    user, connection = demo
+    user, connection = lms
     scope = (body or SyncRequest()).scope
     with _start_lock:
         _expire_stale(session, user)
@@ -168,9 +168,9 @@ def start_sync(
                 detail={"message": "이미 동기화가 진행 중입니다", "run_id": str(running.id)},
             )
         try:
-            adapter = adapter_factory()
+            adapter = adapter_factory(connection)
         except LmsAuthError as exc:
-            # 메시지는 "backend/.env에 ... 넣으세요" 안내뿐이고 비밀값은 들어 있지 않다
+            # 메시지는 "설정에서 토큰을 넣어 주세요" 같은 안내뿐이고 비밀값은 들어 있지 않다
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": str(exc)}) from None
         run = SyncRun(
             user_id=user.id,
@@ -188,17 +188,16 @@ def start_sync(
 @router.get("", response_model=SyncStateOut)
 def sync_state(
     session: Session = Depends(get_session),
-    demo: tuple[User, LmsConnection] = Depends(get_demo),
-    configured: bool = Depends(get_lms_configured),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
 ) -> SyncStateOut:
-    user, connection = demo
+    user, connection = lms
     _expire_stale(session, user)
     session.refresh(connection)
     run = _latest_run(session, user)
     if run is not None:
         session.refresh(run)  # 백그라운드가 다른 세션에서 갱신한 값을 읽는다
     return SyncStateOut(
-        configured=configured,
+        configured=lms_configured(connection),
         connection_status=str(connection.status),
         last_synced_at=connection.last_synced_at,
         last_error=connection.last_error,
@@ -211,9 +210,9 @@ def sync_state(
 def get_run(
     run_id: uuid.UUID,
     session: Session = Depends(get_session),
-    demo: tuple[User, LmsConnection] = Depends(get_demo),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
 ) -> SyncRunOut:
-    user, _ = demo
+    user, _ = lms
     run = session.get(SyncRun, run_id)
     if run is None or run.user_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "실행 기록이 없습니다"})

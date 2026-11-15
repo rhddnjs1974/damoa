@@ -74,7 +74,9 @@ PowerShell에서 `npm`이 "이 시스템에서 스크립트를 실행할 수 없
 
 <http://localhost:5173> 접속 → 홈 화면에 "서버: ok · DB: ok"가 보이면 프론트·백엔드·DB가 모두 연결된 것입니다.
 
-**eClass 과목 가져오기**: `backend/.env`에 본인 `CANVAS_ACCESS_TOKEN`을 넣고 백엔드를 다시 띄운 뒤, 상단 "과목" 메뉴에서 "전체 학기 가져오기"를 한 번 누릅니다(11/14 실측 약 22초. 11/15부터 처음 한 번은 제출물 본문까지 받아 약 49초). 그다음부터는 "이번 학기 동기화"(약 3초)를 씁니다. 사용자는 시연용 1명으로 고정돼 있습니다. 홈이나 과목 화면의 "자료 올리기"에 파일 여러 개나 폴더를 놓으면 과목·주차를 찾아 넣고 근거를 보여 줍니다(폴더 이름도 근거로 쓰고 저장하지는 않음)(`docs/classification.md`). 올린 파일은 `backend/storage/`에 저장됩니다(.gitignore 대상). API는 `POST /api/sync`, `GET /api/terms`, `POST /api/files` 등이고 자세한 내용은 <http://127.0.0.1:8000/docs>에 있습니다.
+**로그인(11/15)**: 팀원별 계정으로 로그인합니다. `backend/.env`의 `SIGNUP_CODE`에 가입 코드를 정해 두면 그 코드를 아는 사람만 가입할 수 있습니다. 11/15 이전에 쓰던 내 PC의 데이터(예전 "시연 사용자")는 `backend\.venv\Scripts\python.exe scripts\adopt_demo_user.py --email 내메일 --name 내이름`으로 내 계정에 넘깁니다(비밀번호는 직접 입력).
+
+**eClass 과목 가져오기**: 로그인 뒤 "설정"에서 내 eClass 액세스 토큰을 넣습니다(암호화해 저장, 내 PC에서는 `backend/.env`의 `CANVAS_ACCESS_TOKEN`을 예비로 씀). 그다음 "설정"의 "전체 학기 가져오기"를 한 번 누릅니다(11/14 실측 약 22초. 11/15부터 처음 한 번은 제출물 본문까지 받아 약 49초). 그다음부터는 "이번 학기 동기화"(약 3초)를 씁니다. 홈 화면은 팀원 목업(11/15)을 따라 월 달력(과제 마감), 이번 주 할 일, 이번 학기 과목 카드로 되어 있습니다. 화면 어디에나 파일 여러 개나 폴더를 놓으면 과목·주차를 찾아 넣고 근거를 보여 줍니다(폴더 이름도 근거로 쓰고 저장하지는 않음)(`docs/classification.md`). 올린 파일은 `backend/storage/`에 저장됩니다(.gitignore 대상). 과목 카드 위에 놓으면 그 과목으로 바로 들어갑니다. API는 `POST /api/auth/login`, `POST /api/sync`, `GET /api/dashboard`, `POST /api/files` 등이고 자세한 내용은 <http://127.0.0.1:8000/docs>에 있습니다.
 개발 서버는 `/api` 요청을 `http://127.0.0.1:8000`으로 넘깁니다(`frontend/vite.config.ts`).
 빌드 확인: `npm run build`.
 

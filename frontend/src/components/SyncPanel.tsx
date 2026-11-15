@@ -113,9 +113,7 @@ function SyncPanel() {
         <div>
           <h2>eClass 동기화</h2>
           {!data.configured && (
-            <p className="status status-error">
-              backend/.env에 CANVAS_ACCESS_TOKEN(또는 CANVAS_SESSION_COOKIE)을 넣고 백엔드를 다시 시작하세요.
-            </p>
+            <p className="status status-error">위의 "내 eClass 연결"에 액세스 토큰을 먼저 넣어 주세요.</p>
           )}
           {run ? <RunSummary run={run} now={now} /> : <p className="status status-pending">아직 동기화한 적이 없습니다.</p>}
           {start.error && <p className="status status-error">{start.error.message}</p>}

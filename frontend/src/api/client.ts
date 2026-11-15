@@ -152,13 +152,18 @@ export type UploadResult = {
 }
 
 // path: 폴더를 놓았을 때 상대 경로("proj01/report_images/a.png"). 서버는 폴더 이름을 분류 근거로만 쓴다
-export function uploadFiles(files: { file: File; path: string }[]): Promise<{ results: UploadResult[] }> {
+// courseId: 홈의 과목 카드에 놓았을 때(그 과목에 넣고 주차만 찾는다)
+export function uploadFiles(
+  files: { file: File; path: string }[],
+  courseId?: string,
+): Promise<{ results: UploadResult[] }> {
   const form = new FormData()
   for (const { file, path } of files) {
     form.append('files', file, file.name)
     form.append('modified_at', String(file.lastModified))
     form.append('relative_path', path.includes('/') ? path : '')
   }
+  if (courseId) form.append('course_id', courseId)
   return fetchJson('/api/files', { method: 'POST', body: form })
 }
 
@@ -223,4 +228,95 @@ export type CourseDetail = {
 
 export function getCourse(id: string): Promise<CourseDetail> {
   return fetchJson(`/api/courses/${id}`)
+}
+
+// ---- 로그인·내 eClass 토큰 ------------------------------------------------------
+
+export type LmsState = {
+  base_url: string
+  configured: boolean
+  token_saved: boolean
+  token_set_at: string | null
+  status: string
+  last_synced_at: string | null
+}
+
+export type Me = {
+  id: string
+  email: string | null
+  display_name: string
+  lms: LmsState
+}
+
+const jsonInit = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})
+
+// 로그인 전이면 null(401). 다른 오류는 그대로 던진다
+export async function getMe(): Promise<Me | null> {
+  try {
+    return await fetchJson<Me>('/api/auth/me')
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) return null
+    throw err
+  }
+}
+
+export function login(email: string, password: string): Promise<Me> {
+  return fetchJson('/api/auth/login', jsonInit('POST', { email, password }))
+}
+
+export function signup(input: { email: string; password: string; display_name: string; signup_code: string }): Promise<Me> {
+  return fetchJson('/api/auth/signup', jsonInit('POST', input))
+}
+
+export async function logout(): Promise<void> {
+  const response = await fetch('/api/auth/logout', { method: 'POST' })
+  if (!response.ok && response.status !== 401) throw new ApiError(response.status, '로그아웃하지 못했습니다')
+}
+
+export function saveLmsToken(token: string): Promise<LmsState> {
+  return fetchJson('/api/lms/token', jsonInit('PUT', { token }))
+}
+
+export function deleteLmsToken(): Promise<LmsState> {
+  return fetchJson('/api/lms/token', { method: 'DELETE' })
+}
+
+// ---- 홈(달력·이번 주 할 일·과목 카드) ---------------------------------------------
+
+export type DueState = 'done' | 'todo' | 'missed' | 'none'
+
+export type DashboardAssignment = {
+  id: string
+  course_id: string
+  course_name: string
+  title: string
+  due_at: string
+  state: DueState
+  html_url: string | null
+}
+
+export type CourseCard = {
+  id: string
+  name: string
+  base_name: string
+  file_count: number
+  todo_this_week: number
+  next_due: { title: string; due_at: string } | null
+  latest_file: { id: string; filename: string; created_at: string } | null
+}
+
+export type Dashboard = {
+  today: string
+  current_term: { id: string; name: string; week_no: number | null; week_total: number | null } | null
+  courses: CourseCard[]
+  assignments: DashboardAssignment[]
+  week: { start: string; total: number; done: number }
+}
+
+export function getDashboard(start: string, end: string): Promise<Dashboard> {
+  return fetchJson(`/api/dashboard?start=${start}&end=${end}`)
 }

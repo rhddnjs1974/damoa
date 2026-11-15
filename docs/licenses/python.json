@@ -49,6 +49,14 @@
   },
   {
     "License-Classifier": "UNKNOWN",
+    "License-Expression": "MIT-0",
+    "License-Metadata": "UNKNOWN",
+    "Name": "cffi",
+    "URL": "https://cffi.readthedocs.io/en/latest/whatsnew.html",
+    "Version": "2.1.1"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
     "License-Expression": "BSD-3-Clause",
     "License-Metadata": "UNKNOWN",
     "Name": "click",
@@ -62,6 +70,14 @@
     "Name": "colorama",
     "URL": "https://github.com/tartley/colorama",
     "Version": "0.4.6"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "Apache-2.0 OR BSD-3-Clause",
+    "License-Metadata": "UNKNOWN",
+    "Name": "cryptography",
+    "URL": "https://github.com/pyca/cryptography",
+    "Version": "50.0.2"
   },
   {
     "License-Classifier": "UNKNOWN",
@@ -182,6 +198,14 @@
     "Name": "prettytable",
     "URL": "https://github.com/prettytable/prettytable",
     "Version": "3.18.0"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "BSD-3-Clause",
+    "License-Metadata": "UNKNOWN",
+    "Name": "pycparser",
+    "URL": "https://github.com/eliben/pycparser",
+    "Version": "3.12"
   },
   {
     "License-Classifier": "UNKNOWN",

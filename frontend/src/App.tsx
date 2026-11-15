@@ -1,45 +1,253 @@
-import { NavLink, Route, Routes } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Link, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
+import { getMe, getSyncState, logout, startSync, type Me } from './api/client.ts'
+import AuthPage from './pages/AuthPage.tsx'
+import ComingSoonPage from './pages/ComingSoonPage.tsx'
+import { SOON } from './pages/soon.ts'
 import CourseDetailPage from './pages/CourseDetailPage.tsx'
 import CoursesPage from './pages/CoursesPage.tsx'
 import HomePage from './pages/HomePage.tsx'
 import NotFoundPage from './pages/NotFoundPage.tsx'
-import ProfilePage from './pages/ProfilePage.tsx'
-import ProjectsPage from './pages/ProjectsPage.tsx'
+import SettingsPage from './pages/SettingsPage.tsx'
+import { colorOf, courseColors, useThisMonthDashboard } from './ui/format.ts'
+import { isFileDrag, useUpload } from './upload/state.ts'
+import { UploadProvider } from './upload/UploadContext.tsx'
 
-// 상단 메뉴. 새 화면을 만들면 여기와 아래 <Routes>에 함께 추가한다.
-const NAV_ITEMS = [
-  { to: '/', label: '홈' },
-  { to: '/courses', label: '과목' },
-  { to: '/projects', label: '프로젝트' },
-  { to: '/profile', label: '프로필' },
+// 왼쪽 메뉴(11/15 팀원 목업). 데이터가 아직 없는 메뉴는 '준비 중' 화면으로 간다.
+const MAIN_NAV = [
+  { to: '/', label: '홈', icon: '⌂' },
+  { to: '/courses', label: '학기 타임라인', icon: '≡' },
+  { to: '/soon/portfolio', label: '포트폴리오', icon: '▣', soon: true },
+  { to: '/soon/similar', label: '유사 파일 정리함', icon: '◫', soon: true },
+]
+const AI_NAV = [
+  { to: '/soon/flashcards', label: '플래시 단어장', icon: '▭' },
+  { to: '/soon/mindmap', label: '순서도·마인드맵', icon: '⋔' },
+  { to: '/soon/summary', label: '단권화 요약본', icon: '▤' },
+  { to: '/soon/quiz', label: '빈칸·예상문제', icon: '?' },
+  { to: '/soon/compare', label: '강의안-필기 교차분석', icon: '⇄' },
 ]
 
-function App() {
-  return (
-    <div className="app">
-      <header className="app-header">
-        <span className="app-logo">다모아</span>
-        <nav className="app-nav" aria-label="주 메뉴">
-          {NAV_ITEMS.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.to === '/'}>
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
-      </header>
+function initials(name: string): string {
+  return name.trim().slice(0, 2) || '?'
+}
 
-      <main className="app-main">
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/courses" element={<CoursesPage />} />
-          <Route path="/courses/:courseId" element={<CourseDetailPage />} />
-          <Route path="/projects" element={<ProjectsPage />} />
-          <Route path="/profile" element={<ProfilePage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
-      </main>
+function EclassCard({ me }: { me: Me }) {
+  const queryClient = useQueryClient()
+  const sync = useQuery({
+    queryKey: ['sync'],
+    queryFn: getSyncState,
+    refetchInterval: (q) => (q.state.data?.run?.status === 'RUNNING' ? 1000 : false),
+  })
+  const run = sync.data?.run
+  const running = run?.status === 'RUNNING'
+  const start = useMutation({
+    mutationFn: () => startSync('current_term'),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['sync'] }),
+  })
+  // 끝나면 화면 데이터를 다시 읽는다
+  const wasRunning = useRef(false)
+  useEffect(() => {
+    if (wasRunning.current && !running) {
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      void queryClient.invalidateQueries({ queryKey: ['terms'] })
+      void queryClient.invalidateQueries({ queryKey: ['me'] })
+    }
+    wasRunning.current = running
+  }, [running, queryClient])
+
+  const last = sync.data?.last_synced_at ?? me.lms.last_synced_at
+  const configured = sync.data?.configured ?? me.lms.configured
+  return (
+    <div className="connect-card">
+      <div className="connect-head">
+        <span className={`dot ${configured ? 'on' : 'off'}`} />
+        eClass
+        {configured && (
+          <button type="button" onClick={() => start.mutate()} disabled={running || start.isPending}>
+            {running ? '동기화 중' : '동기화'}
+          </button>
+        )}
+      </div>
+      <div className="connect-sub">
+        {!configured ? (
+          <Link to="/settings">토큰을 넣으면 연결됩니다</Link>
+        ) : last ? (
+          `${new Date(last).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 동기화됨`
+        ) : (
+          '아직 동기화 전'
+        )}
+      </div>
+      {start.error && <div className="connect-sub status-error">{start.error.message}</div>}
     </div>
   )
+}
+
+function Sidebar({ me }: { me: Me }) {
+  const [now] = useState(() => new Date())
+  const dash = useThisMonthDashboard(now.getFullYear(), now.getMonth())
+  const courses = dash.data?.courses ?? []
+  const colors = courseColors(courses)
+  return (
+    <aside className="sidebar" aria-label="주 메뉴">
+      <Link to="/" className="brand">
+        <span className="brand-mark">D</span>
+        <span className="brand-name">다모아</span>
+        <span className="brand-sub">DAMOA</span>
+      </Link>
+      {MAIN_NAV.map((item) => (
+        <NavLink key={item.to} to={item.to} end={item.to === '/'} className="nav-link">
+          <span className="nav-icon">{item.icon}</span>
+          {item.label}
+          {item.soon && <span className="nav-soon">준비 중</span>}
+        </NavLink>
+      ))}
+      <div className="nav-group">AI 학습 도구</div>
+      {AI_NAV.map((item) => (
+        <NavLink key={item.to} to={item.to} className="nav-link">
+          <span className="nav-icon">{item.icon}</span>
+          {item.label}
+          <span className="nav-soon">준비 중</span>
+        </NavLink>
+      ))}
+      {courses.length > 0 && <div className="nav-group">내 수강 과목</div>}
+      {courses.map((c) => (
+        <NavLink key={c.id} to={`/courses/${c.id}`} className="nav-link" style={{ '--cc': colorOf(colors, c.id) } as CSSProperties}>
+          <span className="dot" />
+          {c.base_name}
+          <span className="nav-count">{c.file_count}</span>
+        </NavLink>
+      ))}
+      <div className="sidebar-bottom">
+        <div className="nav-group">자료 연결</div>
+        <EclassCard me={me} />
+        <div className="connect-card">
+          <div className="connect-head">
+            <span className="dot off" />
+            PC 로컬 폴더
+          </div>
+          <div className="connect-sub">준비 중. 지금은 폴더를 끌어 놓아 올립니다</div>
+        </div>
+      </div>
+    </aside>
+  )
+}
+
+function Topbar({ me }: { me: Me }) {
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const [now] = useState(() => new Date())
+  const dash = useThisMonthDashboard(now.getFullYear(), now.getMonth())
+  const term = dash.data?.current_term
+  const out = useMutation({
+    mutationFn: logout,
+    onSuccess: () => {
+      queryClient.clear()
+      navigate('/')
+    },
+  })
+  return (
+    <header className="topbar">
+      {term && (
+        <span className="term-chip">
+          {term.name}
+          {term.week_no !== null && ` · ${term.week_no}주차`}
+        </span>
+      )}
+      <div className="search">
+        <input type="text" placeholder="자료·과제 검색 (준비 중)" disabled aria-label="검색(준비 중)" />
+      </div>
+      <div className="user-menu">
+        <span className="avatar">{initials(me.display_name)}</span>
+        <div>
+          <div className="user-name">{me.display_name}</div>
+          <div className="user-email">{me.email}</div>
+        </div>
+        <Link to="/settings">설정</Link>
+        <button type="button" onClick={() => out.mutate()} disabled={out.isPending}>
+          로그아웃
+        </button>
+      </div>
+    </header>
+  )
+}
+
+// 화면 어디에 파일·폴더를 놓아도 자동 분류로 올린다(과목 카드·올리기 상자는 각자 먼저 받는다)
+function PageDrop({ children }: { children: ReactNode }) {
+  const { dropFrom } = useUpload()
+  const [over, setOver] = useState(0)
+  return (
+    <div
+      onDragEnter={(e) => {
+        if (isFileDrag(e.dataTransfer)) setOver((n) => n + 1)
+      }}
+      onDragLeave={(e) => {
+        if (isFileDrag(e.dataTransfer)) setOver((n) => Math.max(0, n - 1))
+      }}
+      onDragOver={(e) => {
+        if (isFileDrag(e.dataTransfer)) e.preventDefault()
+      }}
+      onDrop={(e) => {
+        setOver(0)
+        if (!isFileDrag(e.dataTransfer)) return
+        e.preventDefault()
+        dropFrom(e.dataTransfer)
+        document.getElementById('upload')?.scrollIntoView({ behavior: 'smooth' })
+      }}
+    >
+      {children}
+      {over > 0 && (
+        <div className="drop-overlay">
+          <div>놓으면 과목과 주차를 찾아 넣습니다</div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Shell({ me }: { me: Me }) {
+  return (
+    <UploadProvider>
+      <PageDrop>
+        <div className="shell">
+          <Sidebar me={me} />
+          <div className="main">
+            <Topbar me={me} />
+            <Routes>
+              <Route path="/" element={<HomePage me={me} />} />
+              <Route path="/courses" element={<CoursesPage />} />
+              <Route path="/courses/:courseId" element={<CourseDetailPage />} />
+              <Route path="/settings" element={<SettingsPage me={me} />} />
+              {Object.keys(SOON).map((key) => (
+                <Route key={key} path={`/soon/${key}`} element={<ComingSoonPage which={key} />} />
+              ))}
+              <Route path="*" element={<NotFoundPage />} />
+            </Routes>
+          </div>
+        </div>
+      </PageDrop>
+    </UploadProvider>
+  )
+}
+
+function App() {
+  const me = useQuery({ queryKey: ['me'], queryFn: getMe, retry: false })
+  if (me.isPending) return <div className="auth">불러오는 중…</div>
+  if (me.error) {
+    return (
+      <div className="auth">
+        <div className="auth-card">
+          <p className="status status-error">서버에 연결할 수 없습니다. ({me.error.message})</p>
+          <button type="button" onClick={() => me.refetch()}>
+            다시 시도
+          </button>
+        </div>
+      </div>
+    )
+  }
+  if (!me.data) return <AuthPage />
+  return <Shell me={me.data} />
 }
 
 export default App

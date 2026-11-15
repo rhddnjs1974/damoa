@@ -39,14 +39,14 @@ function CourseDetailPage() {
   const { courseId = '' } = useParams()
   const course = useQuery({ queryKey: ['course', courseId], queryFn: () => getCourse(courseId) })
 
-  if (course.isPending) return <p className="placeholder">불러오는 중…</p>
-  if (course.error) return <p className="status status-error">과목을 불러오지 못했습니다. ({course.error.message})</p>
+  if (course.isPending) return <p className="page placeholder">불러오는 중…</p>
+  if (course.error) return <p className="page status status-error">과목을 불러오지 못했습니다. ({course.error.message})</p>
   const c = course.data
 
   return (
-    <>
+    <div className="page">
       <p>
-        <Link to="/courses">← 과목 목록</Link>
+        <Link to="/courses">← 학기 타임라인</Link>
       </p>
       <h1>{c.name}</h1>
       <p className="lead">
@@ -102,7 +102,7 @@ function CourseDetailPage() {
           ))}
         </ul>
       </section>
-    </>
+    </div>
   )
 }
 

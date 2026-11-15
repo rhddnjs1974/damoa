@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -7,11 +7,10 @@ import {
   getTerms,
   getUnclassifiedFiles,
   patchFile,
-  uploadFiles,
   type FileItem,
   type UploadResult,
 } from '../api/client.ts'
-import { chunks, collectDropped, collectPicked, entriesOf, skippedNotice, type Collected, type PickedFile } from '../upload/collect.ts'
+import { refreshAfterDecision, useUpload } from '../upload/state.ts'
 
 const METHOD_LABEL: Record<string, string> = {
   pdf: 'PDF 본문',
@@ -22,12 +21,6 @@ const METHOD_LABEL: Record<string, string> = {
   none: '본문 없음(파일 이름·날짜만)',
 }
 
-// 분류를 확정·수정·업로드한 뒤 다시 불러올 것들
-function refreshAfterDecision(queryClient: QueryClient) {
-  void queryClient.invalidateQueries({ queryKey: ['classification-metric'] })
-  void queryClient.invalidateQueries({ queryKey: ['course'] })
-  void queryClient.invalidateQueries({ queryKey: ['files', 'unclassified'] })
-}
 
 function placement(file: FileItem): string {
   if (!file.course_name) return '분류 안 됨'
@@ -64,6 +57,8 @@ function folderOf(path: string | undefined): string | null {
 function ResultCard({ result, path }: { result: UploadResult; path?: string }) {
   const queryClient = useQueryClient()
   const unclassified = result.suggestion.course_id === null
+  // 과목 카드에 직접 놓은 파일은 자동 분류가 아니라 확신도를 보이지 않는다
+  const manual = result.suggestion.ranking.length === 0 && result.suggestion.reasons.some((r) => r.endsWith('직접 놓았습니다'))
   const hint = result.suggestion.ranking.find((r) => r.score > 0)
   const [file, setFile] = useState(result.file)
   const [state, setState] = useState<CardState>('pending')
@@ -109,7 +104,7 @@ function ResultCard({ result, path }: { result: UploadResult; path?: string }) {
         ) : (
           <span className="result-place">{placement(file)}</span>
         )}
-        {state === 'pending' && !unclassified && (
+        {state === 'pending' && !unclassified && !manual && (
           <span className="confidence">확신 {Math.round(result.suggestion.confidence * 100)}%</span>
         )}
         {state === 'confirmed' && <span className="badge badge-ok">확정</span>}
@@ -246,75 +241,27 @@ function Inbox({ hidden }: { hidden: Set<string> }) {
   )
 }
 
-type Uploaded = { result: UploadResult; path: string }
-type Progress = { done: number; total: number }
-
 function UploadDrop() {
-  const queryClient = useQueryClient()
+  const { busy, notice, progress, error, batches, dropFrom, pick } = useUpload()
   const fileInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
-  const [notice, setNotice] = useState<string | null>(null)
-  const [progress, setProgress] = useState<Progress | null>(null)
-  const [batches, setBatches] = useState<Uploaded[][]>([])
-  // 폴더를 읽는 동안(아직 올리기 전)도 바쁜 상태로 본다. 두 번째 놓기가 동시에 올리기를 시작하지 않게
-  const [reading, setReading] = useState(false)
-  // 폴더 하나가 여러 요청으로 나뉘어도, 요청마다 결과를 바로 보여 준다. 하나가 실패하면 거기서 멈춘다
-  const upload = useMutation({
-    mutationFn: async (files: PickedFile[]) => {
-      const parts = chunks(files)
-      setProgress({ done: 0, total: files.length })
-      let done = 0
-      try {
-        for (const part of parts) {
-          const data = await uploadFiles(part)
-          const got = data.results.map((result, i) => ({ result, path: part[i]?.path ?? '' }))
-          setBatches((prev) => [got, ...prev])
-          refreshAfterDecision(queryClient)
-          done += part.length
-          setProgress({ done, total: files.length })
-        }
-      } catch (err) {
-        const left = files.length - done
-        const message = err instanceof Error ? err.message : String(err)
-        throw new Error(done > 0 ? `${done}개를 올린 뒤 멈췄습니다(남은 ${left}개). ${message}` : message, { cause: err })
-      } finally {
-        setProgress(null)
-      }
-    },
-  })
   // 지금 결과 카드로 보이는 파일은 분류 안 된 파일함에 두 번 나오지 않게
   const shown = new Set(batches.flat().map((u) => u.result.file.id))
 
-  const busy = reading || upload.isPending
-
-  const send = (collected: Collected) => {
-    setNotice(skippedNotice(collected))
-    if (collected.files.length > 0) upload.mutate(collected.files)
-  }
   const onDrop = (e: DragEvent) => {
     e.preventDefault()
+    e.stopPropagation() // 페이지 전체 놓기가 한 번 더 받지 않게
     setDragging(false)
-    if (busy) {
-      setNotice('올리는 중에는 새로 놓을 수 없습니다. 끝난 뒤 다시 놓아 주세요.')
-      return
-    }
-    const { entries, files } = entriesOf(e.dataTransfer)
-    setReading(true)
-    setNotice('폴더를 읽는 중…')
-    collectDropped(entries, files)
-      .then(send, (err: unknown) => {
-        setNotice(`폴더를 읽지 못했습니다: ${err instanceof Error ? err.message : String(err)}`)
-      })
-      .finally(() => setReading(false))
+    dropFrom(e.dataTransfer)
   }
   const onPick = (e: ChangeEvent<HTMLInputElement>) => {
-    if (!busy) send(collectPicked(e.target.files))
+    pick(e.target.files)
     e.target.value = ''
   }
 
   return (
-    <section className="card upload" aria-label="자료 올리기">
+    <section className="card upload" aria-label="자료 올리기" id="upload">
       <h2>자료 올리기</h2>
       <div
         className={`dropzone ${dragging ? 'dropzone-active' : ''}`}
@@ -326,8 +273,8 @@ function UploadDrop() {
         onDrop={onDrop}
       >
         <p>
-          필기·과제·강의 자료를 파일이나 폴더째 여기에 놓으세요. 여러 과목이 섞여 있어도 과목과 주차를 찾아 넣습니다. 폴더
-          이름도 분류 근거로 씁니다.
+          필기·과제·강의 자료를 파일이나 폴더째 여기에(또는 화면 어디에나) 놓으세요. 여러 과목이 섞여 있어도 과목과 주차를
+          찾아 넣습니다. 과목을 알면 위의 과목 카드에 놓으면 그 과목으로 바로 들어갑니다.
         </p>
         <div className="dropzone-buttons">
           <button type="button" onClick={() => fileInput.current?.click()} disabled={busy}>
@@ -339,13 +286,13 @@ function UploadDrop() {
         </div>
         <input ref={fileInput} type="file" multiple hidden onChange={onPick} />
         <input ref={folderInput} type="file" hidden onChange={onPick} {...{ webkitdirectory: '' }} />
-        {upload.isPending && (
+        {busy && progress && (
           <p className="status status-pending">
-            올리고 분류하는 중…{progress && progress.total > 0 && ` ${progress.done}/${progress.total}개`}
+            올리고 분류하는 중… {progress.done}/{progress.total}개
           </p>
         )}
         {notice && <p className="status status-warn">{notice}</p>}
-        {upload.error && <p className="status status-error">{upload.error.message}</p>}
+        {error && <p className="status status-error">{error.message}</p>}
       </div>
       <MetricLine />
       <Inbox hidden={shown} />

@@ -12,12 +12,16 @@ from app.domain.models.enums import ConnectionStatus, LmsProvider
 
 
 class User(IdMixin, TimestampMixin, Base):
-    """다모아 사용자. 로그인 방식은 아직 미정이라 최소 정보만 둔다."""
+    """다모아 사용자. 11/15부터 이메일 + 비밀번호로 로그인한다(app/domain/services/auth.py).
+
+    password_hash는 scrypt 해시. 비어 있으면 그 계정으로는 로그인할 수 없다(예: 예전 시연 사용자).
+    """
 
     __tablename__ = "users"
 
     display_name: Mapped[str] = mapped_column(sa.String(100))
     email: Mapped[str | None] = mapped_column(sa.String(255), unique=True)
+    password_hash: Mapped[str | None] = mapped_column(sa.String(255))
 
     connections: Mapped[list["LmsConnection"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
@@ -27,8 +31,8 @@ class User(IdMixin, TimestampMixin, Base):
 class LmsConnection(IdMixin, TimestampMixin, Base):
     """사용자 한 명과 LMS 한 곳의 연동.
 
-    토큰·쿠키는 DB에 저장하지 않는다(프로토타입: backend/.env에서 읽음, 인수인계 4.5).
-    last_error에도 토큰·쿠키·요청 헤더를 넣지 말 것.
+    11/15부터 사용자가 화면에 넣은 액세스 토큰을 암호문으로만 저장한다(token_ciphertext,
+    app/domain/services/token_box.py). 원문·쿠키·요청 헤더는 어디에도(last_error 포함) 넣지 말 것.
     """
 
     __tablename__ = "lms_connections"
@@ -43,5 +47,7 @@ class LmsConnection(IdMixin, TimestampMixin, Base):
     )
     last_synced_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     last_error: Mapped[str | None] = mapped_column(sa.String(1000))
+    token_ciphertext: Mapped[str | None] = mapped_column(sa.Text)
+    token_set_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
     user: Mapped[User] = relationship(back_populates="connections")

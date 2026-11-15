@@ -14,3 +14,5 @@ pg8000==1.31.6
 python-multipart==0.0.32
 # PDF 본문 추출(업로드 자동 분류). BSD-3-Clause, 하위 의존성 없음. PPTX·DOCX·HWPX는 표준 라이브러리로 직접 읽음
 pypdf==7.1.0
+# 사용자별 eClass 토큰 암호화(Fernet). Apache-2.0 OR BSD-3-Clause, 하위 의존성 cffi(MIT-0)·pycparser(BSD-3-Clause)
+cryptography==50.0.2

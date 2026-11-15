@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_demo
+from app.api.deps import get_lms
 from app.api.files import FileOut, file_out
 from app.db import get_session
 from app.domain.models import (
@@ -96,9 +96,9 @@ def _counts(session: Session, column: Any, model: Any, user: User) -> dict[uuid.
 @router.get("/terms", response_model=TermsOut)
 def list_terms(
     session: Session = Depends(get_session),
-    demo: tuple[User, LmsConnection] = Depends(get_demo),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
 ) -> TermsOut:
-    user, _ = demo
+    user, _ = lms
     terms = session.scalars(sa.select(Term).where(Term.user_id == user.id)).all()
     courses = session.scalars(sa.select(Course).where(Course.user_id == user.id).order_by(Course.name)).all()
     assignment_counts = _counts(session, Assignment.course_id, Assignment, user)
@@ -189,9 +189,9 @@ class CourseDetailOut(BaseModel):
 def course_detail(
     course_id: uuid.UUID,
     session: Session = Depends(get_session),
-    demo: tuple[User, LmsConnection] = Depends(get_demo),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
 ) -> CourseDetailOut:
-    user, _ = demo
+    user, _ = lms
     course = session.get(Course, course_id)
     if course is None or course.user_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "과목이 없습니다"})

@@ -472,6 +472,23 @@ def _pick_week(
     return None, None
 
 
+def place_in_course(
+    filename: str, file_date: datetime, course: CourseCandidate, folder: str | None = None
+) -> Suggestion:
+    """사용자가 과목을 직접 고른 파일(과목 카드에 놓음). 과목은 그대로 두고 주차만 찾는다."""
+    week, week_reason = _pick_week(PurePath(filename).stem, course, _Score(), file_date, split_folder(folder))
+    return Suggestion(
+        course_id=course.id,
+        course_name=course.name,
+        week_no=week,
+        confidence=1.0,
+        score=0.0,
+        reasons=[f"{course.name} 카드에 직접 놓았습니다"],
+        week_reason=week_reason,
+        ranking=[],
+    )
+
+
 @dataclass(frozen=True)
 class BatchFile:
     filename: str

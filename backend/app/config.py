@@ -21,11 +21,22 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    # development(기본): 내 PC. production: 배포 서버(SECRET_KEY 필수, 쿠키는 HTTPS 전용)
+    APP_ENV: str = "development"
+
+    # 로그인 쿠키 서명과 eClass 토큰 암호화 키를 만드는 비밀값. 배포 서버에서는 반드시 32자 이상으로 넣는다.
+    # 바꾸면 모두 로그아웃되고, 저장해 둔 eClass 토큰도 풀 수 없어 다시 넣어야 한다.
+    SECRET_KEY: str | None = None
+    # 가입 코드. 이 값을 아는 사람만 가입할 수 있다. 비워 두면 가입을 받지 않는다.
+    SIGNUP_CODE: str | None = None
+    SESSION_DAYS: int = 14
+
     # 기본값은 SQLite 파일(설치 없이 바로 실행용). PostgreSQL 예: postgresql+pg8000://damoa:damoa@localhost:5432/damoa
     DATABASE_URL: str = DEFAULT_DATABASE_URL
 
-    # LMS(Canvas) 연동. 프로토타입 한정: 팀원 본인 계정 값만 사용한다.
+    # LMS(Canvas) 연동. 사용자마다 화면에서 자기 토큰을 넣는다(DB에 암호화 저장).
     CANVAS_BASE_URL: str = "https://eclass3.cau.ac.kr"
+    # 내 PC 개발용 예비 값(APP_ENV=development일 때만): 토큰을 넣지 않은 사용자도 이 토큰으로 동기화한다.
     # 주의: 로그·응답·예외 메시지에 그대로 출력하지 말 것
     CANVAS_ACCESS_TOKEN: str | None = None
     CANVAS_SESSION_COOKIE: str | None = None
@@ -62,7 +73,11 @@ class Settings(BaseSettings):
         path = Path(value.strip() or "./storage")
         return str(path if path.is_absolute() else (BACKEND_DIR / path).resolve())
 
-    @field_validator("CANVAS_ACCESS_TOKEN", "CANVAS_SESSION_COOKIE", "LLM_MODEL")
+    @property
+    def is_production(self) -> bool:
+        return self.APP_ENV.strip().lower() == "production"
+
+    @field_validator("CANVAS_ACCESS_TOKEN", "CANVAS_SESSION_COOKIE", "LLM_MODEL", "SECRET_KEY", "SIGNUP_CODE")
     @classmethod
     def empty_to_none(cls, value: str | None) -> str | None:
         # .env에 "KEY=" 처럼 비워 두면 None으로 취급

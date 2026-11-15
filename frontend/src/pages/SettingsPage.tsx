@@ -1,0 +1,96 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState, type FormEvent } from 'react'
+import { deleteLmsToken, saveLmsToken, type Me } from '../api/client.ts'
+import SyncPanel from '../components/SyncPanel.tsx'
+
+// 설정: 내 eClass 토큰(각자 자기 데이터, 11/15 결정)과 동기화
+function TokenCard({ me }: { me: Me }) {
+  const queryClient = useQueryClient()
+  const [token, setToken] = useState('')
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ['me'] })
+    void queryClient.invalidateQueries({ queryKey: ['sync'] })
+  }
+  const save = useMutation({
+    mutationFn: () => saveLmsToken(token),
+    onSuccess: () => {
+      setToken('')
+      refresh()
+    },
+  })
+  const remove = useMutation({ mutationFn: deleteLmsToken, onSuccess: refresh })
+
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    save.mutate()
+  }
+
+  return (
+    <section className="card">
+      <h2>내 eClass 연결</h2>
+      <p className="muted">
+        eClass({me.lms.base_url})에서 발급한 액세스 토큰을 넣으면 내 과목·과제·제출물을 가져옵니다. 토큰은 암호화해서
+        저장하고, 화면에 다시 보여 주지 않습니다.
+      </p>
+      <ol className="muted">
+        <li>eClass에 로그인 → 왼쪽 "계정" → "설정"</li>
+        <li>아래쪽 "새 액세스 토큰" → 용도에 "다모아" → 토큰 생성</li>
+        <li>나온 토큰을 복사해 아래에 붙여 넣기</li>
+      </ol>
+      <p>
+        상태:{' '}
+        {me.lms.token_saved ? (
+          <strong className="status-ok">
+            저장됨
+            {me.lms.token_set_at && ` (${new Date(me.lms.token_set_at).toLocaleDateString('ko-KR')})`}
+          </strong>
+        ) : me.lms.configured ? (
+          <strong>개발용 예비 토큰 사용 중(내 PC에서만)</strong>
+        ) : (
+          <strong className="status-error">토큰 없음</strong>
+        )}
+      </p>
+      <form className="form" onSubmit={onSubmit}>
+        <label>
+          {me.lms.token_saved ? '새 토큰으로 바꾸기' : '액세스 토큰'}
+          <input
+            type="password"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            autoComplete="off"
+            placeholder="eClass에서 복사한 토큰"
+            required
+          />
+        </label>
+        {save.error && <p className="status status-error">{save.error.message}</p>}
+        <div className="sync-actions">
+          <button type="submit" className="primary" disabled={save.isPending || !token.trim()}>
+            {save.isPending ? 'eClass에 확인하는 중…' : '확인하고 저장'}
+          </button>
+          {me.lms.token_saved && (
+            <button type="button" onClick={() => remove.mutate()} disabled={remove.isPending}>
+              토큰 지우기
+            </button>
+          )}
+        </div>
+      </form>
+    </section>
+  )
+}
+
+function SettingsPage({ me }: { me: Me }) {
+  return (
+    <div className="page">
+      <div className="page-head">
+        <h1>설정</h1>
+        <p className="lead">
+          {me.display_name} · {me.email}
+        </p>
+      </div>
+      <TokenCard me={me} />
+      <SyncPanel />
+    </div>
+  )
+}
+
+export default SettingsPage

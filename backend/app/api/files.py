@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_demo, get_storage_dir
+from app.api.deps import get_lms, get_storage_dir
 from app.db import get_session
 from app.domain.models import Course, File, FileOrigin, LmsConnection, Term, User
 from app.domain.services.metrics import classification_summary
@@ -130,16 +130,18 @@ def upload_files(
     files: list[UploadFile],
     modified_at: Annotated[list[int] | None, Form()] = None,
     relative_path: Annotated[list[str] | None, Form()] = None,
+    course_id: Annotated[uuid.UUID | None, Form()] = None,
     session: Session = Depends(get_session),
-    demo: tuple[User, LmsConnection] = Depends(get_demo),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
     storage_dir: Path = Depends(get_storage_dir),
 ) -> UploadResponse:
     """modified_at: 파일마다 브라우저의 File.lastModified(밀리초). files와 같은 순서.
 
     relative_path: 폴더를 끌어 놓았을 때 파일마다 상대 경로("proj01/report_images/a.png"), 아니면 빈 문자열.
     폴더 이름을 분류 근거로만 쓰고 저장하지 않는다.
+    course_id: 홈의 과목 카드에 놓았을 때. 그 과목에 넣고 주차만 찾는다(자동 분류 기록 안 함).
     """
-    user, _ = demo
+    user, _ = lms
     if not files:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "올린 파일이 없습니다"})
     if len(files) > MAX_FILES_PER_REQUEST:
@@ -163,7 +165,7 @@ def upload_files(
         inputs.append(UploadInput(upload.filename or "", upload.content_type, data, when, path or None))
 
     try:
-        results = store_uploads(session, user, inputs, storage_dir)
+        results = store_uploads(session, user, inputs, storage_dir, course_id=course_id)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": str(exc)}) from None
 
@@ -198,9 +200,9 @@ def patch_file(
     file_id: uuid.UUID,
     body: FilePatch,
     session: Session = Depends(get_session),
-    demo: tuple[User, LmsConnection] = Depends(get_demo),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
 ) -> FileOut:
-    user, _ = demo
+    user, _ = lms
     file = _own_file(session, user, file_id)
     try:
         correct_file(session, user, file, body.course_id, body.week_no)
@@ -213,9 +215,9 @@ def patch_file(
 def confirm(
     file_id: uuid.UUID,
     session: Session = Depends(get_session),
-    demo: tuple[User, LmsConnection] = Depends(get_demo),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
 ) -> FileOut:
-    user, _ = demo
+    user, _ = lms
     file = _own_file(session, user, file_id)
     confirm_file(session, user, file)
     return file_out(session, file)
@@ -226,9 +228,9 @@ def list_files(
     course_id: uuid.UUID | None = None,
     unclassified: bool = False,
     session: Session = Depends(get_session),
-    demo: tuple[User, LmsConnection] = Depends(get_demo),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
 ) -> list[FileOut]:
-    user, _ = demo
+    user, _ = lms
     query = sa.select(File).where(File.user_id == user.id, File.origin == FileOrigin.USER_UPLOAD)
     if course_id is not None:
         query = query.where(File.course_id == course_id)
@@ -242,10 +244,10 @@ def list_files(
 def file_content(
     file_id: uuid.UUID,
     session: Session = Depends(get_session),
-    demo: tuple[User, LmsConnection] = Depends(get_demo),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
     storage_dir: Path = Depends(get_storage_dir),
 ) -> FileResponse:
-    user, _ = demo
+    user, _ = lms
     file = _own_file(session, user, file_id)
     if not file.storage_key:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "실물이 없는 파일입니다"})
@@ -261,7 +263,7 @@ def file_content(
 @router.get("/metrics/classification", response_model=ClassificationMetricOut)
 def classification_metric(
     session: Session = Depends(get_session),
-    demo: tuple[User, LmsConnection] = Depends(get_demo),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
 ) -> ClassificationMetricOut:
-    user, _ = demo
+    user, _ = lms
     return ClassificationMetricOut(**classification_summary(session, user.id))

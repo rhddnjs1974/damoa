@@ -1,34 +1,63 @@
-"""라우터가 공통으로 쓰는 의존성. 테스트는 app.dependency_overrides로 바꿔 끼운다."""
+"""라우터가 공통으로 쓰는 의존성. 테스트는 app.dependency_overrides로 바꿔 끼운다.
+
+11/15부터 로그인한 사용자 기준으로 동작한다(예전 시연 사용자 1명 고정은 없앰).
+- get_current_user: 로그인 쿠키를 확인한다. 없거나 틀리면 401
+- get_lms: 그 사용자의 eClass 연동 행(없으면 만든다)
+- get_adapter_factory: 연동 행에 저장된 토큰(암호문)을 풀어 어댑터를 만드는 함수
+"""
 
 from __future__ import annotations
 
+import sqlalchemy as sa
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
-from fastapi import Depends
+from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import SessionLocal, get_session
-from app.domain.models import LmsConnection, User
+from app.domain.models import ConnectionStatus, LmsConnection, User
 from app.domain.models import LmsProvider as DbLmsProvider
-from app.domain.services.demo import get_or_create_demo
-from app.integrations.lms.base import LmsAdapter, LmsProvider
+from app.domain.services.auth import read_session_token
+from app.domain.services.token_box import TokenBoxError, decrypt_token
+from app.integrations.lms.base import LmsAdapter, LmsAuthError, LmsProvider
 from app.integrations.lms.registry import get_adapter
 
 # 요청이 끝난 뒤(백그라운드)에도 쓸 세션을 여는 함수. 요청용 세션은 응답과 함께 닫히므로 따로 연다.
 SessionFactory = Callable[[], AbstractContextManager[Session]]
-# LMS 어댑터를 만드는 함수. 토큰·쿠키가 없으면 LmsAuthError를 던진다.
-AdapterFactory = Callable[[], LmsAdapter]
+# 연동 행 → LMS 어댑터. 토큰이 없으면 LmsAuthError를 던진다.
+AdapterFactory = Callable[[LmsConnection], LmsAdapter]
+
+SESSION_COOKIE = "damoa_session"
+# 내 PC 개발용 비밀값(APP_ENV=development이고 SECRET_KEY를 안 넣었을 때만). 배포 서버에서는 쓰지 않는다
+_DEV_SECRET = "damoa-development-secret-do-not-use-in-production"
+MIN_SECRET_CHARS = 32
+
+
+def get_secret() -> str:
+    """로그인 쿠키 서명·토큰 암호화에 쓰는 비밀값. 배포 서버에서 비어 있거나 짧으면 500."""
+    secret = settings.SECRET_KEY
+    if secret and len(secret) >= MIN_SECRET_CHARS:
+        return secret
+    if not settings.is_production:
+        return secret or _DEV_SECRET
+    raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail={"message": f"서버 설정 오류: SECRET_KEY를 {MIN_SECRET_CHARS}자 이상으로 넣어야 합니다"},
+    )
+
+
+def session_lifetime() -> timedelta:
+    return timedelta(days=max(1, settings.SESSION_DAYS))
 
 
 def get_session_factory() -> SessionFactory:
     return SessionLocal
-
-
-def get_adapter_factory() -> AdapterFactory:
-    return lambda: get_adapter(LmsProvider.CANVAS, settings)
 
 
 def get_storage_dir() -> Path:
@@ -36,11 +65,59 @@ def get_storage_dir() -> Path:
     return Path(settings.STORAGE_DIR)
 
 
-def get_lms_configured() -> bool:
-    """backend/.env에 토큰이나 쿠키가 들어 있는지(값은 보지 않고 있는지만)."""
-    return bool((settings.CANVAS_ACCESS_TOKEN or "").strip() or (settings.CANVAS_SESSION_COOKIE or "").strip())
+def get_current_user(
+    request: Request, session: Session = Depends(get_session), secret: str = Depends(get_secret)
+) -> User:
+    user_id = read_session_token(request.cookies.get(SESSION_COOKIE), secret)
+    user = session.get(User, user_id) if user_id is not None else None
+    if user is None or not user.password_hash:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail={"message": "로그인이 필요합니다"})
+    return user
 
 
-def get_demo(session: Session = Depends(get_session)) -> tuple[User, LmsConnection]:
-    """시연용 고정 사용자와 그 Canvas 연동(인수인계 12절 2순위: 로그인은 사용자 1명 고정)."""
-    return get_or_create_demo(session, DbLmsProvider.CANVAS, settings.CANVAS_BASE_URL)
+def get_lms(user: User = Depends(get_current_user), session: Session = Depends(get_session)) -> tuple[User, LmsConnection]:
+    """로그인한 사용자와 그 사용자의 eClass 연동. 처음이면 연동 행을 만든다(토큰은 비어 있음)."""
+    base_url = settings.CANVAS_BASE_URL.strip().rstrip("/")
+    query = sa.select(LmsConnection).where(
+        LmsConnection.user_id == user.id,
+        LmsConnection.provider == DbLmsProvider.CANVAS,
+        LmsConnection.base_url == base_url,
+    )
+    connection = session.scalars(query).first()
+    if connection is None:
+        try:
+            connection = LmsConnection(
+                user_id=user.id, provider=DbLmsProvider.CANVAS, base_url=base_url, status=ConnectionStatus.ACTIVE
+            )
+            session.add(connection)
+            session.commit()
+        except IntegrityError:  # 같은 사용자의 요청 두 개가 동시에 만들려 한 경우
+            session.rollback()
+            connection = session.scalars(query).one()
+    return user, connection
+
+
+def _env_token_allowed() -> bool:
+    return not settings.is_production and bool((settings.CANVAS_ACCESS_TOKEN or "").strip())
+
+
+def lms_configured(connection: LmsConnection) -> bool:
+    """이 연동으로 동기화할 수 있는지(토큰이 저장돼 있거나, 내 PC 개발용 예비 토큰이 있음)."""
+    return bool(connection.token_ciphertext) or _env_token_allowed()
+
+
+def get_adapter_factory(secret: str = Depends(get_secret)) -> AdapterFactory:
+    def build(connection: LmsConnection) -> LmsAdapter:
+        if connection.token_ciphertext:
+            try:
+                token = decrypt_token(connection.token_ciphertext, secret)
+            except TokenBoxError as exc:
+                raise LmsAuthError(str(exc)) from None
+        elif _env_token_allowed():
+            token = (settings.CANVAS_ACCESS_TOKEN or "").strip()
+        else:
+            raise LmsAuthError("eClass 토큰이 없습니다. 설정 화면에서 내 eClass 액세스 토큰을 넣어 주세요")
+        config = SimpleNamespace(CANVAS_BASE_URL=connection.base_url, CANVAS_ACCESS_TOKEN=token, CANVAS_SESSION_COOKIE=None)
+        return get_adapter(LmsProvider.CANVAS, config)
+
+    return build

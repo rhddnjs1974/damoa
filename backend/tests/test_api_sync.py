@@ -17,8 +17,9 @@ import sqlalchemy as sa
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_adapter_factory, get_lms_configured, get_session_factory
-from app.domain.models import SyncRun, SyncStatus, User, utcnow
+from app.api import sync as sync_api
+from app.api.deps import get_adapter_factory, get_session_factory
+from app.domain.models import LmsConnection, SyncRun, SyncStatus, User, utcnow
 from app.domain.services.demo import DEMO_EMAIL
 from app.integrations.lms.base import LmsAdapter, LmsAuthError
 from app.main import app as fastapi_app
@@ -45,20 +46,25 @@ def adapter_factory(adapters: list[FakeAdapter]) -> list[Callable[[], LmsAdapter
 
 @pytest.fixture
 def api(
-    client: TestClient, session: Session, adapter_factory: list[Callable[[], LmsAdapter]]
+    client: TestClient,
+    session: Session,
+    adapter_factory: list[Callable[[], LmsAdapter]],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[TestClient]:
     fastapi_app.dependency_overrides[get_session_factory] = lambda: (lambda: nullcontext(session))
-    fastapi_app.dependency_overrides[get_adapter_factory] = lambda: (lambda: adapter_factory[0]())
-    fastapi_app.dependency_overrides[get_lms_configured] = lambda: True
+    fastapi_app.dependency_overrides[get_adapter_factory] = lambda: (lambda connection: adapter_factory[0]())
+    monkeypatch.setattr(sync_api, "lms_configured", lambda connection: True)
     yield client
 
 
 def demo_user(session: Session) -> User:
-    user = session.scalars(sa.select(User).where(User.email == DEMO_EMAIL)).one()
-    return user
+    """로그인한 테스트 사용자(예전 이름을 유지)."""
+    from tests.conftest import TEST_EMAIL
+
+    return session.scalars(sa.select(User).where(User.email == TEST_EMAIL)).one()
 
 
-def test_state_before_any_sync_creates_demo_user(api: TestClient, session: Session) -> None:
+def test_state_before_any_sync_creates_the_users_connection(api: TestClient, session: Session) -> None:
     res = api.get("/api/sync")
 
     assert res.status_code == 200
@@ -67,10 +73,17 @@ def test_state_before_any_sync_creates_demo_user(api: TestClient, session: Sessi
     assert body["run"] is None
     assert body["has_full_sync"] is False
     assert body["connection_status"] == "ACTIVE"
-    assert demo_user(session) is not None
-    # 두 번 불러도 사용자는 하나
+    # 두 번 불러도 사용자와 연동은 하나
     api.get("/api/sync")
     assert session.scalar(sa.select(sa.func.count()).select_from(User)) == 1
+    assert session.scalar(sa.select(sa.func.count()).select_from(LmsConnection)) == 1
+
+
+def test_sync_api_needs_login(anon_client: TestClient) -> None:
+    assert anon_client.get("/api/sync").status_code == 401
+    assert anon_client.post("/api/sync").status_code == 401
+    assert anon_client.get("/api/terms").status_code == 401
+    assert anon_client.get("/api/files").status_code == 401
 
 
 def test_full_sync_then_terms_are_grouped_newest_first(api: TestClient, adapters: list[FakeAdapter]) -> None:

@@ -51,6 +51,14 @@
         "httpx"
       ]
     },
+    "cffi": {
+      "name": "cffi",
+      "version": "2.1.1",
+      "direct": false,
+      "required_by": [
+        "cryptography"
+      ]
+    },
     "click": {
       "name": "click",
       "version": "8.5.0",
@@ -58,6 +66,12 @@
       "required_by": [
         "uvicorn"
       ]
+    },
+    "cryptography": {
+      "name": "cryptography",
+      "version": "50.0.2",
+      "direct": true,
+      "required_by": []
     },
     "fastapi": {
       "name": "fastapi",
@@ -126,6 +140,14 @@
       "version": "1.31.6",
       "direct": true,
       "required_by": []
+    },
+    "pycparser": {
+      "name": "pycparser",
+      "version": "3.12",
+      "direct": false,
+      "required_by": [
+        "cffi"
+      ]
     },
     "pydantic": {
       "name": "pydantic",

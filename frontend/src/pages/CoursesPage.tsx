@@ -1,8 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { getTerms, type Course, type Term } from '../api/client.ts'
-import SyncPanel from '../components/SyncPanel.tsx'
-import UploadDrop from '../components/UploadDrop.tsx'
 
 function CourseCard({ course }: { course: Course }) {
   let meta: string
@@ -69,12 +67,11 @@ function CoursesPage() {
   }
 
   return (
-    <>
-      <h1>과목</h1>
-      <SyncPanel />
-      <UploadDrop />
+    <div className="page">
+      <h1>학기 타임라인</h1>
+      <p className="lead">eClass에서 가져온 과목을 최근 학기부터 보여 줍니다. 동기화는 설정에서 합니다.</p>
       <section className="terms">{body}</section>
-    </>
+    </div>
   )
 }
 
