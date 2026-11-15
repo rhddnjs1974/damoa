@@ -105,18 +105,20 @@ E2E_EMAIL=... E2E_PASSWORD=... E2E_SIGNUP_CODE=... npm run e2e
 
 ## 하루 1회 자동 동기화
 
-인수인계 9절 "하루 1회 이상". `vercel.json`의 `schedules.daily-sync`가 매일 오전 5시(Asia/Seoul)에 `GET /api/cron/daily-sync`를 부른다(무료 요금제는 최대 15분 늦게 올 수 있음, Vercel 문서 기준). 코드는 `backend/app/api/cron.py`.
+인수인계 9절 "하루 1회 이상". `vercel.json`의 `crons`가 매일 UTC 20시(한국 오전 5시)에 `GET /api/cron/daily-sync`를 부른다. 무료 요금제는 하루 한 번까지이고 그 1시간 안 아무 때나 온다(Vercel 문서 기준). 코드는 `backend/app/api/cron.py`.
+
+Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 만들었으나, 11/15 스테이징에서 등록됐는지 확인할 방법이 없었다(설치된 CLI 59.10에 명령이 없고 프로젝트 정보에도 안 나옴). 그래서 목록 확인(`vercel crons ls`)과 수동 실행(`vercel crons run`)이 되는 Cron Jobs로 바꿨다. Vercel 문서는 Cron Jobs를 나중에 Schedules로 옮긴다고 한다.
 
 - 인증: Vercel이 `Authorization: Bearer <CRON_SECRET>`을 붙여 보낸다. 값이 없으면 503, 다르면 401이고 아무것도 하지 않는다. 사람이 부르는 API가 아니다
 - 대상: eClass 토큰을 저장한 사용자 모두(비밀번호 없는 옛 계정, 연동 해제, 다른 학교 주소 제외). 마지막 동기화가 오래된 순
 - 범위: 이번 학기(수동 "이번 학기 동기화" 버튼과 같은 함수). 그 전 20시간 안에 직접이든 자동이든 동기화했으면 건너뛴다. 이미 진행 중이면 건너뛴다
 - 시간: 함수 한 번은 300초면 끊기므로 150초가 지나면 새 사용자를 시작하지 않고 다음 날로 미룬다(한 사람 이번 학기 동기화 실측 13.6초라 팀 규모에서는 모두 들어간다)
 - 겹침: 같은 일정이 두 번 와도 PostgreSQL advisory lock으로 한 번만 돈다. 잠금은 전용 연결 하나에 걸고 같은 연결에서 푼다(세션에 걸면 commit 때 연결이 풀로 돌아가 다른 연결에서 풀려다 실패한다는 것을 11/15 검토에서 찾음)
-- 기록: `sync_runs.details.trigger = "auto"`. 설정 화면에 "자동 이번 학기 동기화 완료"처럼 보이고, 자동 동기화가 켜진 서버에서만 "매일 오전 5시쯤…" 안내가 나온다(`GET /api/sync`의 `auto_sync`)
+- 기록: `sync_runs.details.trigger = "auto"`. 설정 화면에 "자동 이번 학기 동기화 완료"처럼 보이고, 자동 동기화가 켜진 서버에서만 "매일 오전 5~6시 사이에…" 안내가 나온다(`GET /api/sync`의 `auto_sync`)
 - 토큰을 풀 수 없으면(예: `SECRET_KEY`를 바꿈) 실패 기록을 남기고 연결 상태를 오류로 바꿔, 화면에서 토큰을 다시 넣게 한다
 - 로그: 사용자 수와 결과 수만 남긴다(이메일·이름 없음)
 
-11/15 스테이징 확인: 빌드가 `schedules` 설정을 받아들임. `GET /api/cron/daily-sync`가 헤더 없음 401, 틀린 값 401, 맞는 값 200(시험 계정에는 eClass 토큰이 없어 대상 0명, 0.8초). 실제 eClass를 부르는 자동 동기화는 내 PC 테스트(가짜 eClass 어댑터 13개)로만 확인했다. 운영에서 처음 도는 것은 배포 다음 날 오전 5시다.
+11/15 스테이징 확인: `vercel crons ls`에 `/api/cron/daily-sync  0 20 * * *` 등록. `vercel crons run /api/cron/daily-sync`로 Vercel이 직접 부르게 하자 서버 로그에 결과 요약(대상 0명)이 남음, 즉 Vercel이 `CRON_SECRET`을 붙여 보냈고 백엔드까지 닿음. 직접 부른 결과: `GET /api/cron/daily-sync`가 헤더 없음 401, 틀린 값 401, 맞는 값 200(시험 계정에는 eClass 토큰이 없어 대상 0명, 0.8초). 실제 eClass를 부르는 자동 동기화는 내 PC 테스트(가짜 eClass 어댑터 13개)로만 확인했다. 운영에서 처음 도는 것은 배포 다음 날 오전 5~6시다.
 
 ## 아직 확인하지 못한 것
 

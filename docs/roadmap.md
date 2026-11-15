@@ -10,7 +10,7 @@
 - 팀원 목업 기반 홈(월 달력, 이번 주 할 일, 다가오는 7일, 이번 학기 과목 카드, 카드에 놓기)
 - 배포: https://damoa-bice.vercel.app (`docs/deployment.md`)
 - 스테이징 https://damoa-staging.vercel.app 와 브라우저 자동 시험(Playwright, 가입·로그인·4.5MB 넘는 파일 올리기·내려받기). 첫 실행에서 찾은 업로드 버그를 고침(`docs/deployment.md`)
-- 하루 1회 자동 동기화(매일 오전 5시, 이번 학기, 토큰을 저장한 사용자 모두. 운영은 `CRON_SECRET`을 넣어야 켜짐, `docs/deployment.md`)
+- 하루 1회 자동 동기화(매일 오전 5~6시, 이번 학기, 토큰을 저장한 사용자 모두. 운영은 `CRON_SECRET`을 넣어야 켜짐, `docs/deployment.md`)
 
 ## 남은 것
 

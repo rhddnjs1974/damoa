@@ -1,6 +1,7 @@
 """하루 1회 자동 동기화(인수인계 9절 "하루 1회 이상", 11/15).
 
-- GET /api/cron/daily-sync   Vercel Schedules가 매일 부른다(vercel.json "schedules"). 사람이 부르는 API가 아니다.
+- GET /api/cron/daily-sync   Vercel Cron Jobs가 매일 부른다(vercel.json "crons", UTC 20시 = 한국 오전 5시, 무료 요금제는 그 1시간 안
+  아무 때나). 사람이 부르는 API가 아니다.
 
 Vercel은 `CRON_SECRET` 환경변수가 있으면 `Authorization: Bearer <CRON_SECRET>`을 붙여 보낸다. 값이 없거나
 맞지 않으면 아무것도 하지 않는다. 대상은 eClass 토큰을 저장한 사용자 모두. 이번 학기만 가져오고(수동 버튼과 같음),

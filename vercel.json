@@ -38,12 +38,10 @@
       }
     }
   ],
-  "schedules": {
-    "daily-sync": {
-      "schedule": "0 5 * * *",
-      "timezone": "Asia/Seoul",
+  "crons": [
+    {
       "path": "/api/cron/daily-sync",
-      "requestMethod": "GET"
+      "schedule": "0 20 * * *"
     }
-  }
+  ]
 }
