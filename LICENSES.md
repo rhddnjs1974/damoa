@@ -16,8 +16,8 @@
 
 ## 0. 한눈에 보기
 
-- **직접 의존성 23개가 전부 MIT·BSD·Apache-2.0입니다(cryptography는 Apache-2.0 OR BSD-3-Clause 중 선택).** 백엔드 런타임 10, 백엔드 개발 2, 프론트 런타임 4, 프론트 개발 7입니다(11/14 pypdf, 11/15 cryptography 추가).
-- 간접 의존성까지 합치면 Python 43개(11/15 cryptography와 하위 2개 추가), npm 96개입니다. npm은 package-lock 기준이며 다른 OS용 바이너리를 포함합니다.
+- **직접 의존성 25개가 전부 MIT·BSD·Apache-2.0입니다(cryptography는 Apache-2.0 OR BSD-3-Clause 중 선택).** 백엔드 런타임 11, 백엔드 개발 2, 프론트 런타임 5, 프론트 개발 7입니다(11/14 pypdf, 11/15 cryptography·vercel-blob·@vercel/blob 추가).
+- 간접 의존성까지 합치면 Python 50개(런타임 41, 개발 전용 9), npm 런타임 42개입니다(11/15 기준). npm 개발용까지 합친 수는 `docs/licenses/npm-all.json`에 있습니다. npm은 package-lock 기준이며 다른 OS용 바이너리를 포함합니다.
   - 허용 목록 밖은 **MPL-2.0 두 종류**뿐입니다. 하나는 `certifi`(백엔드 런타임, 간접)이고 다른 하나는 `lightningcss`(프론트 빌드 도구, 간접)입니다. 검토 사유는 3.1, 3.2절에 있습니다.
 - 사용자 브라우저로 배포되는 프론트 런타임 패키지 11개는 **전부 MIT**입니다. 번들에는 빌드 도구가 넣는 작은 코드 조각(vite의 modulepreload 폴리필, rolldown의 CommonJS 런타임 도우미)도 들어가며 이것도 MIT입니다(3.4절).
 - 강한 카피레프트(GPL·AGPL 등)와 라이선스 미확인 패키지는 **0개**입니다.
@@ -88,6 +88,7 @@
 | python-multipart | 0.0.32 | Apache-2.0 | 가능 | 파일 업로드 파싱 | 런타임 |
 | pypdf | 7.1.0 | BSD-3-Clause | 가능 | 업로드한 PDF의 본문 추출(자동 분류). 하위 의존성 없음 | 런타임 |
 | cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | 가능 | 사용자별 eClass 토큰 암호화(Fernet, 11/15 추가). 하위 의존성 cffi, pycparser | 런타임 |
+| vercel-blob | 0.6.0 | MIT | 가능 | 배포 서버에서 올린 파일(Vercel Blob) 읽기(11/15 추가). 묶음 패키지 `vercel`(하위 20개)이 아니라 Blob만 설치 | 런타임 |
 | pytest | 9.2.0 | MIT | 가능 | 테스트 | 개발 |
 | pip-licenses | 5.5.5 | MIT | 가능 | 라이선스 보고서 생성 | 개발 |
 
@@ -99,6 +100,7 @@
 | react-dom | 19.3.1 | MIT | 가능 | UI 렌더링 | 런타임 (번들 포함) |
 | react-router-dom | 7.18.5 | MIT | 가능 | 화면 이동 | 런타임 (번들 포함) |
 | @tanstack/react-query | 5.105.0 | MIT | 가능 | 서버 데이터 캐시 | 런타임 (번들 포함) |
+| @vercel/blob | 2.8.2 | Apache-2.0 | 가능 | 배포 서버에서 브라우저가 Vercel Blob에 파일을 바로 올림, 업로드 토큰 함수(`frontend/api/blob-upload.ts`). 11/15 추가. 하위 의존성 `zod`는 메모리 고갈 취약점(GHSA-mrhx-c7xc-m3w5) 때문에 `package.json` overrides로 4.6.7에 고정 | 런타임 |
 | vite | 8.3.5 | MIT | 가능 | 개발 서버·빌드 | 개발 |
 | @vitejs/plugin-react | 6.1.2 | MIT | 가능 | Vite React 플러그인 | 개발 |
 | typescript | 7.0.2 | Apache-2.0 | 가능 | 타입 검사 | 개발 |
@@ -124,10 +126,10 @@
 
 | 묶음 | 개수 | 라이선스 분포 |
 |---|---|---|
-| Python 런타임 | 34 (직접 10 + 간접 24) | MIT 14, BSD-3-Clause 11, Apache-2.0 3, Apache-2.0 AND BSD-3-Clause 1, Apache-2.0 OR BSD-3-Clause 1, MIT-0 2, PSF-2.0 1, **MPL-2.0 1 (certifi)** |
+| Python 런타임 | 41 (직접 11 + 간접 30) | MIT 19, BSD-3-Clause 13, Apache-2.0 3, Apache-2.0 AND BSD-3-Clause 1, Apache-2.0 OR BSD-3-Clause 1, MIT-0 2, PSF-2.0 1, **MPL-2.0 1 (certifi)** |
 | Python 개발 전용 | 9 (직접 2 + 간접 7) | MIT 5, BSD-3-Clause 2, BSD-2-Clause 1, Apache-2.0 OR BSD-2-Clause 1 |
 | Python 기타 | 1 | pip 26.2.2 MIT (venv 설치 도구) |
-| npm 런타임 | 11 (직접 4 + 간접 7) | MIT 11 |
+| npm 런타임 | 42 (직접 5 + 간접 37) | MIT 34, Apache-2.0 5, ISC 3 (11/15 @vercel/blob 추가) |
 | npm 개발 | 85 (직접 7 + 간접 78) | MIT 49, Apache-2.0 22, ISC 1, BSD-3-Clause 1, **MPL-2.0 12 (lightningcss와 OS별 바이너리)** |
 
 npm 개발 85개는 이 PC에 설치된 23개와 다른 OS용 선택 바이너리 62개를 합친 수입니다. 62개는 package-lock.json의 license 필드로 확인했습니다.
@@ -141,6 +143,8 @@ Python 런타임 간접 의존성 (어디서 들어오는지는 `python-scopes.j
 | anyio | 4.15.1 | MIT | httpx, starlette |
 | asn1crypto | 1.5.1 | MIT | scramp |
 | cffi | 2.1.1 | MIT-0 | cryptography (11/15) |
+| httpcore2 | 2.16.0 | BSD-3-Clause | httpx2 (11/15) |
+| httpx2 | 2.16.0 | BSD-3-Clause | vercel-blob (11/15) |
 | **certifi** | 2026.10.23 | **MPL-2.0** | httpx, httpcore (3.1절) |
 | click | 8.5.0 | BSD-3-Clause | uvicorn |
 | h11 | 0.16.0 | MIT | httpcore, uvicorn |
@@ -159,9 +163,13 @@ Python 런타임 간접 의존성 (어디서 들어오는지는 `python-scopes.j
 | starlette | 1.10.0 | BSD-3-Clause | fastapi |
 | typing-inspection | 0.4.4 | MIT | fastapi, pydantic, pydantic-settings |
 | typing_extensions | 4.16.0 | PSF-2.0 | alembic, anyio, fastapi, pydantic 등 9개 |
+| truststore | 0.10.5 | MIT | httpx2 (11/15) |
 | tzdata | 2026.6 | Apache-2.0 | python-dateutil |
+| vercel-headers | 0.8.0 | MIT | vercel-oidc (11/15) |
+| vercel-internal-core | 0.3.0 | MIT | vercel-blob (11/15) |
+| vercel-oidc | 0.12.0 | MIT | vercel-blob (11/15) |
 
-npm 런타임 간접 의존성은 `@tanstack/query-core`, `react-router`, `scheduler`, `cookie`, `set-cookie-parser`, `csstype`이고 모두 MIT입니다.
+npm 런타임 간접 의존성은 11/14까지 `@tanstack/query-core`, `react-router`, `scheduler`, `cookie`, `set-cookie-parser`, `csstype`(모두 MIT)였고, 11/15 `@vercel/blob`이 30개를 더했습니다(MIT·Apache-2.0·ISC, 목록은 `docs/licenses/npm-production.json`).
 
 ---
 

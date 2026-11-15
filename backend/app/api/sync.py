@@ -12,6 +12,7 @@ STALE_AFTER가 지나면 실패로 정리한다.
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import uuid
 from datetime import datetime, timedelta
@@ -181,8 +182,21 @@ def start_sync(
         )
         session.add(run)
         session.commit()
+    if sync_inline():
+        # 배포 서버(Vercel 함수)는 응답 뒤 작업이 끊길 수 있어 요청 안에서 끝까지 돌린다(최대 300초).
+        # 그동안 화면은 GET /api/sync로 RUNNING 상태를 본다(기록은 위에서 먼저 commit함)
+        run_sync_in_background(session_factory, adapter, user.id, connection.id, run.id, scope)
+        session.refresh(run)
+        return _run_out(run)
     background.add_task(run_sync_in_background, session_factory, adapter, user.id, connection.id, run.id, scope)
     return _run_out(run)
+
+
+def sync_inline() -> bool:
+    value = os.environ.get("SYNC_INLINE")
+    if value is not None:
+        return value.strip().lower() in ("1", "true", "yes")
+    return bool(os.environ.get("VERCEL"))
 
 
 @router.get("", response_model=SyncStateOut)

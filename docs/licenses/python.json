@@ -105,11 +105,27 @@
   },
   {
     "License-Classifier": "BSD License",
+    "License-Expression": "BSD-3-Clause",
+    "License-Metadata": "UNKNOWN",
+    "Name": "httpcore2",
+    "URL": "https://github.com/pydantic/httpx2",
+    "Version": "2.16.0"
+  },
+  {
+    "License-Classifier": "BSD License",
     "License-Expression": "UNKNOWN",
     "License-Metadata": "BSD-3-Clause",
     "Name": "httpx",
     "URL": "https://github.com/encode/httpx",
     "Version": "0.28.1"
+  },
+  {
+    "License-Classifier": "BSD License",
+    "License-Expression": "BSD-3-Clause",
+    "License-Metadata": "UNKNOWN",
+    "Name": "httpx2",
+    "URL": "https://github.com/pydantic/httpx2",
+    "Version": "2.16.0"
   },
   {
     "License-Classifier": "UNKNOWN",
@@ -315,6 +331,14 @@
     "License-Classifier": "UNKNOWN",
     "License-Expression": "MIT",
     "License-Metadata": "UNKNOWN",
+    "Name": "truststore",
+    "URL": "https://github.com/sethmlarson/truststore",
+    "Version": "0.10.5"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "MIT",
+    "License-Metadata": "UNKNOWN",
     "Name": "typing-inspection",
     "URL": "https://github.com/pydantic/typing-inspection",
     "Version": "0.4.4"
@@ -342,6 +366,38 @@
     "Name": "uvicorn",
     "URL": "https://uvicorn.dev/",
     "Version": "0.54.0"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "MIT",
+    "License-Metadata": "UNKNOWN",
+    "Name": "vercel-blob",
+    "URL": "UNKNOWN",
+    "Version": "0.6.0"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "MIT",
+    "License-Metadata": "UNKNOWN",
+    "Name": "vercel-headers",
+    "URL": "UNKNOWN",
+    "Version": "0.8.0"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "MIT",
+    "License-Metadata": "UNKNOWN",
+    "Name": "vercel-internal-core",
+    "URL": "UNKNOWN",
+    "Version": "0.3.0"
+  },
+  {
+    "License-Classifier": "UNKNOWN",
+    "License-Expression": "MIT",
+    "License-Metadata": "UNKNOWN",
+    "Name": "vercel-oidc",
+    "URL": "UNKNOWN",
+    "Version": "0.12.0"
   },
   {
     "License-Classifier": "MIT License",

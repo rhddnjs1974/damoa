@@ -219,7 +219,7 @@ function PageDrop({ children }: { children: ReactNode }) {
 
 function Shell({ me }: { me: Me }) {
   return (
-    <UploadProvider>
+    <UploadProvider userId={me.id}>
       <PageDrop>
         <div className="shell">
           <Sidebar me={me} />

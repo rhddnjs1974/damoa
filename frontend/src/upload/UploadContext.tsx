@@ -1,16 +1,19 @@
 // 자료 올리기 상태를 앱 전체에서 함께 쓴다(11/15).
 // "자료 올리기" 상자, 페이지 어디에나 끌어 놓기, 홈의 과목 카드에 놓기가 모두 같은 흐름을 탄다:
 // 폴더 읽기 → 30개씩 나눠 올리기 → 결과 카드. 읽거나 올리는 동안에는 새로 놓기를 막는다.
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import { uploadFiles } from '../api/client.ts'
+import { getConfig, uploadFiles, uploadViaBlob } from '../api/client.ts'
 import { chunks, collectDropped, collectPicked, entriesOf, skippedNotice, type Collected, type PickedFile } from './collect.ts'
 import { refreshAfterDecision, UploadContext, type Progress, type Uploaded } from './state.ts'
 
 type Job = { files: PickedFile[]; courseId?: string }
 
-export function UploadProvider({ children }: { children: ReactNode }) {
+// userId: 배포 서버에서 Blob 경로(u/<id>/)를 만들 때 쓴다
+export function UploadProvider({ children, userId }: { children: ReactNode; userId: string }) {
   const queryClient = useQueryClient()
+  const config = useQuery({ queryKey: ['config'], queryFn: getConfig, staleTime: Infinity })
+  const blobMode = config.data?.upload_mode === 'blob'
   const [notice, setNotice] = useState<string | null>(null)
   const [progress, setProgress] = useState<Progress | null>(null)
   const [batches, setBatches] = useState<Uploaded[][]>([])
@@ -24,7 +27,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       let done = 0
       try {
         for (const part of parts) {
-          const data = await uploadFiles(part, courseId)
+          const data = blobMode ? await uploadViaBlob(part, userId, courseId) : await uploadFiles(part, courseId)
           const got = data.results.map((result, i) => ({ result, path: part[i]?.path ?? '' }))
           setBatches((prev) => [got, ...prev])
           refreshAfterDecision(queryClient)

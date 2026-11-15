@@ -31,7 +31,11 @@
       "direct": false,
       "required_by": [
         "httpx",
-        "starlette"
+        "httpx2",
+        "starlette",
+        "vercel-blob",
+        "vercel-internal-core",
+        "vercel-oidc"
       ]
     },
     "asn1crypto": {
@@ -85,6 +89,7 @@
       "direct": false,
       "required_by": [
         "httpcore",
+        "httpcore2",
         "uvicorn"
       ]
     },
@@ -96,11 +101,29 @@
         "httpx"
       ]
     },
+    "httpcore2": {
+      "name": "httpcore2",
+      "version": "2.16.0",
+      "direct": false,
+      "required_by": [
+        "httpx2"
+      ]
+    },
     "httpx": {
       "name": "httpx",
       "version": "0.28.1",
       "direct": true,
       "required_by": []
+    },
+    "httpx2": {
+      "name": "httpx2",
+      "version": "2.16.0",
+      "direct": false,
+      "required_by": [
+        "vercel-blob",
+        "vercel-internal-core",
+        "vercel-oidc"
+      ]
     },
     "idna": {
       "name": "idna",
@@ -108,7 +131,8 @@
       "direct": false,
       "required_by": [
         "anyio",
-        "httpx"
+        "httpx",
+        "httpx2"
       ]
     },
     "mako": {
@@ -155,7 +179,8 @@
       "direct": false,
       "required_by": [
         "fastapi",
-        "pydantic-settings"
+        "pydantic-settings",
+        "vercel-blob"
       ]
     },
     "pydantic-core": {
@@ -232,6 +257,15 @@
         "fastapi"
       ]
     },
+    "truststore": {
+      "name": "truststore",
+      "version": "0.10.5",
+      "direct": false,
+      "required_by": [
+        "httpcore2",
+        "httpx2"
+      ]
+    },
     "typing-extensions": {
       "name": "typing_extensions",
       "version": "4.16.0",
@@ -271,6 +305,36 @@
       "version": "0.54.0",
       "direct": true,
       "required_by": []
+    },
+    "vercel-blob": {
+      "name": "vercel-blob",
+      "version": "0.6.0",
+      "direct": true,
+      "required_by": []
+    },
+    "vercel-headers": {
+      "name": "vercel-headers",
+      "version": "0.8.0",
+      "direct": false,
+      "required_by": [
+        "vercel-oidc"
+      ]
+    },
+    "vercel-internal-core": {
+      "name": "vercel-internal-core",
+      "version": "0.3.0",
+      "direct": false,
+      "required_by": [
+        "vercel-blob"
+      ]
+    },
+    "vercel-oidc": {
+      "name": "vercel-oidc",
+      "version": "0.12.0",
+      "direct": false,
+      "required_by": [
+        "vercel-blob"
+      ]
     }
   },
   "dev_only": {

@@ -12,23 +12,26 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from urllib.parse import quote
 from pathlib import Path
 from typing import Annotated
 
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_lms, get_storage_dir
 from app.db import get_session
 from app.domain.models import Course, File, FileOrigin, LmsConnection, Term, User
 from app.domain.services.metrics import classification_summary
+from app.integrations.blob_store import BLOB_KEY_PREFIX, BlobReadError, blob_enabled, read_blob
 from app.domain.services.uploads import (
     MAX_FILES_PER_REQUEST,
     MAX_UPLOAD_BYTES,
     UploadInput,
+    UploadResult,
     confirm_file,
     correct_file,
     store_uploads,
@@ -125,6 +128,81 @@ def _own_file(session: Session, user: User, file_id: uuid.UUID) -> File:
     return file
 
 
+class ConfigOut(BaseModel):
+    upload_mode: str  # direct: 이 서버에 바로 올림(내 PC) / blob: 브라우저가 Vercel Blob에 올린 뒤 등록(배포 서버)
+    max_file_bytes: int
+    max_files_per_request: int
+
+
+@router.get("/config", response_model=ConfigOut)
+def client_config() -> ConfigOut:
+    """화면이 올리기 방식을 고를 때 쓴다(로그인 없이도 됨, 비밀값 없음)."""
+    return ConfigOut(
+        upload_mode="blob" if blob_enabled() else "direct",
+        max_file_bytes=MAX_UPLOAD_BYTES,
+        max_files_per_request=MAX_FILES_PER_REQUEST,
+    )
+
+
+class BlobItemIn(BaseModel):
+    pathname: str = Field(max_length=900)
+    filename: str = Field(max_length=500)
+    content_type: str | None = Field(default=None, max_length=255)
+    modified_at: int | None = None  # 브라우저의 File.lastModified(밀리초)
+    relative_path: str | None = Field(default=None, max_length=2000)
+
+
+class BlobRegisterIn(BaseModel):
+    items: list[BlobItemIn]
+    course_id: uuid.UUID | None = None
+
+
+def blob_prefix(user: User) -> str:
+    """사용자마다 Blob 경로를 나눈다. 업로드 토큰 함수(frontend/api/blob-upload.ts)도 같은 규칙을 쓴다."""
+    return f"u/{user.id}/"
+
+
+@router.post("/files/register", status_code=status.HTTP_201_CREATED, response_model=UploadResponse)
+def register_blob_files(
+    body: BlobRegisterIn,
+    session: Session = Depends(get_session),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
+    storage_dir: Path = Depends(get_storage_dir),
+) -> UploadResponse:
+    """배포 서버: 브라우저가 Vercel Blob에 올린 파일을 등록한다(본문 추출·분류·저장은 /api/files와 같다).
+
+    다른 사람 경로의 파일은 받지 않는다(경로가 u/<내 id>/로 시작해야 함).
+    """
+    user, _ = lms
+    if not blob_enabled():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "이 서버는 Blob 올리기를 쓰지 않습니다"})
+    if not body.items:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "올린 파일이 없습니다"})
+    if len(body.items) > MAX_FILES_PER_REQUEST:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"message": f"한 번에 {MAX_FILES_PER_REQUEST}개까지 올릴 수 있습니다"},
+        )
+    prefix = blob_prefix(user)
+    inputs: list[UploadInput] = []
+    keys: list[str] = []
+    for item in body.items:
+        if not item.pathname.startswith(prefix) or ".." in item.pathname:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"message": "내가 올린 파일이 아닙니다"})
+        try:
+            data = read_blob(item.pathname, MAX_UPLOAD_BYTES)
+        except BlobReadError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": f"'{item.filename}': {exc}"}) from None
+        when = datetime.fromtimestamp(item.modified_at / 1000, tz=UTC) if item.modified_at else None
+        inputs.append(UploadInput(item.filename, item.content_type, data, when, item.relative_path or None))
+        keys.append(BLOB_KEY_PREFIX + item.pathname)
+    try:
+        results = store_uploads(session, user, inputs, storage_dir, course_id=body.course_id, stored_keys=keys)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": str(exc)}) from None
+    return UploadResponse(results=[_result_out(session, r) for r in results])
+
+
 @router.post("/files", status_code=status.HTTP_201_CREATED, response_model=UploadResponse)
 def upload_files(
     files: list[UploadFile],
@@ -169,30 +247,29 @@ def upload_files(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": str(exc)}) from None
 
-    out: list[UploadResultOut] = []
-    for r in results:
-        s = r.suggestion
-        out.append(
-            UploadResultOut(
-                file=file_out(session, r.file),
-                suggestion=SuggestionOut(
-                    course_id=s.course_id,
-                    course_name=s.course_name,
-                    week_no=s.week_no,
-                    week_reason=s.week_reason,
-                    confidence=s.confidence,
-                    score=s.score,
-                    reasons=s.reasons,
-                    ranking=[RankedOut(course_id=x.course_id, course_name=x.course_name, score=x.score) for x in s.ranking],
-                ),
-                text_method=r.text_method,
-                text_chars=r.text_chars,
-                duplicate_of=DuplicateOut(id=r.duplicate_of.id, filename=r.duplicate_of.filename)
-                if r.duplicate_of is not None
-                else None,
-            )
-        )
-    return UploadResponse(results=out)
+    return UploadResponse(results=[_result_out(session, r) for r in results])
+
+
+def _result_out(session: Session, r: UploadResult) -> UploadResultOut:
+    s = r.suggestion
+    return UploadResultOut(
+        file=file_out(session, r.file),
+        suggestion=SuggestionOut(
+            course_id=s.course_id,
+            course_name=s.course_name,
+            week_no=s.week_no,
+            week_reason=s.week_reason,
+            confidence=s.confidence,
+            score=s.score,
+            reasons=s.reasons,
+            ranking=[RankedOut(course_id=x.course_id, course_name=x.course_name, score=x.score) for x in s.ranking],
+        ),
+        text_method=r.text_method,
+        text_chars=r.text_chars,
+        duplicate_of=DuplicateOut(id=r.duplicate_of.id, filename=r.duplicate_of.filename)
+        if r.duplicate_of is not None
+        else None,
+    )
 
 
 @router.patch("/files/{file_id}", response_model=FileOut)
@@ -246,11 +323,20 @@ def file_content(
     session: Session = Depends(get_session),
     lms: tuple[User, LmsConnection] = Depends(get_lms),
     storage_dir: Path = Depends(get_storage_dir),
-) -> FileResponse:
+) -> Response:
     user, _ = lms
     file = _own_file(session, user, file_id)
     if not file.storage_key:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "실물이 없는 파일입니다"})
+    if file.storage_key.startswith(BLOB_KEY_PREFIX):
+        # 배포 서버: 비공개 Blob을 로그인 확인 뒤 서버가 읽어 돌려준다(저장소 주소를 화면에 주지 않음)
+        try:
+            data = read_blob(file.storage_key[len(BLOB_KEY_PREFIX):], MAX_UPLOAD_BYTES)
+        except BlobReadError:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "파일을 찾을 수 없습니다"}) from None
+        disposition = f"inline; filename*=UTF-8''{quote(file.filename)}"
+        return Response(data, media_type=file.content_type or "application/octet-stream",
+                        headers={"Content-Disposition": disposition})
     root = storage_dir.resolve()
     path = (root / file.storage_key).resolve()
     if root not in path.parents or not path.is_file():

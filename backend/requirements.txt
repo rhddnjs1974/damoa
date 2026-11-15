@@ -16,3 +16,5 @@ python-multipart==0.0.32
 pypdf==7.1.0
 # 사용자별 eClass 토큰 암호화(Fernet). Apache-2.0 OR BSD-3-Clause, 하위 의존성 cffi(MIT-0)·pycparser(BSD-3-Clause)
 cryptography==50.0.2
+# 배포 서버에서 올린 파일 읽기(Vercel Blob, 11/15). MIT, 하위 의존성은 LICENSES.md 2.4
+vercel-blob==0.6.0

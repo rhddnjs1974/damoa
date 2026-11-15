@@ -321,3 +321,43 @@ export type Dashboard = {
 export function getDashboard(start: string, end: string): Promise<Dashboard> {
   return fetchJson(`/api/dashboard?start=${start}&end=${end}`)
 }
+
+// ---- 올리기 방식(내 PC: 서버로 바로 / 배포 서버: Vercel Blob에 올린 뒤 등록) -------------------------
+
+export type ClientConfig = {
+  upload_mode: 'direct' | 'blob'
+  max_file_bytes: number
+  max_files_per_request: number
+}
+
+export function getConfig(): Promise<ClientConfig> {
+  return fetchJson('/api/config')
+}
+
+// 배포 서버: Vercel 함수는 요청 하나에 4.5MB까지만 받으므로, 파일을 Vercel Blob(비공개)에 바로 올리고
+// 서버에는 올라간 경로만 알린다. 경로는 u/<내 id>/ 아래(업로드 토큰 함수와 서버가 같은 규칙으로 확인)
+export async function uploadViaBlob(
+  files: { file: File; path: string }[],
+  userId: string,
+  courseId?: string,
+): Promise<{ results: UploadResult[] }> {
+  const { upload } = await import('@vercel/blob/client')
+  const items = []
+  for (const { file, path } of files) {
+    const safe = file.name.replace(/[^\w.\-가-힣]/g, '_').slice(-120) || 'file'
+    const blob = await upload(`u/${userId}/${safe}`, file, {
+      access: 'private',
+      handleUploadUrl: '/api/blob-upload',
+      multipart: file.size > 8 * 1024 * 1024,
+      contentType: file.type || undefined,
+    })
+    items.push({
+      pathname: blob.pathname,
+      filename: file.name,
+      content_type: file.type || null,
+      modified_at: file.lastModified,
+      relative_path: path.includes('/') ? path : '',
+    })
+  }
+  return fetchJson('/api/files/register', jsonInit('POST', { items, course_id: courseId ?? null }))
+}

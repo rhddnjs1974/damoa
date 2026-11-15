@@ -129,13 +129,17 @@ def store_uploads(
     storage_dir: Path,
     now: datetime | None = None,
     course_id: uuid.UUID | None = None,
+    stored_keys: Sequence[str] | None = None,
 ) -> list[UploadResult]:
     """여러 파일을 한 번에 저장·분류하고 commit한다. 후보(과목 프로필)는 한 번만 만든다.
 
     한 요청으로 온 파일은 사용자가 한 번에 끌어 놓은 묶음이므로 묶음으로 분류한다(classify_batch).
     course_id를 주면(홈의 과목 카드에 놓음) 그 과목에 넣고 주차만 찾는다. 자동 분류가 아니므로
     classification_events에 남기지 않는다(자동 분류 수정률 M2에 섞이지 않게).
+    stored_keys: 실물이 이미 다른 곳(배포 서버의 Vercel Blob)에 있으면 그 키. 이때는 저장 폴더에 쓰지 않는다.
     """
+    if stored_keys is not None and len(stored_keys) != len(uploads):
+        raise ValueError("stored_keys는 파일 수와 같아야 합니다")
     if len(uploads) > MAX_FILES_PER_REQUEST:
         raise ValueError(f"한 번에 {MAX_FILES_PER_REQUEST}개까지 올릴 수 있습니다")
     for item in uploads:
@@ -163,10 +167,15 @@ def store_uploads(
         suggestions = classify_batch(batch, candidates, tfidf)
 
     results: list[UploadResult] = []
-    for item, filename, extracted, suggestion in zip(uploads, filenames, extractions, suggestions, strict=True):
+    for index, (item, filename, extracted, suggestion) in enumerate(
+        zip(uploads, filenames, extractions, suggestions, strict=True)
+    ):
         sha = hashlib.sha256(item.data).hexdigest()
-        key = _storage_key(sha, filename)
-        _write_blob(storage_dir, key, item.data)
+        if stored_keys is not None:
+            key = stored_keys[index]
+        else:
+            key = _storage_key(sha, filename)
+            _write_blob(storage_dir, key, item.data)
         duplicate = session.scalars(
             sa.select(File).where(File.user_id == user.id, File.sha256 == sha).order_by(File.created_at).limit(1)
         ).first()

@@ -4,12 +4,15 @@
 - 라우터에서는 get_session 의존성으로 세션을 받는다.
 """
 
+import os
+import ssl
 from collections.abc import Iterator
 from typing import Any
 
 from sqlalchemy import MetaData, create_engine, event
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from app.config import settings
 
@@ -39,12 +42,34 @@ def _enable_sqlite_foreign_keys(dbapi_connection: Any, _connection_record: Any) 
     cursor.close()
 
 
+# pg8000이 모르는 libpq 주소 옵션. Neon 주소에는 ?sslmode=require&channel_binding=require가 붙어 온다
+_LIBPQ_ONLY = ("sslmode", "channel_binding", "sslrootcert", "sslcert", "sslkey", "options")
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "db", "postgres"}
+
+
+def _pg8000_args(url: str) -> tuple[str, dict[str, Any]]:
+    """libpq 옵션을 떼고, 원격 DB(배포: Neon)면 인증서를 검사하는 TLS로 붙는다."""
+    parsed = make_url(url)
+    sslmode = parsed.query.get("sslmode")
+    clean = parsed.difference_update_query(_LIBPQ_ONLY)
+    connect_args: dict[str, Any] = {}
+    remote = (parsed.host or "localhost") not in _LOCAL_HOSTS
+    if sslmode not in ("disable", "allow") and (remote or sslmode in ("require", "verify-ca", "verify-full")):
+        connect_args["ssl_context"] = ssl.create_default_context()
+    return clean.render_as_string(hide_password=False), connect_args
+
+
 def make_engine(url: str, **kwargs: Any) -> Engine:
     """URL에 맞게 엔진을 만든다. 테스트(conftest)에서도 같은 함수를 쓴다."""
     connect_args: dict[str, Any] = {}
     if is_sqlite(url):
         # FastAPI는 요청을 여러 스레드에서 처리하므로 SQLite 스레드 검사를 끈다
         connect_args["check_same_thread"] = False
+    elif url.startswith("postgresql+pg8000"):
+        url, connect_args = _pg8000_args(url)
+        # 배포 서버(Vercel 함수)는 요청 사이에 멈췄다 깨므로 연결을 들고 있지 않는다
+        if os.environ.get("VERCEL") and "poolclass" not in kwargs:
+            kwargs["poolclass"] = NullPool
     engine = create_engine(url, connect_args=connect_args, **kwargs)
     if is_sqlite(url):
         event.listen(engine, "connect", _enable_sqlite_foreign_keys)

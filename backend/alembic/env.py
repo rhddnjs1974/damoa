@@ -13,7 +13,7 @@ from alembic import context
 # 모든 모델 모듈을 불러와야 Base.metadata에 테이블이 빠짐없이 등록된다(autogenerate용)
 import app.domain.models  # noqa: F401
 from app.config import settings
-from app.db import Base, is_sqlite
+from app.db import Base, is_sqlite, make_engine
 
 config = context.config
 
@@ -43,9 +43,13 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     """실제 DB에 접속해 마이그레이션 적용."""
-    # app.db.make_engine을 쓰지 않는 이유: SQLite batch 마이그레이션 중 테이블을 지웠다 다시 만들 때
-    # 외래키 검사(PRAGMA foreign_keys=ON)가 켜져 있으면 참조하는 행이 함께 지워질 수 있다
-    connectable = create_engine(DATABASE_URL, poolclass=pool.NullPool)
+    # SQLite에는 app.db.make_engine을 쓰지 않는다: batch 마이그레이션 중 테이블을 지웠다 다시 만들 때
+    # 외래키 검사(PRAGMA foreign_keys=ON)가 켜져 있으면 참조하는 행이 함께 지워질 수 있다.
+    # PostgreSQL은 make_engine을 쓴다(배포 DB Neon 주소의 sslmode 처리와 TLS 연결, 11/15)
+    if is_sqlite(DATABASE_URL):
+        connectable = create_engine(DATABASE_URL, poolclass=pool.NullPool)
+    else:
+        connectable = make_engine(DATABASE_URL, poolclass=pool.NullPool)
 
     with connectable.connect() as connection:
         context.configure(

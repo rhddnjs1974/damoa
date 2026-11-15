@@ -1,4 +1,4 @@
-# 설치 버전 고정(constraints). 라이선스를 검사한 venv의 pip freeze 결과 그대로(하위 의존성 포함 43개).
+# 설치 버전 고정(constraints). 라이선스를 검사한 venv의 pip freeze 결과 그대로(하위 의존성 포함 50개).
 # requirements.txt가 -c로 읽는다 → 새로 설치해도 LICENSES.md·docs/licenses/*.json과 같은 버전이 깔린다.
 # 의존성을 바꾸면: pip install 후 pip freeze로 이 파일을 다시 만들고 scripts/check_licenses.py를 실행할 것(LICENSES.md 6절).
 # colorama는 Windows에서만 설치된다(pytest 경유). 다른 OS에서는 이 줄이 무시된다.
@@ -15,7 +15,9 @@ cryptography==50.0.2
 fastapi==0.162.0
 h11==0.16.0
 httpcore==1.0.9
+httpcore2==2.16.0
 httpx==0.28.1
+httpx2==2.16.0
 idna==3.20
 iniconfig==2.3.1
 Mako==1.4.3
@@ -40,8 +42,13 @@ scramp==1.5.0
 six==1.17.0
 SQLAlchemy==2.1.6
 starlette==1.10.0
+truststore==0.10.5
 typing-inspection==0.4.4
 typing_extensions==4.16.0
 tzdata==2026.6
 uvicorn==0.54.0
+vercel-blob==0.6.0
+vercel-headers==0.8.0
+vercel-internal-core==0.3.0
+vercel-oidc==0.12.0
 wcwidth==0.9.4

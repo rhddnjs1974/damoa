@@ -1,0 +1,29 @@
+# Vercel에 올리지 않을 것(vercel 명령으로 내 PC에서 배포할 때). 비밀값과 개인 데이터는 절대 올리지 않는다.
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key
+cookies.txt
+
+# 내 PC의 DB·올린 파일(개인 자료)
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+backend/storage/
+
+# 설치·빌드 결과물(Vercel이 다시 만든다)
+backend/.venv/
+**/__pycache__/
+**/.pytest_cache/
+frontend/node_modules/
+frontend/dist/
+
+# 배포에 필요 없는 것
+backend/tests/
+docs/
+scripts/
+.claude/
