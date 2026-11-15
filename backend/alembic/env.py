@@ -18,7 +18,8 @@ from app.db import Base, is_sqlite, make_engine
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # 서버가 뜰 때 앱 안에서 돌면(app/main.py) 기존 앱 로거를 끄지 않는다(11/15 검토: 동기화 실패 로그가 사라짐)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 

@@ -4,19 +4,35 @@
     "frontend": {
       "root": "frontend/",
       "framework": "vite",
-      "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }]
+      "rewrites": [
+        {
+          "source": "/(.*)",
+          "destination": "/index.html"
+        }
+      ]
     },
     "backend": {
       "root": "backend/",
       "entrypoint": "app.main:app",
       "functions": {
-        "app/main.py": { "maxDuration": 300 }
+        "app/main.py": {
+          "maxDuration": 300
+        }
       }
     }
   },
   "rewrites": [
-    { "source": "/api/blob-upload", "destination": { "service": "frontend" } },
-    { "source": "/api/(.*)", "destination": { "service": "backend" } },
-    { "source": "/(.*)", "destination": { "service": "frontend" } }
+    {
+      "source": "/api/(.*)",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "frontend"
+      }
+    }
   ]
 }

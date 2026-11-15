@@ -328,6 +328,7 @@ export type ClientConfig = {
   upload_mode: 'direct' | 'blob'
   max_file_bytes: number
   max_files_per_request: number
+  max_request_bytes: number
 }
 
 export function getConfig(): Promise<ClientConfig> {
@@ -335,7 +336,7 @@ export function getConfig(): Promise<ClientConfig> {
 }
 
 // 배포 서버: Vercel 함수는 요청 하나에 4.5MB까지만 받으므로, 파일을 Vercel Blob(비공개)에 바로 올리고
-// 서버에는 올라간 경로만 알린다. 경로는 u/<내 id>/ 아래(업로드 토큰 함수와 서버가 같은 규칙으로 확인)
+// 서버에는 올라간 경로만 알린다. 경로는 u/<내 id>/ 아래(업로드 토큰 /api/blob-upload와 등록이 같은 규칙으로 확인)
 export async function uploadViaBlob(
   files: { file: File; path: string }[],
   userId: string,

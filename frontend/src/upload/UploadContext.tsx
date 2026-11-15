@@ -22,7 +22,7 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
   // 폴더 하나가 여러 요청으로 나뉘어도, 요청마다 결과를 바로 보여 준다. 하나가 실패하면 거기서 멈춘다
   const upload = useMutation({
     mutationFn: async ({ files, courseId }: Job) => {
-      const parts = chunks(files)
+      const parts = chunks(files, blobMode ? (config.data?.max_request_bytes ?? Infinity) : Infinity)
       setProgress({ done: 0, total: files.length })
       let done = 0
       try {

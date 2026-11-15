@@ -80,6 +80,10 @@ function SyncPanel() {
 
   const start = useMutation({
     mutationFn: startSync,
+    // 배포 서버는 동기화가 끝날 때까지 이 요청이 기다린다. 그동안 진행 상태(RUNNING)를 읽도록 곧바로 다시 묻는다
+    onMutate: () => {
+      window.setTimeout(() => void queryClient.invalidateQueries({ queryKey: ['sync'] }), 700)
+    },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['sync'] }),
   })
   const resetStart = start.reset

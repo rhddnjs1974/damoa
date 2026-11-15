@@ -44,6 +44,9 @@ function EclassCard({ me }: { me: Me }) {
   const running = run?.status === 'RUNNING'
   const start = useMutation({
     mutationFn: () => startSync('current_term'),
+    onMutate: () => {
+      window.setTimeout(() => void queryClient.invalidateQueries({ queryKey: ['sync'] }), 700)
+    },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['sync'] }),
   })
   // 끝나면 화면 데이터를 다시 읽는다

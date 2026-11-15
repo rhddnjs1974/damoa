@@ -100,7 +100,7 @@
 | react-dom | 19.3.1 | MIT | 가능 | UI 렌더링 | 런타임 (번들 포함) |
 | react-router-dom | 7.18.5 | MIT | 가능 | 화면 이동 | 런타임 (번들 포함) |
 | @tanstack/react-query | 5.105.0 | MIT | 가능 | 서버 데이터 캐시 | 런타임 (번들 포함) |
-| @vercel/blob | 2.8.2 | Apache-2.0 | 가능 | 배포 서버에서 브라우저가 Vercel Blob에 파일을 바로 올림, 업로드 토큰 함수(`frontend/api/blob-upload.ts`). 11/15 추가. 하위 의존성 `zod`는 메모리 고갈 취약점(GHSA-mrhx-c7xc-m3w5) 때문에 `package.json` overrides로 4.6.7에 고정 | 런타임 |
+| @vercel/blob | 2.8.2 | Apache-2.0 | 가능 | 배포 서버에서 브라우저가 Vercel Blob에 파일을 바로 올림(`upload()`만 화면 번들에 들어감). 업로드 토큰은 백엔드가 같은 형식으로 만든다. 11/15 추가. 하위 의존성 `zod`는 메모리 고갈 취약점(GHSA-mrhx-c7xc-m3w5) 때문에 `package.json` overrides로 4.6.7에 고정 | 런타임 |
 | vite | 8.3.5 | MIT | 가능 | 개발 서버·빌드 | 개발 |
 | @vitejs/plugin-react | 6.1.2 | MIT | 가능 | Vite React 플러그인 | 개발 |
 | typescript | 7.0.2 | Apache-2.0 | 가능 | 타입 검사 | 개발 |

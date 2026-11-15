@@ -12,7 +12,7 @@
     "annotated-doc": {
       "name": "annotated-doc",
       "version": "0.0.5",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "fastapi"
       ]
@@ -20,7 +20,7 @@
     "annotated-types": {
       "name": "annotated-types",
       "version": "0.8.0",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "pydantic"
       ]
@@ -28,7 +28,7 @@
     "anyio": {
       "name": "anyio",
       "version": "4.15.1",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "httpx",
         "httpx2",
@@ -41,7 +41,7 @@
     "asn1crypto": {
       "name": "asn1crypto",
       "version": "1.5.1",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "scramp"
       ]
@@ -49,7 +49,7 @@
     "certifi": {
       "name": "certifi",
       "version": "2026.10.23",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "httpcore",
         "httpx"
@@ -58,7 +58,7 @@
     "cffi": {
       "name": "cffi",
       "version": "2.1.1",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "cryptography"
       ]
@@ -66,7 +66,7 @@
     "click": {
       "name": "click",
       "version": "8.5.0",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "uvicorn"
       ]
@@ -86,7 +86,7 @@
     "h11": {
       "name": "h11",
       "version": "0.16.0",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "httpcore",
         "httpcore2",
@@ -96,7 +96,7 @@
     "httpcore": {
       "name": "httpcore",
       "version": "1.0.9",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "httpx"
       ]
@@ -104,7 +104,7 @@
     "httpcore2": {
       "name": "httpcore2",
       "version": "2.16.0",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "httpx2"
       ]
@@ -118,7 +118,7 @@
     "httpx2": {
       "name": "httpx2",
       "version": "2.16.0",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "vercel-blob",
         "vercel-internal-core",
@@ -128,7 +128,7 @@
     "idna": {
       "name": "idna",
       "version": "3.20",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "anyio",
         "httpx",
@@ -138,7 +138,7 @@
     "mako": {
       "name": "Mako",
       "version": "1.4.3",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "alembic"
       ]
@@ -146,7 +146,7 @@
     "markupsafe": {
       "name": "MarkupSafe",
       "version": "3.0.4",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "mako"
       ]
@@ -154,7 +154,7 @@
     "opentelemetry-api": {
       "name": "opentelemetry-api",
       "version": "1.45.1",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "fastapi"
       ]
@@ -168,7 +168,7 @@
     "pycparser": {
       "name": "pycparser",
       "version": "3.12",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "cffi"
       ]
@@ -176,7 +176,7 @@
     "pydantic": {
       "name": "pydantic",
       "version": "2.14.1",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "fastapi",
         "pydantic-settings",
@@ -186,7 +186,7 @@
     "pydantic-core": {
       "name": "pydantic_core",
       "version": "2.50.1",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "pydantic"
       ]
@@ -206,7 +206,7 @@
     "python-dateutil": {
       "name": "python-dateutil",
       "version": "3.0.0",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "pg8000"
       ]
@@ -214,7 +214,7 @@
     "python-dotenv": {
       "name": "python-dotenv",
       "version": "1.2.4",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "pydantic-settings"
       ]
@@ -228,7 +228,7 @@
     "scramp": {
       "name": "scramp",
       "version": "1.5.0",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "pg8000"
       ]
@@ -236,7 +236,7 @@
     "six": {
       "name": "six",
       "version": "1.17.0",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "python-dateutil"
       ]
@@ -252,7 +252,7 @@
     "starlette": {
       "name": "starlette",
       "version": "1.10.0",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "fastapi"
       ]
@@ -260,7 +260,7 @@
     "truststore": {
       "name": "truststore",
       "version": "0.10.5",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "httpcore2",
         "httpx2"
@@ -269,7 +269,7 @@
     "typing-extensions": {
       "name": "typing_extensions",
       "version": "4.16.0",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "alembic",
         "anyio",
@@ -285,7 +285,7 @@
     "typing-inspection": {
       "name": "typing-inspection",
       "version": "0.4.4",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "fastapi",
         "pydantic",
@@ -295,7 +295,7 @@
     "tzdata": {
       "name": "tzdata",
       "version": "2026.6",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "python-dateutil"
       ]
@@ -315,7 +315,7 @@
     "vercel-headers": {
       "name": "vercel-headers",
       "version": "0.8.0",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "vercel-oidc"
       ]
@@ -323,7 +323,7 @@
     "vercel-internal-core": {
       "name": "vercel-internal-core",
       "version": "0.3.0",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "vercel-blob"
       ]
@@ -331,7 +331,7 @@
     "vercel-oidc": {
       "name": "vercel-oidc",
       "version": "0.12.0",
-      "direct": false,
+      "direct": true,
       "required_by": [
         "vercel-blob"
       ]

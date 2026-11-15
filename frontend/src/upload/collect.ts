@@ -153,11 +153,23 @@ export function collectPicked(list: FileList | null): Collected {
   return out
 }
 
-// 서버에 보낼 묶음. 같은 폴더 파일이 한 요청에 모이도록 경로 순으로 나눈다
-export function chunks(files: PickedFile[]): PickedFile[][] {
+// 서버에 보낼 묶음. 같은 폴더 파일이 한 요청에 모이도록 경로 순으로 나눈다.
+// maxBytes: 배포 서버(Blob 방식)는 등록 요청 하나에 읽는 크기 합에 상한이 있다(함수 메모리)
+export function chunks(files: PickedFile[], maxBytes = Infinity): PickedFile[][] {
   const sorted = [...files].sort((a, b) => a.path.localeCompare(b.path))
   const out: PickedFile[][] = []
-  for (let i = 0; i < sorted.length; i += PER_REQUEST) out.push(sorted.slice(i, i + PER_REQUEST))
+  let current: PickedFile[] = []
+  let bytes = 0
+  for (const f of sorted) {
+    if (current.length > 0 && (current.length >= PER_REQUEST || bytes + f.file.size > maxBytes)) {
+      out.push(current)
+      current = []
+      bytes = 0
+    }
+    current.push(f)
+    bytes += f.file.size
+  }
+  if (current.length > 0) out.push(current)
   return out
 }
 

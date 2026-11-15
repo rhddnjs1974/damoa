@@ -26,7 +26,14 @@ from app.api.deps import get_lms, get_storage_dir
 from app.db import get_session
 from app.domain.models import Course, File, FileOrigin, LmsConnection, Term, User
 from app.domain.services.metrics import classification_summary
-from app.integrations.blob_store import BLOB_KEY_PREFIX, BlobReadError, blob_enabled, read_blob
+from app.integrations.blob_store import (
+    BLOB_KEY_PREFIX,
+    BlobReadError,
+    blob_enabled,
+    blob_size,
+    make_client_token,
+    read_blob,
+)
 from app.domain.services.uploads import (
     MAX_FILES_PER_REQUEST,
     MAX_UPLOAD_BYTES,
@@ -128,10 +135,15 @@ def _own_file(session: Session, user: User, file_id: uuid.UUID) -> File:
     return file
 
 
+# 등록 요청 하나에 읽어 들이는 실물 크기 상한(함수 메모리 보호. 11/15 검토: 50MB x 30개를 한 번에 읽으면 넘침)
+MAX_REGISTER_BYTES = 200 * 1024 * 1024
+
+
 class ConfigOut(BaseModel):
     upload_mode: str  # direct: 이 서버에 바로 올림(내 PC) / blob: 브라우저가 Vercel Blob에 올린 뒤 등록(배포 서버)
     max_file_bytes: int
     max_files_per_request: int
+    max_request_bytes: int  # blob 방식에서 등록 요청 하나에 담을 파일 크기 합
 
 
 @router.get("/config", response_model=ConfigOut)
@@ -141,6 +153,7 @@ def client_config() -> ConfigOut:
         upload_mode="blob" if blob_enabled() else "direct",
         max_file_bytes=MAX_UPLOAD_BYTES,
         max_files_per_request=MAX_FILES_PER_REQUEST,
+        max_request_bytes=MAX_REGISTER_BYTES,
     )
 
 
@@ -158,8 +171,47 @@ class BlobRegisterIn(BaseModel):
 
 
 def blob_prefix(user: User) -> str:
-    """사용자마다 Blob 경로를 나눈다. 업로드 토큰 함수(frontend/api/blob-upload.ts)도 같은 규칙을 쓴다."""
+    """사용자마다 Blob 경로를 나눈다. 업로드 토큰(/api/blob-upload)과 등록(/api/files/register)이 같은 규칙을 쓴다."""
     return f"u/{user.id}/"
+
+
+def _own_blob_path(user: User, pathname: str) -> bool:
+    """u/<내 id>/파일이름 꼴인지. '..'은 경로 한 칸 전체일 때만 막는다(이름 속 'week3..final'은 괜찮음)."""
+    prefix = blob_prefix(user)
+    if not pathname.startswith(prefix) or "\\" in pathname or "://" in pathname:
+        return False
+    if any(ord(c) < 32 or ord(c) == 127 for c in pathname):  # 제어 문자
+        return False
+    parts = pathname[len(prefix):].split("/")
+    return all(p not in ("", ".", "..") for p in parts)
+
+
+class BlobTokenPayload(BaseModel):
+    pathname: str = Field(max_length=900)
+    clientPayload: str | None = None
+    multipart: bool | None = None
+
+
+class BlobTokenIn(BaseModel):
+    type: str
+    payload: BlobTokenPayload
+
+
+@router.post("/blob-upload")
+def blob_upload_token(body: BlobTokenIn, lms: tuple[User, LmsConnection] = Depends(get_lms)) -> dict[str, str]:
+    """배포 서버: 브라우저의 @vercel/blob upload()가 부르는 업로드 토큰 발급(handleUpload와 같은 요청·응답 형식).
+
+    로그인한 사용자만, 자기 경로(u/<내 id>/) 아래 파일 하나만, 50MB까지.
+    """
+    user, _ = lms
+    if not blob_enabled():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "이 서버는 Blob 올리기를 쓰지 않습니다"})
+    if body.type != "blob.generate-client-token":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "지원하지 않는 요청입니다"})
+    if not _own_blob_path(user, body.payload.pathname):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"message": "내 폴더에만 올릴 수 있습니다"})
+    token = make_client_token(body.payload.pathname, max_bytes=MAX_UPLOAD_BYTES)
+    return {"type": body.type, "clientToken": token}
 
 
 @router.post("/files/register", status_code=status.HTTP_201_CREATED, response_model=UploadResponse)
@@ -183,12 +235,23 @@ def register_blob_files(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"message": f"한 번에 {MAX_FILES_PER_REQUEST}개까지 올릴 수 있습니다"},
         )
-    prefix = blob_prefix(user)
+    total = 0
+    for item in body.items:
+        if not _own_blob_path(user, item.pathname):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"message": "내가 올린 파일이 아닙니다"})
+    for item in body.items:
+        try:
+            total += blob_size(item.pathname) or 0
+        except BlobReadError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": f"'{item.filename}': {exc}"}) from None
+    if total > MAX_REGISTER_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail={"message": f"한 번에 {MAX_REGISTER_BYTES // (1024 * 1024)}MB까지 등록할 수 있습니다. 나눠서 올려 주세요"},
+        )
     inputs: list[UploadInput] = []
     keys: list[str] = []
     for item in body.items:
-        if not item.pathname.startswith(prefix) or ".." in item.pathname:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"message": "내가 올린 파일이 아닙니다"})
         try:
             data = read_blob(item.pathname, MAX_UPLOAD_BYTES)
         except BlobReadError as exc:

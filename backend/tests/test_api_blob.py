@@ -28,8 +28,14 @@ def blob(monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes]:
             raise BlobReadError("올린 파일을 읽지 못했습니다(BlobNotFoundError)")
         return STORE[pathname]
 
+    def fake_size(pathname: str) -> int:
+        if pathname not in STORE:
+            raise BlobReadError("올린 파일을 읽지 못했습니다(BlobNotFoundError)")
+        return len(STORE[pathname])
+
     monkeypatch.setattr(files_api, "blob_enabled", lambda: True)
     monkeypatch.setattr(files_api, "read_blob", fake_read)
+    monkeypatch.setattr(files_api, "blob_size", fake_size)
     return STORE
 
 
@@ -75,3 +81,56 @@ def test_register_rejects_other_users_paths_and_missing_blobs(
 def test_register_is_off_without_blob(api: TestClient, user: User) -> None:  # noqa: F811
     res = api.post("/api/files/register", json={"items": [{"pathname": f"u/{user.id}/a.txt", "filename": "a.txt"}]})
     assert res.status_code == 400
+
+
+# --- 업로드 토큰(/api/blob-upload) ----------------------------------------------------
+
+
+def token_body(pathname: str) -> dict[str, object]:
+    return {"type": "blob.generate-client-token", "payload": {"pathname": pathname, "multipart": False}}
+
+
+def test_upload_token_only_for_my_folder(api: TestClient, user: User, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    import base64
+    import hashlib
+    import hmac
+    import json
+
+    secret = "vercel_blob_rw_STORE123_fakesecret"
+    monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", secret)
+    mine = f"u/{user.id}/week3..final.pdf"  # 이름 속 '..'은 괜찮다
+    res = api.post("/api/blob-upload", json=token_body(mine))
+    assert res.status_code == 200, res.text
+    token = res.json()["clientToken"]
+    assert token.startswith("vercel_blob_client_STORE123_") and secret not in token
+    signature, payload = base64.b64decode(token.split("_", 4)[4]).decode().split(".", 1)
+    assert signature == hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
+    options = json.loads(base64.b64decode(payload))
+    assert options["pathname"] == mine and options["maximumSizeInBytes"] == 50 * 1024 * 1024
+    assert options["addRandomSuffix"] is True and options["allowOverwrite"] is False
+
+    for bad in ["u/other-user/a.pdf", f"u/{user.id}/../other/a.pdf", f"u/{user.id}//a.pdf", f"u/{user.id}/a\\b.pdf",
+                f"u/{user.id}/a\x08.pdf"]:
+        assert api.post("/api/blob-upload", json=token_body(bad)).status_code == 403, bad
+    wrong_type = api.post("/api/blob-upload", json={"type": "blob.upload-completed", "payload": {"pathname": mine}})
+    assert wrong_type.status_code == 400
+
+
+def test_upload_token_needs_login_and_rw_token(anon_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_STORE123_fakesecret")
+    assert anon_client.post("/api/blob-upload", json=token_body("u/x/a.pdf")).status_code == 401
+    monkeypatch.delenv("BLOB_READ_WRITE_TOKEN")
+    monkeypatch.setenv("BLOB_STORE_ID", "store_123")  # 저장소 id만 있으면(OIDC) 토큰을 만들 수 없어 Blob 방식을 끈다
+    from app.integrations.blob_store import blob_enabled
+
+    assert blob_enabled() is False
+
+
+def test_register_rejects_too_much_at_once(
+    api: TestClient, user: User, blob: dict[str, bytes], monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    monkeypatch.setattr(files_api, "MAX_REGISTER_BYTES", 10)
+    blob[f"u/{user.id}/a.txt"] = b"x" * 6
+    blob[f"u/{user.id}/b.txt"] = b"y" * 6
+    items = [{"pathname": f"u/{user.id}/a.txt", "filename": "a.txt"}, {"pathname": f"u/{user.id}/b.txt", "filename": "b.txt"}]
+    assert api.post("/api/files/register", json={"items": items}).status_code == 413
