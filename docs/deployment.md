@@ -122,6 +122,8 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
 
 11/16 운영 배포: `CRON_SECRET`을 Claude가 무작위로 만들어 넣음(최재원 요청, 값은 아무 데도 출력하지 않음). 배포 뒤 `/api/cron/daily-sync`가 비밀값 없이 401(값이 없으면 503), `vercel crons ls`에 `0 20 * * *` 등록, 화면 번들이 스테이징과 같음.
 
+11/16 운영에서 `vercel crons run`으로 한 번 실행(최재원 요청): 응답 200, 대상 1명(eClass 토큰을 저장한 사용자), 1명 모두 "20시간 안에 동기화함"으로 건너뜀, 0.2초. 그래서 실제 eClass 호출까지는 이 실행으로 확인되지 않았다. 운영 기록은 `vercel logs https://damoa-bice.vercel.app --since 1h --json`으로 보인다(주소 없이 `vercel logs`만 하면 "기록 없음"으로 나옴).
+
 ## 아직 확인하지 못한 것
 
 - GitHub 자동 배포: Vercel 계정에 GitHub 로그인 연결이 없어 연결하지 못함. 지금은 `vercel deploy --prod`로 올린다
