@@ -120,6 +120,8 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
 
 11/15 스테이징 확인: `vercel crons ls`에 `/api/cron/daily-sync  0 20 * * *` 등록. `vercel crons run /api/cron/daily-sync`로 Vercel이 직접 부르게 하자 서버 로그에 결과 요약(대상 0명)이 남음, 즉 Vercel이 `CRON_SECRET`을 붙여 보냈고 백엔드까지 닿음. 직접 부른 결과: `GET /api/cron/daily-sync`가 헤더 없음 401, 틀린 값 401, 맞는 값 200(시험 계정에는 eClass 토큰이 없어 대상 0명, 0.8초). 실제 eClass를 부르는 자동 동기화는 내 PC 테스트(가짜 eClass 어댑터 13개)로만 확인했다. 운영에서 처음 도는 것은 배포 다음 날 오전 5~6시다.
 
+11/16 운영 배포: `CRON_SECRET`을 Claude가 무작위로 만들어 넣음(최재원 요청, 값은 아무 데도 출력하지 않음). 배포 뒤 `/api/cron/daily-sync`가 비밀값 없이 401(값이 없으면 503), `vercel crons ls`에 `0 20 * * *` 등록, 화면 번들이 스테이징과 같음.
+
 ## 아직 확인하지 못한 것
 
 - GitHub 자동 배포: Vercel 계정에 GitHub 로그인 연결이 없어 연결하지 못함. 지금은 `vercel deploy --prod`로 올린다
