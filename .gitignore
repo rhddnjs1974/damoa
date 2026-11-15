@@ -42,3 +42,8 @@ Thumbs.db
 desktop.ini
 *.swp
 *.log
+
+# ---- Vercel(vercel link가 만든 연결 정보·OIDC 토큰) ----
+.vercel
+.env*
+!.env.example
