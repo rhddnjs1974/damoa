@@ -37,7 +37,10 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/cron", tags=["cron"])
 
-AUTO_MIN_INTERVAL = timedelta(hours=20)  # 하루 한 번 도는 일정이 조금 당겨져도(지터) 건너뛰지 않을 만큼
+# 11/16 최재원 결정: 20시간 → 6시간. 20시간이면 전날 밤에 직접 동기화한 사람은 다음 날 아침 자동 동기화를 건너뛰어
+# 자료가 하루 넘게 갱신되지 않을 수 있었다(11/16 운영 첫 실행에서 대상 1명이 이렇게 건너뜀). 같은 날 일정이 겹치는 것은
+# advisory lock과 이 간격(같은 1시간 창 안)으로 막힌다
+AUTO_MIN_INTERVAL = timedelta(hours=6)
 START_BUDGET_SECONDS = 150.0  # 이 시간이 지나면 새 사용자를 시작하지 않는다(한 사람 이번 학기 동기화 실측 13.6초)
 MIN_CRON_SECRET = 16
 TRIGGER_AUTO = "auto"

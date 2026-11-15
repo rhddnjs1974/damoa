@@ -89,6 +89,16 @@ def test_syncs_everyone_with_a_token_and_marks_runs_auto(api: TestClient, sessio
     assert len(runs(session)) == 2
 
 
+def test_user_who_synced_last_evening_is_synced_again_in_the_morning(api: TestClient, session: Session) -> None:  # noqa: F811
+    # 밤 10시에 직접 동기화 → 아침 5시 자동 동기화(7시간 뒤)는 건너뛰지 않는다(11/16 결정: 6시간 기준)
+    add_user(session, "evening@example.com", last_synced_hours=7)
+    add_user(session, "just-now@example.com", last_synced_hours=5)
+
+    body = api.get("/api/cron/daily-sync", headers=AUTH).json()
+
+    assert body["succeeded"] == 1 and body["skipped_recent"] == 1
+
+
 def test_recently_synced_and_running_users_are_skipped(api: TestClient, session: Session) -> None:  # noqa: F811
     add_user(session, "recent@example.com", last_synced_hours=3)
     busy = add_user(session, "busy@example.com", last_synced_hours=40)
