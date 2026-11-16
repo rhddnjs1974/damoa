@@ -30,12 +30,12 @@ from app.domain.models import (
     LmsConnection,
     Season,
     Submission,
-    SubmissionState,
     Term,
     User,
     utcnow,
 )
 from app.domain.normalize import pick_current_term, split_section
+from app.domain.services.submissions import is_submitted
 
 router = APIRouter(tags=["dashboard"])
 
@@ -99,11 +99,8 @@ class DashboardOut(BaseModel):
 
 
 def _state(due: datetime, sub: Submission | None, types: list[str], now: datetime) -> str:
-    # 채점만 되고 낸 적은 없는 과제(미제출 0점 처리 등)는 제출로 보지 않는다(검토에서 찾음)
-    submitted = sub is not None and not sub.missing and (
-        sub.submitted_at is not None or sub.state in (SubmissionState.SUBMITTED, SubmissionState.PENDING_REVIEW)
-    )
-    if submitted:
+    # 채점만 되고 낸 적은 없는 과제(미제출 0점 처리 등)는 제출로 보지 않는다(검토에서 찾음, 규칙은 submissions.py)
+    if is_submitted(sub):
         return "done"
     if types and all(t in _OFFLINE for t in types):
         return "none"

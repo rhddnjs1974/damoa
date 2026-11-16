@@ -24,9 +24,11 @@ from app.domain.models import (
     Course,
     CourseModule,
     File,
+    FileOrigin,
     LmsConnection,
     ModuleItem,
     Submission,
+    SubmissionFile,
     SyncRun,
     SyncStatus,
     Term,
@@ -34,6 +36,8 @@ from app.domain.models import (
     utcnow,
 )
 from app.domain.normalize import UNKNOWN_TERM_SORT_KEY, pick_current_term
+from app.domain.services.submissions import is_submitted
+from app.domain.services.timeline import credit_of, is_restricted, term_label
 
 router = APIRouter(tags=["courses"])
 
@@ -80,6 +84,16 @@ def _synced_course_ids(session: Session, user: User) -> set[str]:
             if course.get("assignment_count") is not None or course.get("module_count") is not None:
                 synced.add(str(course.get("external_id")))
     return synced
+
+
+def _restricted_course_ids(session: Session, user: User) -> set[str]:
+    """동기화 기록에 '접근 제한'으로 남은 과목의 LMS id. 이름·학기를 안 뒤에 eClass가 막은 과목도 여기로 안다."""
+    rows = session.scalars(
+        sa.select(SyncRun.details).where(SyncRun.user_id == user.id, SyncRun.status != SyncStatus.RUNNING)
+    ).all()
+    return {
+        str(c.get("external_id")) for d in rows for c in (d or {}).get("courses", []) if c.get("access_restricted")
+    }
 
 
 def _counts(session: Session, column: Any, model: Any, user: User) -> dict[uuid.UUID, int]:
@@ -149,6 +163,7 @@ def list_terms(
 class ItemOut(BaseModel):
     title: str
     kind: str
+    html_url: str | None = None  # eClass에서 열기(서명 없는 화면 주소)
 
 
 class WeekOut(BaseModel):
@@ -172,6 +187,14 @@ class AssignmentOut(BaseModel):
     state: str | None
     submitted_at: datetime | None
     html_url: str | None
+    # 11/16 A안: 점수(결정: 그대로 표시)와 그 제출에 붙은 파일
+    points_possible: float | None = None
+    score: float | None = None
+    grade: str | None = None
+    late: bool = False
+    missing: bool = False
+    submitted: bool = False  # 낸 과제인지(채점만 되고 낸 적 없는 것은 아님, submissions.is_submitted)
+    files: list[FileOut] = []
 
 
 class CourseDetailOut(BaseModel):
@@ -179,6 +202,18 @@ class CourseDetailOut(BaseModel):
     name: str
     term_name: str | None
     is_current: bool
+    # 11/16 A안
+    term_id: uuid.UUID | None = None
+    term_label: str = "학기 없음"
+    term_year: int | None = None
+    is_past: bool = False
+    is_credit: bool | None = None
+    credit_by: str = "unknown"
+    restricted: bool = False
+    html_url: str | None = None
+    details_synced: bool = True
+    upload_count: int = 0
+    current_term_year: int | None = None  # 'N년 전' 계산용(이번 학기의 연도)
     weeks: list[WeekOut]
     sections: list[SectionOut]
     unweeked_files: list[FileOut]
@@ -218,7 +253,7 @@ def course_detail(
             week(module.week_no).module_names.append(module.name)
         loose: list[ItemOut] = []
         for item in items:
-            out = ItemOut(title=item.title, kind=str(item.kind))
+            out = ItemOut(title=item.title, kind=str(item.kind), html_url=item.html_url)
             target = item.week_no if item.week_no is not None else module.week_no
             if target is not None:
                 week(target).items.append(out)
@@ -226,18 +261,6 @@ def course_detail(
                 loose.append(out)
         if module.week_no is None and loose:
             sections.append(SectionOut(name=module.name, items=loose))
-
-    unweeked: list[FileOut] = []
-    files = session.scalars(
-        sa.select(File)
-        .where(File.user_id == user.id, File.course_id == course.id, File.superseded_by_id.is_(None))
-        .order_by(File.created_at.desc())
-    ).all()
-    for file in files:
-        if file.week_no is not None:
-            week(file.week_no).files.append(file_out(session, file))
-        else:
-            unweeked.append(file_out(session, file))
 
     assignments = session.scalars(
         sa.select(Assignment).where(Assignment.course_id == course.id).order_by(Assignment.due_at.is_(None), Assignment.due_at)
@@ -250,11 +273,66 @@ def course_detail(
             )
         ).all()
     }
+    # 제출물에 붙은 파일은 그 과제 아래에 보인다(주차 목록에는 내가 올린 자료만)
+    files_of_sub: dict[uuid.UUID, list[FileOut]] = {}
+    linked: set[uuid.UUID] = set()
+    if subs:
+        rows = session.execute(
+            sa.select(SubmissionFile.submission_id, File)
+            .join(File, File.id == SubmissionFile.file_id)
+            .where(SubmissionFile.submission_id.in_([s.id for s in subs.values()]), File.user_id == user.id)
+            .order_by(File.filename)
+        ).all()
+        for sub_id, f in rows:
+            linked.add(f.id)
+            files_of_sub.setdefault(sub_id, []).append(file_out(session, f))
+
+    unweeked: list[FileOut] = []
+    files = session.scalars(
+        sa.select(File)
+        .where(File.user_id == user.id, File.course_id == course.id, File.superseded_by_id.is_(None))
+        .order_by(File.created_at.desc())
+    ).all()
+    # 지금 제출본에 붙지 않은 eClass 제출 파일(다시 내기 전 파일)은 보이지 않는다. eClass에서 다시 받을 수 없어 열리지 않음
+    orphans = set(
+        session.scalars(
+            sa.select(File.id).where(
+                File.user_id == user.id, File.course_id == course.id, File.origin == FileOrigin.LMS_SUBMISSION,
+                ~sa.exists().where(SubmissionFile.file_id == File.id),
+            )
+        ).all()
+    )
+    upload_count = 0
+    for file in files:
+        if file.id in linked or file.id in orphans:
+            continue
+        upload_count += file.origin != FileOrigin.LMS_SUBMISSION
+        if file.week_no is not None:
+            week(file.week_no).files.append(file_out(session, file))
+        else:
+            unweeked.append(file_out(session, file))
+
+    credit, credit_by = credit_of(course)
+    details_synced = (course.external_id or "") in _synced_course_ids(session, user)
+    current_sort = next((t.sort_key for t in terms if t.id == current), None)
     return CourseDetailOut(
         id=course.id,
         name=course.name,
         term_name=term.name if term is not None else None,
         is_current=term is not None and term.id == current,
+        term_id=course.term_id,
+        term_label=term_label(term),
+        term_year=term.year if term is not None else None,
+        is_past=term is not None and current_sort is not None and term.id != current and term.sort_key < current_sort,
+        is_credit=credit,
+        credit_by=credit_by,
+        restricted=is_restricted(course) or (
+            not details_synced and (course.external_id or "") in _restricted_course_ids(session, user)
+        ),
+        html_url=course.html_url,
+        details_synced=details_synced,
+        upload_count=upload_count,
+        current_term_year=next((t.year for t in terms if t.id == current), None),
         weeks=[weeks[k] for k in sorted(weeks)],
         sections=sections,
         unweeked_files=unweeked,
@@ -266,6 +344,13 @@ def course_detail(
                 state=str(subs[a.id].state) if a.id in subs else None,
                 submitted_at=subs[a.id].submitted_at if a.id in subs else None,
                 html_url=a.html_url,
+                points_possible=a.points_possible,
+                score=subs[a.id].score if a.id in subs else None,
+                grade=subs[a.id].grade if a.id in subs else None,
+                late=bool(subs[a.id].late) if a.id in subs else False,
+                missing=bool(subs[a.id].missing) if a.id in subs else False,
+                submitted=is_submitted(subs.get(a.id)),
+                files=files_of_sub.get(subs[a.id].id, []) if a.id in subs else [],
             )
             for a in assignments
         ],

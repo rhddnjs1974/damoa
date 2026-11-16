@@ -250,7 +250,7 @@ erDiagram
 | `name` | VARCHAR(255) | LMS 원문. 예: "캡스톤디자인(1) 07분반" |
 | `course_code` | VARCHAR(100)? | LMS 과목 코드 원문 |
 | `section` | VARCHAR(20)? | 분반. `split_section(name)`으로 추출, 두 자리로 맞춤("07분반") |
-| `is_credit` | BOOLEAN? | 학점 과목 여부. 판단 근거가 없으면 NULL(비교과 구분용) |
+| `is_credit` | BOOLEAN? | 학점 과목 여부를 **사용자가 고친 값**. NULL이면 화면이 규칙(과목 이름·코드의 "NN분반")으로 판단한다(11/16, `docs/timeline.md`) |
 | `lms_state` | VARCHAR(32)? | LMS 원문 상태값(Canvas `workflow_state`: available, completed 등) |
 | `start_at`, `end_at` | TIMESTAMPTZ? | |
 | `html_url` | VARCHAR(2048)? | LMS 과목 화면 주소(서명 없는 일반 주소) |
@@ -305,7 +305,7 @@ erDiagram
 | `grade` | VARCHAR(32)? | 원문 성적 표기 |
 | `late`, `missing` | BOOLEAN | 기본 false |
 
-**course_relations** — 과목 간 관계(우선순위 낮음, 테이블만 준비). 유니크 `(from_course_id, to_course_id, relation_type)`, CHECK `from_course_id <> to_course_id`.
+**course_relations** — 과목 간 관계(테이블만 준비). 11/16 A안 연관 과목은 이 표를 쓰지 않고 저장소의 교육과정표(`backend/app/data/curriculum.json`)를 볼 때 맞춘다(`docs/timeline.md`). 이 표는 나중에 사용자가 직접 잇는 관계용. 유니크 `(from_course_id, to_course_id, relation_type)`, CHECK `from_course_id <> to_course_id`.
 
 | 컬럼 | 타입 | 의미 |
 |---|---|---|
@@ -518,6 +518,8 @@ erDiagram
 | `name` | VARCHAR(100) | 예: `artifact.created`, `course.opened` |
 | `props` | JSON (dict) | 부가 정보. 개인정보·비밀값 금지 |
 
+11/16부터 쓰는 이름: `reuse.open`(지난 학기 과목·파일을 엶. 자료 재사용률의 바탕, `docs/timeline.md`).
+
 ## 5. Canvas 응답 → 공통 모델
 
 인수인계 4.2에서 실제로 응답을 확인한 엔드포인트 기준입니다. 가운데 열은 어댑터가 돌려주는 LMS 중립 DTO(`app/integrations/lms/base.py`)이고, 동기화 서비스(`app/domain/services/`)가 DTO를 이 표대로 공통 모델에 넣습니다. "(문서 기준)"은 인수인계에 적히지 않았고 Canvas API 문서만 보고 적은 필드라 실측 확인이 필요합니다.
@@ -633,7 +635,7 @@ parse_week_no("Week 03")  # 3
 
 1. **여러 학교(LMS 인스턴스) 연동**: 유니크 키가 `(user_id, source, external_id)`라서, 한 사용자가 서로 다른 Canvas 두 곳을 연동하면 id가 겹칠 수 있다. 이번 학기는 중앙대 한 곳이라 문제없지만, 다른 학교를 붙일 때는 키에 `connection_id`를 넣거나 `source`를 학교 단위로 나눠야 한다.
 2. **"기본 학기"(기타 6과목)**: 학기명으로는 연도를 알 수 없어 맨 뒤로 보낸다. 과목의 `start_at`으로 학기를 추정할지는 동기화 서비스에서 정할 일이다. 어댑터 DTO의 `LmsTerm.is_default`는 지금 저장하지 않는다.
-3. **`is_credit`(학점 과목 여부)**: Canvas 응답만으로 판단할 근거를 확인하지 못했다. 지금은 NULL로 두고, 사용자가 직접 표시하거나 과목 코드 규칙을 찾으면 채운다.
+3. **`is_credit`(학점 과목 여부)**: Canvas 응답만으로 판단할 근거를 확인하지 못했다. 11/16 결정: 과목 이름·코드의 "NN분반" 규칙으로 화면이 판단하고(실제 데이터에서 46개와 16개로 나뉨), 사용자가 고친 값만 이 칸에 저장한다.
 4. **M1 실제 값 입력 방법**: `verified_*`를 누가 어떤 화면(관리 API, 스크립트)으로 입력할지 정해지지 않았다. 또 개수 일치는 내용(마감일 등)의 정확도까지 보장하지 않는다. 필요하면 과제 몇 개의 마감일을 화면과 대조한 결과를 `verification_note`에 적는다.
 5. **M2 정답 기준**: 지금은 "사용자가 확정한 값 = 정답"이다. 사용자가 확인 없이 수락만 누르면 정확도가 부풀려진다. 측정 실험에서는 파일별 정답표를 미리 만들어 `final_*`에 정답을 넣는 방식을 권한다.
 6. **M4 단가**: LLM 제공사·모델이 미정이고(`LLM_PROVIDER=none`), 저장소도 로컬 디스크다. 단가표를 코드 어디에 둘지는 LLM 연동 담당이 정한다.

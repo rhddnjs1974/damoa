@@ -32,6 +32,7 @@ from __future__ import annotations
 import logging
 import threading
 import unicodedata
+import uuid
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -754,12 +755,15 @@ def _save_assignments(
         )
         result.submissions += 1
 
+        kept: list[uuid.UUID] = []  # 이번 응답(지금 제출본)에 있는 첨부
+        complete = True  # id가 없어 건너뛴 첨부가 있으면 이전 제출본 연결을 지우지 않는다
         for attachment in sub.attachments:
             attachment_id = _ext(attachment.external_id)
             if attachment_id is None:
                 state.record(
                     "attachments", LmsError("첨부 파일 id가 없어 건너뜀"), course.external_id
                 )
+                complete = False
                 continue
             # 메타데이터만. download_url은 서명된 단기 URL이라 저장하지 않는다(다운로드도 여기서 안 함)
             file = _upsert(
@@ -787,6 +791,7 @@ def _save_assignments(
                 {},
                 result.created,
             )
+            kept.append(file.id)
             result.files += 1
             extracted = (texts or {}).get(attachment_id)
             if extracted is not None:
@@ -804,6 +809,15 @@ def _save_assignments(
                     result.created,
                 )
                 state.submission_text_count += 1
+
+        # 다시 제출하면 eClass는 지금 제출본의 첨부만 준다. 이전 제출본 파일은 이 과제 아래에서 뺀다
+        # (파일 행과 뽑아 둔 본문은 남긴다. eClass에서 다시 받을 수 없어 열 수 없는 파일이 과제 밑에 보이던 문제, 11/16 검토)
+        if complete:
+            session.flush()
+            stale = sa.delete(SubmissionFile).where(SubmissionFile.submission_id == submission.id)
+            if kept:
+                stale = stale.where(SubmissionFile.file_id.not_in(kept))
+            session.execute(stale.execution_options(synchronize_session=False))
 
 
 def _save_modules(

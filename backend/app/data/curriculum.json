@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "about": "학과 교육과정의 과목 간 관계(선수과목 등). 사람이 학과 자료를 보고 옮겨 적는다(크롤링하지 않음). 형식과 규칙은 docs/timeline.md '교육과정표'. 고친 뒤 backend 폴더에서 python -m app.domain.curriculum 으로 검사한다.",
+  "sources": [],
+  "aliases": {},
+  "links": []
+}

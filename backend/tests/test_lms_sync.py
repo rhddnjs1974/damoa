@@ -898,3 +898,25 @@ def test_submission_text_download_failure_does_not_change_sync_status(
     again = FailingTextAdapter(error, *make_dataset())
     sync(session, user, connection, again, submission_texts=True)
     assert again.downloads == (["9001"] if retried else [])
+
+
+def test_resubmission_unlinks_files_of_the_earlier_attempt(session: Session, owner: tuple[User, LmsConnection]) -> None:
+    """다시 제출하면 eClass는 지금 제출본의 첨부만 준다 → 이전 첨부는 과제에서 뺀다(파일 행은 남김). 11/16 검토."""
+    import dataclasses
+
+    user, connection = owner
+    sync(session, user, connection, make_adapter())
+    courses, assignments, modules = make_dataset()
+    a = assignments["101"][0]
+    new_file = LmsAttachment("9003", "보고서_수정.pdf", size_bytes=999, download_url=f"{BASE}/files/9003/download?verifier=FAKE")
+    resubmitted = dataclasses.replace(a.submission, attachments=(a.submission.attachments[0], new_file))
+    assignments["101"] = [dataclasses.replace(a, submission=resubmitted)]
+    sync(session, user, connection, FakeAdapter(courses, assignments, modules))
+
+    sub = by_external(session, Submission, "7001")
+    linked = set(session.scalars(
+        sa.select(File.external_id).join(SubmissionFile, SubmissionFile.file_id == File.id)
+        .where(SubmissionFile.submission_id == sub.id)
+    ).all())
+    assert linked == {"9001", "9003"}
+    assert by_external(session, File, "9002") is not None  # 행은 남는다

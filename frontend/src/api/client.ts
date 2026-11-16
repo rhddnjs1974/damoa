@@ -119,6 +119,116 @@ export function getTerms(): Promise<TermsResponse> {
   return fetchJson<TermsResponse>('/api/terms')
 }
 
+// ---- 학기 타임라인(A안, 11/16) ---------------------------------------------
+
+export type CreditBy = 'user' | 'rule' | 'unknown'
+
+export type TimelineCourse = {
+  id: string
+  name: string
+  section: string | null
+  is_credit: boolean | null
+  credit_by: CreditBy
+  restricted: boolean
+  assignment_count: number
+  submitted_count: number
+  file_count: number
+  details_synced: boolean
+}
+
+export type TimelineTerm = {
+  id: string | null
+  label: string
+  raw_name: string
+  year: number | null
+  season: string | null
+  is_current: boolean
+  is_past: boolean
+  courses: TimelineCourse[]
+}
+
+export type TimelineEntry =
+  | { kind: 'term'; term: TimelineTerm; gap: null }
+  | { kind: 'gap'; term: null; gap: { from_label: string; to_label: string; missing: number } }
+
+export type Timeline = {
+  entries: TimelineEntry[]
+  undated: TimelineTerm[]
+  course_count: number
+  credit_count: number
+  first_label: string | null
+  current_term_id: string | null
+  needs_full_sync: boolean
+}
+
+export function getTimeline(): Promise<Timeline> {
+  return fetchJson('/api/timeline')
+}
+
+export function setCredit(courseId: string, isCredit: boolean | null): Promise<{ is_credit: boolean | null; credit_by: CreditBy }> {
+  return fetchJson(`/api/courses/${courseId}/credit`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ is_credit: isCredit }),
+  })
+}
+
+export type RelatedCourse = {
+  id: string
+  name: string
+  term_label: string
+  term_year: number | null
+  is_current: boolean
+  relation: string
+  evidence: string[]
+  assignments: { id: string; title: string; state: string; score: number | null; points_possible: number | null; file_count: number }[]
+}
+
+export type Related = {
+  catalog_links: number
+  in_catalog: boolean
+  earlier: RelatedCourse[]
+  later: RelatedCourse[]
+  same: RelatedCourse[]
+  current_term_year: number | null
+}
+
+export function getRelated(courseId: string): Promise<Related> {
+  return fetchJson(`/api/courses/${courseId}/related`)
+}
+
+export type Preview = {
+  kind: 'text' | 'code' | 'zip' | 'image' | 'none'
+  source: 'stored' | 'eclass' | 'upload'
+  text: string | null
+  truncated: boolean
+  zip_entries: { name: string; size: number; is_dir: boolean }[]
+  zip_total: number
+  image_url: string | null
+  open_url: string | null
+  message: string | null
+  assignment_title: string | null
+  submitted_at: string | null
+}
+
+export function getPreview(fileId: string): Promise<Preview> {
+  return fetchJson(`/api/files/${fileId}/preview`)
+}
+
+export type ReuseKind = 'course' | 'file' | 'related'
+export type ReuseVia = 'timeline' | 'course' | 'related' | 'search' | 'home'
+
+// 지난 학기 자료를 열었다는 기록(자료 재사용률 바탕). 화면 이동을 막지 않게 기다리지 않는다
+export function recordReuse(kind: ReuseKind, id: string, via: ReuseVia): void {
+  void fetch('/api/reuse', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind, id, via }),
+    credentials: 'same-origin',
+    keepalive: true,
+  }).catch(() => undefined)
+}
+
 // ---- 업로드·자동 분류 ----------------------------------------------------
 
 export type FileItem = {
@@ -262,27 +372,49 @@ export function getUnclassifiedFiles(): Promise<FileItem[]> {
 
 // ---- 과목 상세 ------------------------------------------------------------
 
+export type CourseItem = { title: string; kind: string; html_url: string | null }
+
+export type CourseAssignment = {
+  id: string
+  title: string
+  due_at: string | null
+  state: string | null
+  submitted_at: string | null
+  html_url: string | null
+  points_possible: number | null
+  score: number | null
+  grade: string | null
+  late: boolean
+  missing: boolean
+  submitted: boolean
+  files: FileItem[]
+}
+
 export type CourseDetail = {
   id: string
   name: string
   term_name: string | null
   is_current: boolean
+  term_id: string | null
+  term_label: string
+  term_year: number | null
+  is_past: boolean
+  is_credit: boolean | null
+  credit_by: CreditBy
+  restricted: boolean
+  html_url: string | null
+  details_synced: boolean
+  upload_count: number
+  current_term_year: number | null
   weeks: {
     week_no: number
     module_names: string[]
-    items: { title: string; kind: string }[]
+    items: CourseItem[]
     files: FileItem[]
   }[]
-  sections: { name: string; items: { title: string; kind: string }[] }[]
+  sections: { name: string; items: CourseItem[] }[]
   unweeked_files: FileItem[]
-  assignments: {
-    id: string
-    title: string
-    due_at: string | null
-    state: string | null
-    submitted_at: string | null
-    html_url: string | null
-  }[]
+  assignments: CourseAssignment[]
 }
 
 export function getCourse(id: string): Promise<CourseDetail> {

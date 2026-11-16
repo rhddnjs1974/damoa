@@ -93,6 +93,9 @@ function SyncPanel() {
   useEffect(() => {
     if (wasRunning.current && !running) {
       void queryClient.invalidateQueries({ queryKey: ['terms'] })
+      void queryClient.invalidateQueries({ queryKey: ['timeline'] })
+      void queryClient.invalidateQueries({ queryKey: ['course'] })
+      void queryClient.invalidateQueries({ queryKey: ['related'] })
       resetStart()
     }
     wasRunning.current = running

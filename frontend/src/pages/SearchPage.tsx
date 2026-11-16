@@ -4,7 +4,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Fragment, useEffect, type MouseEvent, type ReactNode } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
-import { fileContentUrl, recordSearchClick, searchAll, type SearchHit, type SearchKind } from '../api/client.ts'
+import { fileContentUrl, recordReuse, recordSearchClick, searchAll, type SearchHit, type SearchKind } from '../api/client.ts'
 
 const TRY_IDLE_MS = 10 * 60 * 1000 // 10분 동안 아무것도 안 하면 새 시도로 본다
 let tryKey: { key: string; at: number } | null = null
@@ -62,6 +62,8 @@ function meta(hit: SearchHit): string {
 function HitRow({ hit, rank, eventId, words }: { hit: SearchHit; rank: number; eventId: string | null; words: string[] }) {
   const onOpen = () => {
     if (eventId) recordSearchClick(eventId, hit, rank)
+    // 지난 학기 파일을 검색해서 열면 자료 재사용(이번 학기 것은 서버가 거른다)
+    if (hit.kind === 'file' && hit.has_content) recordReuse('file', hit.id, 'search')
     endTry()
   }
   // 가운데 버튼으로 새 탭에 연 것도 센다. 오른쪽 메뉴의 '새 탭에서 열기'는 열었는지 알 수 없어 세지 않는다(한계)
@@ -79,7 +81,7 @@ function HitRow({ hit, rank, eventId, words }: { hit: SearchHit; rank: number; e
     )
   } else if (hit.course_id) {
     main = (
-      <Link to={`/courses/${hit.course_id}`} onClick={onOpen} onAuxClick={onAux}>
+      <Link to={`/courses/${hit.course_id}?via=search`} onClick={onOpen} onAuxClick={onAux}>
         {title}
       </Link>
     )

@@ -1378,3 +1378,649 @@ button:focus-visible {
   margin-top: 4px;
   font-size: 13px;
 }
+
+/* ---- 학기 타임라인·과목 화면(A안, 11/16) ---- */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+a.button {
+  display: inline-block;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+}
+
+a.button:hover {
+  border-color: var(--border-strong);
+}
+
+/* 출처 배지 */
+.src {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.src-eclass {
+  background: #eef0f3;
+  color: #4a4d55;
+  border-color: #dde0e5;
+}
+
+.src-damoa {
+  background: #e8eefc;
+  color: #1b3e9c;
+  border-color: #c3d0f4;
+}
+
+.src-user {
+  background: #fcefe3;
+  color: #8a4a12;
+  border-color: #f2d3b5;
+}
+
+.src-catalog {
+  background: transparent;
+  color: #4a4d55;
+  border-color: #b8bcc6;
+}
+
+.notice {
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border: 1px solid #f2d3b5;
+  border-radius: var(--radius);
+  background: var(--warn-soft);
+}
+
+.notice p {
+  margin: 0 0 8px;
+}
+
+.segmented {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.segmented button {
+  padding: 4px 12px;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.segmented button[aria-pressed='true'] {
+  background: var(--text);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.segmented.small button {
+  padding: 2px 10px;
+  font-size: 12px;
+}
+
+.tl-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+
+.tl-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.tl-hint {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+}
+
+.tl,
+.tl-terms,
+.tl-chips {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tl {
+  margin-top: 16px;
+}
+
+.tl-year {
+  position: relative;
+  padding: 0 0 12px 28px;
+}
+
+/* 세로 줄과 연도 점 */
+.tl-year::before {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 6px;
+  bottom: 0;
+  width: 2px;
+  background: var(--border);
+}
+
+.tl-year-head {
+  position: relative;
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.tl-year-head::before {
+  content: '';
+  position: absolute;
+  left: -27px;
+  top: 4px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.tl-terms {
+  display: grid;
+  gap: 8px;
+}
+
+.tl-term {
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.tl-current {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.tl-term-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-bottom: 8px;
+}
+
+.tl-term-head h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.tl-raw {
+  font-size: 12px;
+}
+
+.tl-note {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+}
+
+.tl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13.5px;
+  text-decoration: none;
+}
+
+.tl-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.tl-chip-extra {
+  padding: 2px 8px;
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.tl-chip-unknown {
+  border-style: dashed;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.tl-chip-count {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.tl-gap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 10px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  color: var(--text-muted);
+}
+
+/* 과목 화면 */
+.crumbs {
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.course-head-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  color: var(--text-muted);
+}
+
+.credit {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 12.5px;
+}
+
+.course-page.with-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 420px;
+  gap: 16px;
+  align-items: start;
+}
+
+.as-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.as-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.as-card {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.as-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.as-title {
+  font-weight: 700;
+}
+
+.as-score {
+  flex: none;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.as-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.as-done {
+  color: var(--ok);
+}
+
+.as-missed {
+  color: var(--warn);
+}
+
+.as-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.file-chip {
+  max-width: 100%;
+  padding: 2px 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-chip[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.file-list.plain {
+  padding-left: 0;
+  list-style: none;
+}
+
+.file-list.plain li {
+  margin: 4px 0;
+}
+
+/* 미리보기 패널: 넓은 화면은 오른쪽, 좁은 화면은 아래에서 올라오는 시트 */
+.pv {
+  position: sticky;
+  top: 72px;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 96px);
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+
+.pv-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.pv-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.pv-close {
+  padding: 0 8px;
+  font-size: 18px;
+  line-height: 26px;
+}
+
+.pv-meta {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 10px 0;
+  font-size: 12.5px;
+}
+
+.pv-meta dt {
+  color: var(--text-muted);
+}
+
+.pv-meta dd {
+  margin: 0;
+}
+
+.pv-actions {
+  margin-bottom: 8px;
+}
+
+.pv-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.pv-note {
+  margin: 0 0 6px;
+  font-size: 12px;
+}
+
+.pv-text,
+.pv-code {
+  margin: 0;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pv-code {
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.pv-no {
+  display: inline-block;
+  width: 3.5ch;
+  margin-right: 12px;
+  color: var(--text-muted);
+  text-align: right;
+  user-select: none;
+}
+
+.pv-zip table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.pv-zip td {
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.pv-image {
+  max-width: 100%;
+  border-radius: var(--radius-sm);
+}
+
+/* 연관 과목 */
+.rel-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-color: #c3d0f4;
+  background: var(--accent-soft);
+}
+
+.rel-diagram {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 0 28px;
+  align-items: start;
+}
+
+.rel-node {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 12px;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+
+/* 지금 과목에서 지난 과목들로 이어지는 선 */
+.rel-node::after {
+  content: '';
+  position: absolute;
+  right: -30px;
+  top: 50%;
+  width: 28px;
+  border-top: 2px solid var(--border-strong);
+}
+
+.rel-list {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0 0 0 16px;
+  list-style: none;
+  border-left: 2px solid var(--border-strong);
+}
+
+.rel-card {
+  position: relative;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.rel-card::before {
+  content: '';
+  position: absolute;
+  left: -18px;
+  top: 20px;
+  width: 16px;
+  border-top: 2px solid var(--border-strong);
+}
+
+.rel-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.rel-name {
+  font-weight: 700;
+}
+
+.rel-evidence {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+}
+
+.rel-work {
+  margin-top: 6px;
+  font-size: 12.5px;
+}
+
+.rel-work ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+
+.rel-work li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rel-same {
+  margin-top: 14px;
+}
+
+.rel-same h3 {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+
+.rel-title {
+  margin: 0 0 10px;
+}
+
+.rel-foot {
+  margin: 10px 0 0;
+  font-size: 12px;
+}
+
+@media (max-width: 1100px) {
+  .course-page.with-preview {
+    display: block;
+    padding-bottom: calc(70vh + 16px);
+  }
+
+  .pv {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
+    z-index: 30;
+    max-height: 70vh;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    box-shadow: var(--shadow-lg);
+  }
+}
+
+@media (max-width: 720px) {
+  .rel-diagram {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .rel-node::after {
+    display: none;
+  }
+
+  .tl-year {
+    padding-left: 22px;
+  }
+
+  .tl-year-head::before {
+    left: -21px;
+  }
+}

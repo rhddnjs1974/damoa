@@ -1,0 +1,247 @@
+// 학기 타임라인(A안 ②, 11/16). 2021년부터 학기를 오래된 순으로, 연도마다 묶고, 기록이 없는 기간을 보인다.
+// '학점 과목만'은 eClass가 주지 않는 정보라 다모아가 판단한다(분반 규칙 + 사용자가 과목 화면에서 고침).
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import {
+  getSyncState,
+  getTimeline,
+  startSync,
+  type TimelineCourse,
+  type TimelineEntry,
+  type TimelineTerm,
+} from '../api/client.ts'
+import SourceBadge from '../components/SourceBadge.tsx'
+
+function courseTitle(c: TimelineCourse): string {
+  const parts: string[] = []
+  if (c.restricted) parts.push('eClass가 기간이 지나 이름과 내용을 주지 않는 과목')
+  else if (!c.details_synced) parts.push('과제·주차는 아직 안 가져옴')
+  else parts.push(`과제 ${c.assignment_count}개 · 낸 과제 ${c.submitted_count}개 · 파일 ${c.file_count}개`)
+  if (c.is_credit === false) parts.push(c.credit_by === 'user' ? '비교과(직접 고침)' : '비교과(다모아 판단)')
+  return parts.join(' · ')
+}
+
+function CourseChip({ course }: { course: TimelineCourse }) {
+  const kind = course.restricted ? 'unknown' : course.is_credit === false ? 'extra' : 'credit'
+  return (
+    <li>
+      <Link
+        to={`/courses/${course.id}?via=timeline`}
+        className={`tl-chip tl-chip-${kind}`}
+        title={courseTitle(course)}
+      >
+        {course.name}
+        {kind === 'extra' && <span className="sr-only"> (비교과)</span>}
+        {kind === 'unknown' && <span className="sr-only"> (정보 없음)</span>}
+        {course.submitted_count > 0 && <span className="tl-chip-count">낸 과제 {course.submitted_count}</span>}
+      </Link>
+    </li>
+  )
+}
+
+function visible(term: TimelineTerm, creditOnly: boolean): TimelineCourse[] {
+  return creditOnly ? term.courses.filter((c) => c.is_credit === true) : term.courses
+}
+
+function TermCard({ term, creditOnly, note }: { term: TimelineTerm; creditOnly: boolean; note?: string }) {
+  const shown = visible(term, creditOnly)
+  const hidden = term.courses.length - shown.length
+  return (
+    <li className={`tl-term${term.is_current ? ' tl-current' : ''}`}>
+      <div className="tl-term-head">
+        <h3>{term.label}</h3>
+        {term.is_current && <span className="badge">이번 학기</span>}
+        <span className="muted">
+          {shown.length}개 과목{hidden > 0 && ` · 비교과 등 ${hidden}개 숨김`}
+        </span>
+        {term.raw_name && term.raw_name !== term.label && (
+          <span className="muted tl-raw" title="eClass에 적힌 학기 이름">
+            eClass: {term.raw_name}
+          </span>
+        )}
+      </div>
+      {note && <p className="muted tl-note">{note}</p>}
+      {shown.length > 0 && (
+        <ul className="tl-chips">
+          {shown.map((c) => (
+            <CourseChip key={c.id} course={c} />
+          ))}
+        </ul>
+      )}
+    </li>
+  )
+}
+
+function GapRow({ gap }: { gap: { from_label: string; to_label: string; missing: number } }) {
+  const range = gap.from_label === gap.to_label ? gap.from_label : `${gap.from_label} ~ ${gap.to_label}`
+  return (
+    <li className="tl-gap">
+      <span>
+        {range} · 기록 없음 <span className="muted">(정규 학기 {gap.missing}개)</span>
+      </span>
+      <SourceBadge kind="damoa" />
+    </li>
+  )
+}
+
+// 연도별 묶음. 빈 기간은 바로 앞 학기의 연도 묶음 끝에 붙는다
+function byYear(entries: TimelineEntry[]): { year: number; entries: TimelineEntry[] }[] {
+  const groups: { year: number; entries: TimelineEntry[] }[] = []
+  for (const e of entries) {
+    const year = e.kind === 'term' ? e.term.year : null
+    if (year !== null && (groups.length === 0 || groups[groups.length - 1].year !== year)) groups.push({ year, entries: [] })
+    if (groups.length > 0) groups[groups.length - 1].entries.push(e)
+  }
+  return groups
+}
+
+function undatedNote(term: TimelineTerm): string {
+  if (term.id === null) return '기간이 지나 eClass가 과목 번호만 주는 과목입니다. 이름과 과제를 알 수 없습니다.'
+  return `eClass에서 학기가 '${term.raw_name}'으로 되어 있는 과목입니다(학교 공통 교육 등).`
+}
+
+// 지난 학기 과목의 과제를 아직 안 가져왔으면 그 자리에서 전체 학기를 가져오게 한다
+function FullSyncNotice() {
+  const queryClient = useQueryClient()
+  const sync = useQuery({
+    queryKey: ['sync'],
+    queryFn: getSyncState,
+    refetchInterval: (q) => (q.state.data?.run?.status === 'RUNNING' ? 1000 : false),
+  })
+  const running = sync.data?.run?.status === 'RUNNING'
+  const start = useMutation({
+    mutationFn: () => startSync('all'),
+    onMutate: () => {
+      window.setTimeout(() => void queryClient.invalidateQueries({ queryKey: ['sync'] }), 700)
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['sync'] }),
+  })
+  const was = useRef(false)
+  useEffect(() => {
+    if (was.current && !running) {
+      void queryClient.invalidateQueries({ queryKey: ['timeline'] })
+      void queryClient.invalidateQueries({ queryKey: ['course'] })
+      void queryClient.invalidateQueries({ queryKey: ['related'] })
+    }
+    was.current = running
+  }, [running, queryClient])
+  const configured = sync.data?.configured ?? false
+  return (
+    <div className="notice" role="status">
+      <p>
+        지난 학기 과목의 과제와 제출 파일을 아직 가져오지 않았습니다. 처음 한 번은 전체 학기를 가져와야 합니다
+        (실측 약 20~50초).
+      </p>
+      {!configured && sync.data && <p className="status status-error">설정에서 eClass 토큰을 먼저 넣어 주세요.</p>}
+      {start.error && <p className="status status-error">{start.error.message}</p>}
+      <button
+        type="button"
+        className="primary"
+        disabled={!configured || running || start.isPending}
+        onClick={() => start.mutate()}
+      >
+        {running || start.isPending ? '가져오는 중…' : '전체 학기 가져오기'}
+      </button>
+    </div>
+  )
+}
+
+function TimelinePage() {
+  const [params, setParams] = useSearchParams()
+  const creditOnly = params.get('view') === 'credit'
+  const timeline = useQuery({ queryKey: ['timeline'], queryFn: getTimeline })
+
+  const setView = (credit: boolean) => {
+    const p = new URLSearchParams(params)
+    if (credit) p.set('view', 'credit')
+    else p.delete('view')
+    setParams(p, { replace: true })
+  }
+
+  let body
+  if (timeline.isPending) {
+    body = <p className="placeholder">불러오는 중…</p>
+  } else if (timeline.error) {
+    body = <p className="status status-error">타임라인을 불러오지 못했습니다. ({timeline.error.message})</p>
+  } else if (timeline.data.course_count === 0) {
+    body = <p className="placeholder">아직 가져온 과목이 없습니다. 설정에서 eClass 토큰을 넣고 동기화해 주세요.</p>
+  } else {
+    const t = timeline.data
+    const groups = byYear(t.entries)
+    const undated = t.undated.filter((u) => !creditOnly || visible(u, true).length > 0)
+    const undatedHidden = t.undated.reduce((n, u) => n + u.courses.length - visible(u, creditOnly).length, 0)
+    body = (
+      <>
+        {t.needs_full_sync && <FullSyncNotice />}
+        <ol className="tl">
+          {groups.map((g) => (
+            <li key={g.year} className="tl-year">
+              <h2 className="tl-year-head">{g.year}</h2>
+              <ol className="tl-terms">
+                {g.entries.map((e, i) =>
+                  e.kind === 'term' ? (
+                    <TermCard key={e.term.id ?? i} term={e.term} creditOnly={creditOnly} />
+                  ) : (
+                    <GapRow key={`gap-${i}`} gap={e.gap} />
+                  ),
+                )}
+              </ol>
+            </li>
+          ))}
+          {t.undated.length > 0 && (
+            <li className="tl-year">
+              <h2 className="tl-year-head">학기 없음</h2>
+              {undated.length > 0 ? (
+                <ol className="tl-terms">
+                  {undated.map((u) => (
+                    <TermCard key={u.id ?? 'none'} term={u} creditOnly={creditOnly} note={undatedNote(u)} />
+                  ))}
+                </ol>
+              ) : (
+                <p className="muted tl-note">'학점 과목만'에서는 학기 없는 과목 {undatedHidden}개를 숨깁니다.</p>
+              )}
+            </li>
+          )}
+        </ol>
+      </>
+    )
+  }
+
+  const t = timeline.data
+  return (
+    <div className="page">
+      <h1>학기 타임라인</h1>
+      {t && t.course_count > 0 && (
+        <p className="lead">
+          {t.first_label ? `${t.first_label}부터 ` : ''}과목 {t.course_count}개 · 학점 과목 {t.credit_count}개
+        </p>
+      )}
+      <div className="tl-bar">
+        <div className="tl-legend">
+          <span>
+            <SourceBadge kind="eclass" /> 학기·과목 목록
+          </span>
+          <span>
+            <SourceBadge kind="damoa" /> 학기 이름 정리, 비교과 구분, 빈 기간
+          </span>
+        </div>
+        <div className="segmented" role="group" aria-label="과목 보기 방식">
+          <button type="button" aria-pressed={!creditOnly} onClick={() => setView(false)}>
+            전체
+          </button>
+          <button type="button" aria-pressed={creditOnly} onClick={() => setView(true)}>
+            학점 과목만
+          </button>
+        </div>
+      </div>
+      <p className="muted tl-hint">
+        회색 작은 칩은 비교과(학교 공통 교육·행사)입니다. 과목 이름에 분반이 있으면 학점 과목으로 보고, 틀리면 과목 화면에서
+        고칠 수 있습니다.
+      </p>
+      <section aria-label="학기 목록">{body}</section>
+    </div>
+  )
+}
+
+export default TimelinePage

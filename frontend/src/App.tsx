@@ -6,12 +6,12 @@ import AuthPage from './pages/AuthPage.tsx'
 import ComingSoonPage from './pages/ComingSoonPage.tsx'
 import { SOON } from './pages/soon.ts'
 import CourseDetailPage from './pages/CourseDetailPage.tsx'
-import CoursesPage from './pages/CoursesPage.tsx'
 import HomePage from './pages/HomePage.tsx'
 import NotFoundPage from './pages/NotFoundPage.tsx'
 import SearchPage from './pages/SearchPage.tsx'
 import SettingsPage from './pages/SettingsPage.tsx'
 import SimilarPage from './pages/SimilarPage.tsx'
+import TimelinePage from './pages/TimelinePage.tsx'
 import { colorOf, courseColors, useThisMonthDashboard } from './ui/format.ts'
 import { isFileDrag, useUpload } from './upload/state.ts'
 import { UploadProvider } from './upload/UploadContext.tsx'
@@ -57,6 +57,9 @@ function EclassCard({ me }: { me: Me }) {
     if (wasRunning.current && !running) {
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       void queryClient.invalidateQueries({ queryKey: ['terms'] })
+      void queryClient.invalidateQueries({ queryKey: ['timeline'] })
+      void queryClient.invalidateQueries({ queryKey: ['course'] })
+      void queryClient.invalidateQueries({ queryKey: ['related'] })
       void queryClient.invalidateQueries({ queryKey: ['me'] })
     }
     wasRunning.current = running
@@ -272,7 +275,7 @@ function Shell({ me }: { me: Me }) {
             <Topbar me={me} />
             <Routes>
               <Route path="/" element={<HomePage me={me} />} />
-              <Route path="/courses" element={<CoursesPage />} />
+              <Route path="/courses" element={<TimelinePage />} />
               <Route path="/courses/:courseId" element={<CourseDetailPage />} />
               <Route path="/settings" element={<SettingsPage me={me} />} />
               <Route path="/similar" element={<SimilarPage />} />
