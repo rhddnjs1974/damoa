@@ -34,6 +34,7 @@ from app.domain.models import (
 )
 from app.domain.normalize.term import MAX_WEEK_NO, MIN_WEEK_NO
 from app.domain.services.metrics import decide_classification, record_classification
+from app.domain.services.similar_files import find_new_pairs_safely
 from app.integrations.extract import extract_text
 
 __all__ = [
@@ -177,7 +178,10 @@ def store_uploads(
             key = _storage_key(sha, filename)
             _write_blob(storage_dir, key, item.data)
         duplicate = session.scalars(
-            sa.select(File).where(File.user_id == user.id, File.sha256 == sha).order_by(File.created_at).limit(1)
+            sa.select(File)
+            .where(File.user_id == user.id, File.sha256 == sha, File.superseded_by_id.is_(None))
+            .order_by(File.created_at)
+            .limit(1)
         ).first()
 
         course = courses.get(suggestion.course_id) if suggestion.course_id is not None else None
@@ -194,6 +198,8 @@ def store_uploads(
             course_id=course.id if course is not None else None,
             term_id=course.term_id if course is not None else None,
             week_no=suggestion.week_no if course is not None else None,
+            # 유사 파일 정리함에서 어느 쪽이 최신인지 보여 준다. 믿기 어려운 값(2000년 이전·미래)은 버린다
+            modified_at=item.modified_at if _file_date(item.modified_at, now) == item.modified_at else None,
         )
         session.add(file)
         session.flush()
@@ -220,6 +226,8 @@ def store_uploads(
             )
         results.append(UploadResult(file, extracted.method, extracted.char_count, event, suggestion, duplicate))
     session.commit()
+    # 9절: 올릴 때 묻지 않는다. 유사한 쌍만 정리함에 쌓아 두고, 실패해도 올리기는 그대로 둔다
+    find_new_pairs_safely(session, user.id)
     return results
 
 

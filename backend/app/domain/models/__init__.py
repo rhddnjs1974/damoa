@@ -30,11 +30,15 @@ from app.domain.models.enums import (
     RelationType,
     SearchResultKind,
     Season,
+    SimilarKind,
+    SimilarResolution,
+    SimilarStatus,
     Source,
     SubmissionState,
+    SupersedeKind,
     SyncStatus,
 )
-from app.domain.models.files import File, FileText, SubmissionFile
+from app.domain.models.files import File, FileText, SimilarPair, SubmissionFile
 from app.domain.models.metrics import (
     AiUsageLog,
     ClassificationEvent,
@@ -58,6 +62,7 @@ __all__ = [
     "Submission",
     "CourseRelation",
     "File",
+    "SimilarPair",
     "FileText",
     "SubmissionFile",
     "Artifact",
@@ -77,6 +82,9 @@ __all__ = [
     "LmsProvider",
     "ConnectionStatus",
     "Season",
+    "SimilarKind",
+    "SimilarResolution",
+    "SimilarStatus",
     "ModuleItemKind",
     "SubmissionState",
     "RelationType",
@@ -87,6 +95,7 @@ __all__ = [
     "ProjectKind",
     "ProjectStatus",
     "ProfileItemKind",
+    "SupersedeKind",
     "SyncStatus",
     "ClassificationMethod",
     "SearchResultKind",

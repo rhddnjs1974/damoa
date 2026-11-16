@@ -4,7 +4,7 @@
 
 - 코드: `backend/app/domain/models/` (영역별 파일: `users.py`, `academic.py`, `files.py`, `artifacts.py`, `projects.py`, `profile.py`, `metrics.py`, 공통 조각 `base.py`, 열거형 `enums.py`)
 - 정규화 함수: `backend/app/domain/normalize/term.py` (학기명, 분반, 주차)
-- 마이그레이션: `backend/alembic/versions/73c283960847_initial_schema.py`(처음 23개 테이블), `5d60bc81a7b0_artifacts_is_public.py`(`artifacts.is_public` 추가), `94835059aa48_file_texts.py`(11/14, `file_texts` 추가 → 24개)
+- 마이그레이션: `backend/alembic/versions/73c283960847_initial_schema.py`(처음 23개 테이블), `5d60bc81a7b0_artifacts_is_public.py`(`artifacts.is_public` 추가), `94835059aa48_file_texts.py`(11/14, `file_texts` 추가 → 24개), `d4e8f1a2b3c5_similar_files.py`(11/16, 유사 파일 정리함: `files` 4개 컬럼, `file_texts.sketch`, `similar_pairs` 추가 → 25개)
 - 테스트: `backend/tests/test_models.py`, `backend/tests/test_term_normalize.py`
 
 이 문서의 테이블·컬럼 이름이 기준입니다. 다른 문서(`docs/architecture.md` 3절, 저장소 공통 스펙 4절)와 다르면 이 문서를 따릅니다.
@@ -316,7 +316,7 @@ erDiagram
 
 ### 4.3 파일
 
-**file_texts** (11/14 추가): 파일에서 뽑은 본문 글자. 파일당 한 행(`file_id` 유니크, 파일을 지우면 같이 지움). `method`(pdf, pptx, docx, hwpx, text, none), `text`(최대 20만 자), `char_count`, `truncated`, `error`(예외 종류만). files 목록을 읽을 때 큰 본문이 함께 읽히지 않도록 files와 나눴다. 자동 분류의 내용 유사도가 쓰고, 나중에 검색(M3)과 산출물 도구가 쓴다. 11/15부터 eClass 제출물(`origin=LMS_SUBMISSION`) 중 글자를 뽑을 수 있는 파일도 동기화가 본문만 받아 여기에 둔다(실물은 저장하지 않으므로 `storage_key`는 비어 있다).
+**file_texts** (11/14 추가): 파일에서 뽑은 본문 글자. 파일당 한 행(`file_id` 유니크, 파일을 지우면 같이 지움). `method`(pdf, pptx, docx, hwpx, text, none), `text`(최대 20만 자), `char_count`, `truncated`, `error`(예외 종류만). files 목록을 읽을 때 큰 본문이 함께 읽히지 않도록 files와 나눴다. 자동 분류의 내용 유사도가 쓰고, 나중에 검색(M3)과 산출물 도구가 쓴다. 11/15부터 eClass 제출물(`origin=LMS_SUBMISSION`) 중 글자를 뽑을 수 있는 파일도 동기화가 본문만 받아 여기에 둔다(실물은 저장하지 않으므로 `storage_key`는 비어 있다). 11/16 `sketch`(JSON, 정수 목록): 유사 파일 찾기용 bottom-k 스케치. NULL은 아직 비교하지 않음, 빈 목록은 본문이 짧아 쓰지 않음(`docs/similar-files.md`).
 
 **files** — 업로드·동기화된 파일 한 개. 유니크 `(user_id, source, external_id)`, 인덱스 `(user_id, sha256)`, `course_id`, `term_id`, `project_id`.
 
@@ -334,6 +334,12 @@ erDiagram
 | `term_id` | → terms (SET NULL)? | 학기. 과목이 있으면 그 과목의 학기와 같게 둔다(동기화가 만들 때, 분류 확정 `decide_classification`이 과목을 정할 때 함께 맞춤). 과목 없이 학기만 아는 경우에도 쓴다 |
 | `week_no` | INTEGER? | 확정된 주차 |
 | `project_id` | → projects (SET NULL)? | 프로젝트 자료 |
+| `modified_at` | TIMESTAMPTZ? | 11/16. 브라우저가 알려 준 파일 수정 시각(유사 파일 정리함에서 어느 쪽이 최신인지). 그 전에 올린 파일은 비어 있다 |
+| `superseded_by_id` | → files (SET NULL)? | 11/16. 덮어쓰기(백업본)나 버전 묶기로 목록에서 빠졌으면 대신 남은 파일. 지우지 않는다 |
+| `supersede_kind` | enum `SupersedeKind`? | `backup`(백업함에서 되살림) / `version`(남은 파일의 이전 버전) |
+| `superseded_at` | TIMESTAMPTZ? | 빠진 시각 |
+
+**similar_pairs** (11/16 추가) — 유사 파일 정리함의 한 쌍. 유니크 `(file_a_id, file_b_id)`(a < b, 같은 쌍 한 번만), 인덱스 `(user_id, status)`. `kind`(same / similar / name), `score`(0~1), `status`(open / resolved), `resolution`(overwrite / keep_both / merge), `resolved_at`. 두 파일 중 하나라도 백업본·이전 버전이면 정리함에 보이지 않는다. 판별 기준과 실측은 `docs/similar-files.md`.
 
 **submission_files** — 제출물과 첨부 파일의 연결(다대다). 유니크 `(submission_id, file_id)`. 보통은 `Submission.files` 관계로 다룹니다.
 

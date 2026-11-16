@@ -4,10 +4,6 @@ export const SOON: Record<string, { title: string; body: string }> = {
     title: '포트폴리오',
     body: '과목에서 만든 산출물(보고서·발표·코드)이 쌓여 프로필이 되는 화면입니다(C안 흐름).',
   },
-  similar: {
-    title: '유사 파일 정리함',
-    body: '같은 내용이거나 버전만 다른 파일을 모아 정리하는 곳입니다. 지금은 같은 내용의 파일을 올리면 "이미 있음"만 알려 줍니다.',
-  },
   flashcards: { title: '플래시 단어장', body: '과목 자료에서 용어를 뽑아 단어장으로 만듭니다.' },
   mindmap: { title: '순서도·마인드맵', body: '강의 자료의 흐름을 순서도나 마인드맵으로 정리합니다.' },
   summary: { title: '단권화 요약본', body: '한 과목의 자료를 시험 대비 요약본 하나로 묶습니다.' },

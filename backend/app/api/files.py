@@ -60,6 +60,7 @@ class FileOut(BaseModel):
     week_no: int | None
     created_at: datetime
     has_content: bool  # 실물이 저장돼 있는지(eClass 제출물은 메타데이터만)
+    version_count: int = 0  # 버전으로 묶인 이전 판 수(유사 파일 정리함 '합치기')
 
 
 class RankedOut(BaseModel):
@@ -126,7 +127,14 @@ def file_out(session: Session, file: File) -> FileOut:
         week_no=file.week_no,
         created_at=file.created_at,
         has_content=file.storage_key is not None,
+        version_count=_version_count(session, file),
     )
+
+
+def _version_count(session: Session, file: File) -> int:
+    from app.domain.services.similar_files import version_counts
+
+    return version_counts(session, [file.id]).get(file.id, 0) if file.origin == FileOrigin.USER_UPLOAD else 0
 
 
 def _own_file(session: Session, user: User, file_id: uuid.UUID) -> File:
@@ -379,7 +387,9 @@ def list_files(
     lms: tuple[User, LmsConnection] = Depends(get_lms),
 ) -> list[FileOut]:
     user, _ = lms
-    query = sa.select(File).where(File.user_id == user.id, File.origin == FileOrigin.USER_UPLOAD)
+    query = sa.select(File).where(
+        File.user_id == user.id, File.origin == FileOrigin.USER_UPLOAD, File.superseded_by_id.is_(None)
+    )
     if course_id is not None:
         query = query.where(File.course_id == course_id)
     if unclassified:

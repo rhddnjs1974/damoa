@@ -24,6 +24,7 @@ export function refreshAfterDecision(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: ['course'] })
   void queryClient.invalidateQueries({ queryKey: ['files', 'unclassified'] })
   void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+  void queryClient.invalidateQueries({ queryKey: ['similar'] }) // 새로 올린 파일이 유사 파일 쌍을 만들 수 있다
 }
 
 export function useUpload(): UploadState {

@@ -1,6 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { fileContentUrl, getCourse, type FileItem } from '../api/client.ts'
+import { fileContentUrl, getCourse, getVersions, restoreFile, type FileItem } from '../api/client.ts'
+import { refreshAfterDecision } from '../upload/state.ts'
 
 const STATE_LABEL: Record<string, string> = {
   SUBMITTED: '제출',
@@ -13,6 +15,56 @@ const STATE_LABEL: Record<string, string> = {
 function formatDate(iso: string | null): string {
   if (!iso) return '마감 없음'
   return new Date(iso).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+// 유사 파일 정리함에서 '버전으로 묶기'한 파일의 이전 판(최신순)
+function Versions({ file }: { file: FileItem }) {
+  const [open, setOpen] = useState(false)
+  const queryClient = useQueryClient()
+  const versions = useQuery({ queryKey: ['versions', file.id], queryFn: () => getVersions(file.id), enabled: open })
+  // 버전 묶기를 되돌림: 이전 버전을 다시 따로 목록에 올린다(11/16 검토: 화면에서 되돌릴 방법이 없었음)
+  const restore = useMutation({
+    mutationFn: restoreFile,
+    onSuccess: () => {
+      refreshAfterDecision(queryClient)
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['versions', file.id] }),
+        queryClient.invalidateQueries({ queryKey: ['terms'] }),
+      ])
+    },
+  })
+  return (
+    <>
+      <button type="button" className="link-button" onClick={() => setOpen((v) => !v)}>
+        이전 버전 {file.version_count}개
+      </button>
+      {open && (
+        <ul className="version-list">
+          {versions.isPending && <li className="muted">불러오는 중…</li>}
+          {versions.error && <li className="status status-error">{versions.error.message}</li>}
+          {versions.data?.map((v) => (
+            <li key={v.id}>
+              {v.has_content ? (
+                <a href={fileContentUrl(v.id)} target="_blank" rel="noreferrer">
+                  {v.filename}
+                </a>
+              ) : (
+                v.filename
+              )}
+              <span className="muted">
+                {' '}
+                {new Date(v.modified_at ?? v.created_at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+              </span>{' '}
+              <button type="button" className="link-button" disabled={restore.isPending} onClick={() => restore.mutate(v.id)}>
+                따로 되살리기
+              </button>
+            </li>
+          ))}
+          {restore.error && <li className="status status-error">{restore.error.message}</li>}
+        </ul>
+      )}
+    </>
+  )
 }
 
 function FileLinks({ files }: { files: FileItem[] }) {
@@ -29,6 +81,7 @@ function FileLinks({ files }: { files: FileItem[] }) {
             <span>{f.filename}</span>
           )}
           <span className="muted"> {f.origin === 'LMS_SUBMISSION' ? 'eClass 제출물(이름만)' : '내가 올린 파일'}</span>
+          {f.version_count > 0 && <Versions file={f} />}
         </li>
       ))}
     </ul>

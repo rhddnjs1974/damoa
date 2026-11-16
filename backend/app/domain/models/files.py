@@ -7,14 +7,22 @@
 """
 
 import uuid
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
-from app.domain.models.base import CreatedAtMixin, IdMixin, TimestampMixin, enum_type
-from app.domain.models.enums import FileOrigin, Source
+from app.domain.models.base import CreatedAtMixin, IdMixin, TimestampMixin, UTCDateTime, enum_type
+from app.domain.models.enums import (
+    FileOrigin,
+    SimilarKind,
+    SimilarResolution,
+    SimilarStatus,
+    Source,
+    SupersedeKind,
+)
 
 if TYPE_CHECKING:
     from app.domain.models.academic import Course, Term
@@ -50,6 +58,15 @@ class File(IdMixin, TimestampMixin, Base):
         sa.ForeignKey("projects.id", ondelete="SET NULL"), index=True
     )
 
+    # 11/16 유사 파일 정리함. modified_at: 브라우저가 알려 준 파일 수정 시각(어느 쪽이 최신인지 보여 주려고).
+    # superseded_by_id: 덮어쓰기(백업본)나 버전 묶기로 목록에서 빠졌으면 대신 남은 파일. 지우지 않는다.
+    modified_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    superseded_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("files.id", ondelete="SET NULL"), index=True
+    )
+    supersede_kind: Mapped[SupersedeKind | None] = mapped_column(enum_type(SupersedeKind))
+    superseded_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
     course: Mapped["Course | None"] = relationship()
     term: Mapped["Term | None"] = relationship()
     project: Mapped["Project | None"] = relationship()
@@ -73,6 +90,9 @@ class FileText(IdMixin, CreatedAtMixin, Base):
     char_count: Mapped[int] = mapped_column(sa.Integer, default=0)
     truncated: Mapped[bool] = mapped_column(sa.Boolean, default=False)  # 길이 상한으로 잘렸는지
     error: Mapped[str | None] = mapped_column(sa.String(200))  # 읽다가 실패한 이유(예외 종류만)
+    # 유사 파일 찾기용 bottom-k 스케치(app/domain/similar/detect.py). None: 아직 안 만듦, []: 본문이 짧아 쓰지 않음
+    # none_as_null: 파이썬 None을 JSON 'null'이 아니라 SQL NULL로 저장해야 "아직 안 만듦"을 IS NULL로 찾을 수 있다
+    sketch: Mapped[list[int] | None] = mapped_column(sa.JSON(none_as_null=True))
 
 
 class SubmissionFile(IdMixin, CreatedAtMixin, Base):
@@ -87,3 +107,29 @@ class SubmissionFile(IdMixin, CreatedAtMixin, Base):
     file_id: Mapped[uuid.UUID] = mapped_column(
         sa.ForeignKey("files.id", ondelete="CASCADE"), index=True
     )
+
+
+class SimilarPair(IdMixin, CreatedAtMixin, Base):
+    """유사 파일 정리함의 한 쌍(11/16). 올릴 때 묻지 않고 전부 저장한 뒤, 여기 모아 사용자가 나중에 고른다.
+
+    file_a_id < file_b_id(문자열 비교)로 저장해 같은 쌍이 두 번 생기지 않게 한다.
+    한쪽이 백업본·이전 버전이 되면(superseded) 정리함에서 보이지 않는다.
+    """
+
+    __tablename__ = "similar_pairs"
+    __table_args__ = (
+        sa.UniqueConstraint("file_a_id", "file_b_id"),
+        sa.Index("ix_similar_pairs_user_status", "user_id", "status"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id", ondelete="CASCADE"))
+    file_a_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("files.id", ondelete="CASCADE"))
+    file_b_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("files.id", ondelete="CASCADE"))
+    kind: Mapped[SimilarKind] = mapped_column(enum_type(SimilarKind))
+    score: Mapped[float] = mapped_column(sa.Float)
+    status: Mapped[SimilarStatus] = mapped_column(enum_type(SimilarStatus), default=SimilarStatus.OPEN)
+    resolution: Mapped[SimilarResolution | None] = mapped_column(enum_type(SimilarResolution))
+    resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+    file_a: Mapped[File] = relationship(foreign_keys=[file_a_id])
+    file_b: Mapped[File] = relationship(foreign_keys=[file_b_id])

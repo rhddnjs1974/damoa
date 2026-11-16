@@ -136,7 +136,12 @@ def load_candidates(
     query = (
         sa.select(File.course_id, FileText.text)
         .join(FileText, FileText.file_id == File.id)
-        .where(File.user_id == user_id, File.course_id.in_(ids), File.origin == FileOrigin.USER_UPLOAD)
+        .where(
+            File.user_id == user_id,
+            File.course_id.in_(ids),
+            File.origin == FileOrigin.USER_UPLOAD,
+            File.superseded_by_id.is_(None),  # 백업본·이전 버전은 같은 내용이 남는 쪽에 있다
+        )
         .order_by(File.created_at.desc())
     )
     if exclude_file_ids:

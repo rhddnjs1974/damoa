@@ -196,7 +196,9 @@ def dashboard(
         ids = [c.id for c in courses]
         file_counts = dict(
             session.execute(
-                sa.select(File.course_id, sa.func.count()).where(File.course_id.in_(ids)).group_by(File.course_id)
+                sa.select(File.course_id, sa.func.count())
+                .where(File.course_id.in_(ids), File.superseded_by_id.is_(None))
+                .group_by(File.course_id)
             ).all()
         ) if ids else {}
         for c in courses:
@@ -207,7 +209,10 @@ def dashboard(
                 .limit(1)
             ).first()
             latest = session.scalars(
-                sa.select(File).where(File.course_id == c.id, File.user_id == user.id).order_by(File.created_at.desc()).limit(1)
+                sa.select(File)
+                .where(File.course_id == c.id, File.user_id == user.id, File.superseded_by_id.is_(None))
+                .order_by(File.created_at.desc())
+                .limit(1)
             ).first()
             cards.append(
                 CourseCardOut(

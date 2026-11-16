@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
-import { getMe, getSyncState, logout, startSync, type Me } from './api/client.ts'
+import { getMe, getSimilar, getSyncState, logout, startSync, type Me } from './api/client.ts'
 import AuthPage from './pages/AuthPage.tsx'
 import ComingSoonPage from './pages/ComingSoonPage.tsx'
 import { SOON } from './pages/soon.ts'
@@ -10,6 +10,7 @@ import CoursesPage from './pages/CoursesPage.tsx'
 import HomePage from './pages/HomePage.tsx'
 import NotFoundPage from './pages/NotFoundPage.tsx'
 import SettingsPage from './pages/SettingsPage.tsx'
+import SimilarPage from './pages/SimilarPage.tsx'
 import { colorOf, courseColors, useThisMonthDashboard } from './ui/format.ts'
 import { isFileDrag, useUpload } from './upload/state.ts'
 import { UploadProvider } from './upload/UploadContext.tsx'
@@ -19,7 +20,7 @@ const MAIN_NAV = [
   { to: '/', label: '홈', icon: '⌂' },
   { to: '/courses', label: '학기 타임라인', icon: '≡' },
   { to: '/soon/portfolio', label: '포트폴리오', icon: '▣', soon: true },
-  { to: '/soon/similar', label: '유사 파일 정리함', icon: '◫', soon: true },
+  { to: '/similar', label: '유사 파일 정리함', icon: '◫', count: 'similar' as const },
 ]
 const AI_NAV = [
   { to: '/soon/flashcards', label: '플래시 단어장', icon: '▭' },
@@ -92,6 +93,9 @@ function Sidebar({ me }: { me: Me }) {
   const dash = useThisMonthDashboard(now.getFullYear(), now.getMonth())
   const courses = dash.data?.courses ?? []
   const colors = courseColors(courses)
+  // 정리할 유사 파일 쌍 수(메뉴 옆 숫자). 열 때마다 서버가 새로 올린 파일도 훑으므로 너무 자주 묻지 않는다
+  const similar = useQuery({ queryKey: ['similar'], queryFn: getSimilar, staleTime: 60_000 })
+  const similarCount = similar.data?.pairs.length ?? 0
   return (
     <aside className="sidebar" aria-label="주 메뉴">
       <Link to="/" className="brand">
@@ -104,6 +108,11 @@ function Sidebar({ me }: { me: Me }) {
           <span className="nav-icon">{item.icon}</span>
           {item.label}
           {item.soon && <span className="nav-soon">준비 중</span>}
+          {item.count === 'similar' && similarCount > 0 && (
+            <span className="nav-count" title={`정리할 유사 파일 쌍 ${similarCount}개`}>
+              {similarCount}
+            </span>
+          )}
         </NavLink>
       ))}
       <div className="nav-group">AI 학습 도구</div>
@@ -233,6 +242,7 @@ function Shell({ me }: { me: Me }) {
               <Route path="/courses" element={<CoursesPage />} />
               <Route path="/courses/:courseId" element={<CourseDetailPage />} />
               <Route path="/settings" element={<SettingsPage me={me} />} />
+              <Route path="/similar" element={<SimilarPage />} />
               {Object.keys(SOON).map((key) => (
                 <Route key={key} path={`/soon/${key}`} element={<ComingSoonPage which={key} />} />
               ))}

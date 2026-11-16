@@ -76,6 +76,7 @@ EXPECTED_TABLES = {
     "submission_files",
     "files",
     "file_texts",  # 11/14 추가: 업로드 파일 본문(자동 분류·검색용)
+    "similar_pairs",  # 11/16 추가: 유사 파일 정리함
     "artifacts",
     "vocab_cards",
     "quiz_attempts",

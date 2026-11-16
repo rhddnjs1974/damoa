@@ -33,6 +33,7 @@ export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T>
   if (!response.ok) {
     throw new ApiError(response.status, await errorMessage(response, path))
   }
+  if (response.status === 204) return undefined as T // 본문 없는 성공(예: 유사 파일 처리)
   return (await response.json()) as T
 }
 
@@ -132,6 +133,7 @@ export type FileItem = {
   week_no: number | null
   created_at: string
   has_content: boolean
+  version_count: number // 버전으로 묶인 이전 판 수(유사 파일 정리함 '합치기')
 }
 
 export type Suggestion = {
@@ -183,6 +185,61 @@ export function confirmFile(id: string): Promise<FileItem> {
 
 export function fileContentUrl(id: string): string {
   return `/api/files/${id}/content`
+}
+
+// --- 유사 파일 정리함(11/16, 인수인계 9절 중복·버전 처리) ---
+
+export type SimilarFile = FileItem & {
+  modified_at: string | null // 파일 수정 시각(브라우저가 알려 준 값). 없으면 올린 시각만 안다
+  text_chars: number
+  is_image: boolean
+  superseded_at: string | null
+}
+
+export type SimilarPair = {
+  id: string
+  kind: 'same' | 'similar' | 'name'
+  score: number
+  a: SimilarFile
+  b: SimilarFile
+  newer: 'a' | 'b' | null
+}
+
+export type DiffRow = { kind: 'same' | 'changed' | 'left' | 'right' | 'skip'; left: string | null; right: string | null; skipped: number }
+
+export type Compare = { rows: DiffRow[]; same_ratio: number; left_chars: number; right_chars: number }
+
+export type ResolveAction = 'overwrite' | 'keep_both' | 'merge'
+
+export function getSimilar(): Promise<{ pairs: SimilarPair[]; backup_count: number }> {
+  return fetchJson('/api/similar')
+}
+
+export function getBackups(): Promise<SimilarFile[]> {
+  return fetchJson('/api/similar/backups')
+}
+
+export function comparePair(id: string): Promise<Compare> {
+  return fetchJson(`/api/similar/${id}/compare`)
+}
+
+export async function resolvePair(
+  id: string,
+  body: { action: ResolveAction; keep?: 'a' | 'b'; names?: { a?: string; b?: string } },
+): Promise<void> {
+  await fetchJson<unknown>(`/api/similar/${id}/resolve`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export function getVersions(fileId: string): Promise<SimilarFile[]> {
+  return fetchJson(`/api/files/${fileId}/versions`)
+}
+
+export function restoreFile(fileId: string): Promise<FileItem> {
+  return fetchJson(`/api/files/${fileId}/restore`, { method: 'POST' })
 }
 
 export type ClassificationMetric = {

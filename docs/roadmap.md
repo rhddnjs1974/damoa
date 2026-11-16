@@ -11,12 +11,12 @@
 - 배포: https://damoa-bice.vercel.app (`docs/deployment.md`)
 - 스테이징 https://damoa-staging.vercel.app 와 브라우저 자동 시험(Playwright, 가입·로그인·4.5MB 넘는 파일 올리기·내려받기). 첫 실행에서 찾은 업로드 버그를 고침(`docs/deployment.md`)
 - 하루 1회 자동 동기화(매일 오전 5~6시, 이번 학기, 토큰을 저장한 사용자 모두. 운영은 `CRON_SECRET`을 넣어야 켜짐, `docs/deployment.md`)
+- 유사 파일 정리함(같은 내용·판만 다른 파일 쌍, 좌우 비교, 덮어쓰기·둘 다 남기기·버전으로 묶기, 백업함. `docs/similar-files.md`)
 
 ## 남은 것
 
 | 단계 | 기능 | 근거·메모 |
 | --- | --- | --- |
-| B | 유사 파일 정리함 | 9절 중복·버전 처리: 올릴 때 묻지 않고 전부 저장, 유사 파일만 모은 탭에서 덮어쓰기 / 둘 다 남기기 / 합치기, 좌우 비교, 수정 일자 표시. 삭제하지 않고 백업본으로 둠 |
 | B | 검색(위쪽 검색창) | M3 자료 탐색 성공률·시간(search_events) |
 | A | 학기 타임라인 | 과거 학기 자료 꺼내기(A안). 지금은 학기별 목록뿐 |
 | C | 포트폴리오 | 산출물이 쌓여 프로필이 되는 흐름(C안). DB 표(artifacts, projects, public_profiles)는 있음 |

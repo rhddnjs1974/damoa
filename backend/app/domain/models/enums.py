@@ -160,3 +160,34 @@ class SearchResultKind(StrEnum):
     PROJECT = "PROJECT"
     PROFILE_ITEM = "PROFILE_ITEM"
     OTHER = "OTHER"
+
+
+# ---------- 유사 파일 정리함(11/16, 인수인계 9절 중복·버전 처리) ----------
+
+
+class SimilarKind(StrEnum):
+    """두 파일이 왜 유사 파일로 묶였는가(app/domain/similar/detect.py)."""
+
+    SAME = "same"  # 내용이 바이트까지 같다
+    SIMILAR = "similar"  # 본문이 많이 겹친다(같은 문서의 다른 판)
+    NAME = "name"  # 본문이 없는 파일인데 이름이 같다
+
+
+class SimilarStatus(StrEnum):
+    OPEN = "open"  # 정리함에 보인다
+    RESOLVED = "resolved"  # 사용자가 처리했다
+
+
+class SimilarResolution(StrEnum):
+    """11/4 회의 선택지. 합치기는 11/16 최재원 결정으로 '버전으로 묶기'."""
+
+    OVERWRITE = "overwrite"  # 한쪽만 남기고 다른 쪽은 백업본으로
+    KEEP_BOTH = "keep_both"  # 둘 다 남김(이름을 바꿀 수 있음)
+    MERGE = "merge"  # 한 파일의 버전으로 묶음(최신 하나만 목록에 보임)
+
+
+class SupersedeKind(StrEnum):
+    """목록에서 빠진 파일이 어떤 상태인가. 지우지 않는다(인수인계 9절 '삭제하지 않고 백업본으로 둠')."""
+
+    BACKUP = "backup"  # 덮어쓰기로 밀려난 백업본(백업함에서 되살릴 수 있음)
+    VERSION = "version"  # 버전으로 묶인 이전 판(최신 파일에서 볼 수 있음)

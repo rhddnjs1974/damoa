@@ -229,7 +229,9 @@ def course_detail(
 
     unweeked: list[FileOut] = []
     files = session.scalars(
-        sa.select(File).where(File.user_id == user.id, File.course_id == course.id).order_by(File.created_at.desc())
+        sa.select(File)
+        .where(File.user_id == user.id, File.course_id == course.id, File.superseded_by_id.is_(None))
+        .order_by(File.created_at.desc())
     ).all()
     for file in files:
         if file.week_no is not None:
