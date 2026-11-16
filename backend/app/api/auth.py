@@ -3,7 +3,8 @@
 - POST   /api/auth/signup   가입(가입 코드 필요) 후 바로 로그인
 - POST   /api/auth/login    로그인. 쿠키(damoa_session)를 심는다
 - POST   /api/auth/logout   쿠키를 지운다
-- GET    /api/auth/me       로그인한 사용자와 eClass 연결 상태
+- GET    /api/auth/me       로그인한 사용자와 eClass 연결 상태(활동 기록은 로그인한 요청마다 하루 한 번, deps.get_current_user)
+- PUT    /api/auth/analytics 사용 통계(Amplitude) 보내기 동의·철회(11/16 결정: 기본 꺼짐)
 - PUT    /api/lms/token     내 eClass 액세스 토큰 저장(eClass에 한 번 물어 확인한 뒤 암호문으로)
 - DELETE /api/lms/token     저장한 토큰 지우기
 
@@ -26,6 +27,7 @@ from app.api.deps import (
     get_current_user,
     get_lms,
     get_secret,
+    note_active,
     lms_configured,
     session_lifetime,
 )
@@ -40,6 +42,7 @@ from app.domain.services.auth import (
     normalize_email,
     signup,
 )
+from app.domain.services.metrics import log_event
 from app.domain.services.token_box import encrypt_token
 from app.integrations.lms.base import LmsAuthError, LmsError
 
@@ -72,11 +75,24 @@ class LmsOut(BaseModel):
     last_synced_at: datetime | None
 
 
+class AnalyticsOut(BaseModel):
+    consent: bool | None  # None = 아직 묻지 않음
+    # 보낼 곳이 설정돼 있을 때만(Amplitude 브라우저 키는 공개 키). 없으면 화면은 아무것도 보내지 않는다
+    api_key: str | None
+    server_zone: str = "EU"  # 11/16 결정
+
+
 class MeOut(BaseModel):
     id: uuid.UUID
     email: str | None
     display_name: str
     lms: LmsOut
+    is_admin: bool  # 지표 화면(ADMIN_EMAILS)
+    analytics: AnalyticsOut
+
+
+class AnalyticsIn(BaseModel):
+    consent: bool
 
 
 class TokenIn(BaseModel):
@@ -117,8 +133,21 @@ def _lms_out(connection: LmsConnection) -> LmsOut:
     )
 
 
+def is_admin(user: User) -> bool:
+    return bool(user.email) and user.email.strip().lower() in settings.admin_emails
+
+
 def _me(user: User, connection: LmsConnection) -> MeOut:
-    return MeOut(id=user.id, email=user.email, display_name=user.display_name, lms=_lms_out(connection))
+    return MeOut(
+        id=user.id, email=user.email, display_name=user.display_name, lms=_lms_out(connection),
+        is_admin=is_admin(user),
+        analytics=AnalyticsOut(consent=user.analytics_consent, api_key=settings.AMPLITUDE_API_KEY),
+    )
+
+
+def _mark_active(session: Session, user: User) -> None:
+    # 로그인한 요청과 같은 방식(하루 한 번, 실패해도 로그인·가입은 그대로 성공, 11/16 검토)
+    note_active(session, user)
 
 
 @router.post("/auth/signup", response_model=MeOut, status_code=status.HTTP_201_CREATED)
@@ -131,6 +160,10 @@ def signup_route(
 ) -> MeOut:
     if not ip_throttle.take("signup:" + _client_ip(request)):
         raise _bad("시도가 너무 많습니다. 1분 뒤에 다시 해 주세요", status.HTTP_429_TOO_MANY_REQUESTS)
+    if normalize_email(body.email) in settings.admin_emails:
+        # 관리자 이메일은 가입으로 차지할 수 없다(이메일 확인이 없어 누가 먼저 가입하면 지표 화면을 보게 됨, 11/16 검토).
+        # 관리자는 먼저 가입한 뒤 ADMIN_EMAILS에 넣는다
+        raise _bad("이 이메일로는 가입할 수 없습니다")
     try:
         user = signup(
             session,
@@ -146,6 +179,7 @@ def signup_route(
         session.rollback()
         raise _bad(str(exc)) from None
     _set_cookie(response, user, secret)
+    _mark_active(session, user)
     _, connection = get_lms(user, session)
     return _me(user, connection)
 
@@ -169,6 +203,7 @@ def login_route(
         raise _bad(str(exc), status.HTTP_401_UNAUTHORIZED) from None
     throttle.succeeded(key)
     _set_cookie(response, user, secret)
+    _mark_active(session, user)
     _, connection = get_lms(user, session)
     return _me(user, connection)
 
@@ -192,7 +227,21 @@ def logout_route(
 
 @router.get("/auth/me", response_model=MeOut)
 def me_route(lms: tuple[User, LmsConnection] = Depends(get_lms)) -> MeOut:
-    return _me(*lms)
+    return _me(*lms)  # 활동 기록은 로그인한 요청마다(하루 한 번) deps.get_current_user가 남긴다
+
+
+@router.put("/auth/analytics", response_model=MeOut)
+def set_analytics_consent(
+    body: AnalyticsIn, session: Session = Depends(get_session), lms: tuple[User, LmsConnection] = Depends(get_lms)
+) -> MeOut:
+    """사용 통계 보내기 동의·철회. 언제 바꿨는지 남긴다(동의 기록)."""
+    user, connection = lms
+    if user.analytics_consent != body.consent:
+        user.analytics_consent = body.consent
+        user.analytics_consent_at = utcnow()
+        log_event(session, "privacy.analytics_consent", user_id=user.id, props={"consent": body.consent})
+        session.commit()
+    return _me(user, connection)
 
 
 @router.put("/lms/token", response_model=LmsOut)

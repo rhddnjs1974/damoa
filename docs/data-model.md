@@ -522,6 +522,8 @@ erDiagram
 
 11/16부터 쓰는 이름: `reuse.open`(지난 학기 과목·파일을 엶. 자료 재사용률의 바탕, `docs/timeline.md`), `portfolio.project_created`·`portfolio.profile_item_created`·`portfolio.public_enabled`·`portfolio.public_view`(`docs/portfolio.md`). `portfolio.public_view`는 방문자가 연 것이라 `user_id`가 NULL이다(M4 활동 사용자에 세지 않음).
 
+11/16 자료 재사용률(`docs/metrics.md`): `reuse.open`에 자료 번호 `ref_id`를 더하고, `reuse.artifact_open`(AI 결과물을 만든 다음 날 이후 다시 엶), `reuse.quiz_retry`(같은 결과물 두 번째 이상 채점), `reuse.portfolio_import`(과목 파일을 프로젝트에 넣음), `app.active`(로그인한 사용자의 그날 첫 요청, 하루 한 번), `privacy.analytics_consent`(사용 통계 동의·철회)를 쓴다. `users`에는 `analytics_consent`(NULL = 아직 묻지 않음)와 `analytics_consent_at`이 있다(마이그레이션 `f6a7b8c9d0e1`).
+
 ## 5. Canvas 응답 → 공통 모델
 
 인수인계 4.2에서 실제로 응답을 확인한 엔드포인트 기준입니다. 가운데 열은 어댑터가 돌려주는 LMS 중립 DTO(`app/integrations/lms/base.py`)이고, 동기화 서비스(`app/domain/services/`)가 DTO를 이 표대로 공통 모델에 넣습니다. "(문서 기준)"은 인수인계에 적히지 않았고 Canvas API 문서만 보고 적은 필드라 실측 확인이 필요합니다.

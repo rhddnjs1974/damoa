@@ -27,6 +27,7 @@ import {
 } from '../api/client.ts'
 import ExpiryAlerts from '../components/ExpiryAlerts.tsx'
 import SourceBadge from '../components/SourceBadge.tsx'
+import { usePending } from '../ui/pending.ts'
 
 const STATUS_LABEL: Record<string, string> = { PLANNED: '계획', IN_PROGRESS: '진행 중', COMPLETED: '완료', ARCHIVED: '보관' }
 
@@ -338,10 +339,19 @@ function ItemRow({ item, me }: { item: ProfileItem; me: Me }) {
       queryClient.invalidateQueries({ queryKey: ['profile-items'] }),
       queryClient.invalidateQueries({ queryKey: ['public-settings'] }),
     ])
-  const toggle = useMutation({ mutationFn: (pub: boolean) => patchProfileItem(item.id, { is_public: pub }), onSuccess: refresh })
+  const pending = usePending<boolean>()
+  const toggle = useMutation({
+    mutationFn: (pub: boolean) => patchProfileItem(item.id, { is_public: pub }),
+    onSuccess: refresh,
+    onSettled: () => pending.settle('pub'),
+  })
   const remove = useMutation({ mutationFn: () => deleteProfileItem(item.id), onSuccess: refresh })
   const unlink = useMutation({ mutationFn: () => unlinkEvidence(item.id), onSuccess: refresh })
-  const notify = useMutation({ mutationFn: (on: boolean) => patchProfileItem(item.id, { notify: on }), onSuccess: refresh })
+  const notify = useMutation({
+    mutationFn: (on: boolean) => patchProfileItem(item.id, { notify: on }),
+    onSuccess: refresh,
+    onSettled: () => pending.settle('notify'),
+  })
   const attach = useMutation({
     mutationFn: async (file: File) => {
       if (file.size > EVIDENCE_MAX) throw new Error('증빙 파일은 20MB까지 올릴 수 있습니다')
@@ -409,9 +419,12 @@ function ItemRow({ item, me }: { item: ProfileItem; me: Me }) {
             <input
               type="checkbox"
               aria-label={`${item.title} 만료 알림`}
-              checked={notify.isPending ? notify.variables : item.notify}
+              checked={pending.get('notify', item.notify)}
               disabled={notify.isPending}
-              onChange={(e) => notify.mutate(e.target.checked)}
+              onChange={(e) => {
+                pending.set('notify', e.target.checked)
+                notify.mutate(e.target.checked)
+              }}
             />{' '}
             알림
           </label>
@@ -420,9 +433,12 @@ function ItemRow({ item, me }: { item: ProfileItem; me: Me }) {
           <input
             type="checkbox"
             aria-label={`${item.title} 공개`}
-            checked={toggle.isPending ? toggle.variables : item.is_public}
+            checked={pending.get('pub', item.is_public)}
             disabled={toggle.isPending}
-            onChange={(e) => toggle.mutate(e.target.checked)}
+            onChange={(e) => {
+              pending.set('pub', e.target.checked)
+              toggle.mutate(e.target.checked)
+            }}
           />{' '}
           공개
         </label>
@@ -493,6 +509,7 @@ function ProfileTab() {
     affiliation: s?.affiliation ?? '',
   }
   type Values = { slug: string; headline: string; public_name: string; affiliation: string }
+  const pending = usePending<boolean>()
   const save = useMutation({
     mutationFn: (p: { enabled: boolean; values: Values; fromForm: boolean }) =>
       savePublicSettings({
@@ -506,6 +523,7 @@ function ProfileTab() {
       queryClient.setQueryData(['public-settings'], data)
       if (p.fromForm) setDraft(null)
     },
+    onSettled: () => pending.settle('enabled'),
   })
   // 스위치는 저장된 값으로만 켜고 끈다(처음 켤 때만 주소 칸의 값을 씀)
   const savedValues = (): Values =>
@@ -519,6 +537,7 @@ function ProfileTab() {
         queryClient.invalidateQueries({ queryKey: ['projects'] }),
         queryClient.invalidateQueries({ queryKey: ['public-settings'] }),
       ]),
+    onSettled: (_d, _e, p) => pending.settle(`project:${p.id}`),
   })
   const toggleItem = useMutation({
     mutationFn: (p: { id: string; pub: boolean }) => patchProfileItem(p.id, { is_public: p.pub }),
@@ -527,6 +546,7 @@ function ProfileTab() {
         queryClient.invalidateQueries({ queryKey: ['profile-items'] }),
         queryClient.invalidateQueries({ queryKey: ['public-settings'] }),
       ]),
+    onSettled: (_d, _e, p) => pending.settle(`item:${p.id}`),
   })
   if (settings.isPending) return <p className="placeholder">불러오는 중…</p>
   if (settings.error || !s) return <p className="status status-error">{settings.error?.message}</p>
@@ -547,9 +567,12 @@ function ProfileTab() {
               type="checkbox"
               role="switch"
               aria-label="공개 링크"
-              checked={save.isPending ? save.variables.enabled : s.is_enabled}
+              checked={pending.get('enabled', s.is_enabled)}
               disabled={save.isPending}
-              onChange={(e) => save.mutate({ enabled: e.target.checked, values: savedValues(), fromForm: !s.slug })}
+              onChange={(e) => {
+                pending.set('enabled', e.target.checked)
+                save.mutate({ enabled: e.target.checked, values: savedValues(), fromForm: !s.slug })
+              }}
             />{' '}
             {s.is_enabled ? '켜짐' : '꺼짐'}
           </label>
@@ -618,9 +641,12 @@ function ProfileTab() {
               <label className="check">
                 <input
                   type="checkbox"
-                  checked={toggleProject.isPending && toggleProject.variables.id === p.id ? toggleProject.variables.pub : p.is_public}
+                  checked={pending.get(`project:${p.id}`, p.is_public)}
                   disabled={toggleProject.isPending}
-                  onChange={(e) => toggleProject.mutate({ id: p.id, pub: e.target.checked })}
+                  onChange={(e) => {
+                    pending.set(`project:${p.id}`, e.target.checked)
+                    toggleProject.mutate({ id: p.id, pub: e.target.checked })
+                  }}
                 />{' '}
                 {p.title} <span className="muted">{p.kind_label}</span>
                 {p.status === 'ARCHIVED' && p.is_public && <span className="muted"> (보관 중이라 공개 화면에 나오지 않음)</span>}
@@ -636,9 +662,12 @@ function ProfileTab() {
               <label className="check">
                 <input
                   type="checkbox"
-                  checked={toggleItem.isPending && toggleItem.variables.id === i.id ? toggleItem.variables.pub : i.is_public}
+                  checked={pending.get(`item:${i.id}`, i.is_public)}
                   disabled={toggleItem.isPending}
-                  onChange={(e) => toggleItem.mutate({ id: i.id, pub: e.target.checked })}
+                  onChange={(e) => {
+                    pending.set(`item:${i.id}`, e.target.checked)
+                    toggleItem.mutate({ id: i.id, pub: e.target.checked })
+                  }}
                 />{' '}
                 {i.title}
                 {i.score && ` ${i.score}`} <span className="muted">{i.kind_label}</span>

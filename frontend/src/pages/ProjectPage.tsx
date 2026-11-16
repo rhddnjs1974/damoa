@@ -19,6 +19,7 @@ import {
   type ProjectStatus,
 } from '../api/client.ts'
 import SourceBadge from '../components/SourceBadge.tsx'
+import { usePending } from '../ui/pending.ts'
 
 const STATUSES: { value: ProjectStatus; label: string }[] = [
   { value: 'PLANNED', label: '계획' },
@@ -27,7 +28,7 @@ const STATUSES: { value: ProjectStatus; label: string }[] = [
   { value: 'ARCHIVED', label: '보관(공개 화면에서 뺌)' },
 ]
 
-function useSave(project: ProjectDetail) {
+function useSave(project: ProjectDetail, onSettled?: (patch: ProjectPatch) => void) {
   const queryClient = useQueryClient()
   return useMutation({
     scope: { id: `project-${project.id}` },
@@ -37,6 +38,7 @@ function useSave(project: ProjectDetail) {
       void queryClient.invalidateQueries({ queryKey: ['projects'] })
       void queryClient.invalidateQueries({ queryKey: ['public-settings'] })
     },
+    onSettled: (_d, _e, patch) => onSettled?.(patch),
   })
 }
 
@@ -235,6 +237,9 @@ function ProjectView({ project }: { project: ProjectDetail }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const save = useSave(project)
+  const pending = usePending<boolean>()
+  // 공개 체크는 따로(저장이 끝나면 표시값을 지운다. 제목 등 다른 저장과 같은 범위라 차례로 돈다)
+  const savePublic = useSave(project, () => pending.settle('public'))
   const terms = useQuery({ queryKey: ['terms'], queryFn: getTerms })
   const remove = useMutation({
     mutationFn: () => deleteProject(project.id),
@@ -267,8 +272,11 @@ function ProjectView({ project }: { project: ProjectDetail }) {
         <label className="check">
           <input
             type="checkbox"
-            checked={save.isPending && save.variables?.is_public !== undefined ? save.variables.is_public : project.is_public}
-            onChange={(e) => save.mutate({ is_public: e.target.checked })}
+            checked={pending.get('public', project.is_public)}
+            onChange={(e) => {
+              pending.set('public', e.target.checked)
+              savePublic.mutate({ is_public: e.target.checked })
+            }}
           />{' '}
           공개 프로필에 보이기
         </label>

@@ -16,7 +16,7 @@
 
 ## 0. 한눈에 보기
 
-- **직접 의존성 27개가 전부 MIT·BSD·Apache-2.0입니다(cryptography는 Apache-2.0 OR BSD-3-Clause 중 선택).** 백엔드 런타임 12, 백엔드 개발 2, 프론트 런타임 5, 프론트 개발 8입니다(11/14 pypdf, 11/15 cryptography·vercel-blob·@vercel/blob·@playwright/test, 11/16 anthropic 추가).
+- **직접 의존성 28개가 전부 MIT·BSD·Apache-2.0입니다(cryptography는 Apache-2.0 OR BSD-3-Clause 중 선택).** 백엔드 런타임 12, 백엔드 개발 2, 프론트 런타임 6, 프론트 개발 8입니다(11/14 pypdf, 11/15 cryptography·vercel-blob·@vercel/blob·@playwright/test, 11/16 anthropic·@amplitude/analytics-browser 추가).
 - 간접 의존성까지 합치면 Python 54개(런타임 45, 개발 전용 9), npm 런타임 42개입니다(11/15 기준). npm 개발용까지 합친 수는 `docs/licenses/npm-all.json`에 있습니다. npm은 package-lock 기준이며 다른 OS용 바이너리를 포함합니다.
   - 허용 목록 밖은 **MPL-2.0 두 종류**뿐입니다. 하나는 `certifi`(백엔드 런타임, 간접)이고 다른 하나는 `lightningcss`(프론트 빌드 도구, 간접)입니다. 검토 사유는 3.1, 3.2절에 있습니다.
 - 사용자 브라우저로 배포되는 프론트 런타임 패키지 11개는 **전부 MIT**입니다. 번들에는 빌드 도구가 넣는 작은 코드 조각(vite의 modulepreload 폴리필, rolldown의 CommonJS 런타임 도우미)도 들어가며 이것도 MIT입니다(3.4절).
@@ -102,6 +102,7 @@
 | react-router-dom | 7.18.5 | MIT | 가능 | 화면 이동 | 런타임 (번들 포함) |
 | @tanstack/react-query | 5.105.0 | MIT | 가능 | 서버 데이터 캐시 | 런타임 (번들 포함) |
 | @vercel/blob | 2.8.2 | Apache-2.0 | 가능 | 배포 서버에서 브라우저가 Vercel Blob에 파일을 바로 올림(`upload()`만 화면 번들에 들어감). 업로드 토큰은 백엔드가 같은 형식으로 만든다. 11/15 추가. 하위 의존성 `zod`는 메모리 고갈 취약점(GHSA-mrhx-c7xc-m3w5) 때문에 `package.json` overrides로 4.6.7에 고정 | 런타임 |
+| @amplitude/analytics-browser | 2.49.0 | MIT | 가능 | 사용 통계(기능 사용량, 11/16 결정: Amplitude, EU 서버, 동의한 사용자만). lite 빌드(`@amplitude/analytics-browser/lite`)만 쓰고, 동의하기 전에는 불러오지도 않는 별도 조각으로 빌드됨. 2026-10-30 배포본(2주 규칙. 2.49.1은 11/02 23:19 UTC 배포라 한국 시각으로 14일이 안 돼 제외). 하위 의존성 15개 MIT·Apache-2.0(web-vitals)·0BSD(tslib). 범위로 적힌 `tslib`·`@amplitude/analytics-connector`는 `package.json` overrides로 2.9.1·1.7.0에 고정(둘 다 2주 규칙을 지키는 가장 새 판) | 런타임 |
 | vite | 8.3.5 | MIT | 가능 | 개발 서버·빌드 | 개발 |
 | @vitejs/plugin-react | 6.1.2 | MIT | 가능 | Vite React 플러그인 | 개발 |
 | typescript | 7.0.2 | Apache-2.0 | 가능 | 타입 검사 | 개발 |
@@ -131,7 +132,7 @@
 | Python 런타임 | 45 (직접 12 + 간접 33) | MIT 21, BSD-3-Clause 13, Apache-2.0 4, Apache-2.0 AND BSD-3-Clause 1, Apache-2.0 OR BSD-3-Clause 1, MIT OR Apache-2.0 1, MIT-0 2, PSF-2.0 1, **MPL-2.0 1 (certifi)** |
 | Python 개발 전용 | 9 (직접 2 + 간접 7) | MIT 5, BSD-3-Clause 2, BSD-2-Clause 1, Apache-2.0 OR BSD-2-Clause 1 |
 | Python 기타 | 1 | pip 26.2.2 MIT (venv 설치 도구) |
-| npm 런타임 | 42 (직접 5 + 간접 37) | MIT 34, Apache-2.0 5, ISC 3 (11/15 @vercel/blob 추가) |
+| npm 런타임 | 58 (직접 6 + 간접 52) | MIT 48, Apache-2.0 6, ISC 3, 0BSD 1 (11/15 @vercel/blob, 11/16 @amplitude/analytics-browser 추가) |
 | npm 개발 | 88 (직접 8 + 간접 80) | MIT 49, Apache-2.0 25, ISC 1, BSD-3-Clause 1, **MPL-2.0 12 (lightningcss와 OS별 바이너리)** |
 
 npm 개발 88개는 이 PC에 설치된 26개와 다른 OS용 선택 바이너리 62개를 합친 수입니다(11/15 @playwright/test와 하위 2개 추가). 62개는 package-lock.json의 license 필드로 확인했습니다.
@@ -291,6 +292,16 @@ npm 런타임 간접 의존성은 11/14까지 `@tanstack/query-core`, `react-rou
   - 프로토타입은 팀원 본인 계정의 토큰이나 세션만 씁니다. 값은 `backend/.env`에 두고 커밋하지 않습니다.
   - 정식 서비스로 가려면 중앙대 관리자의 developer key와 OAuth2가 필요합니다(인수인계 4.5).
   - LLM이 Canvas 데이터를 다루게 되면 §2E에 따라 사용자에게 고지해야 합니다.
+
+#### Amplitude (사용 통계, 11/16 결정)
+
+- **형태**: 외부 분석 서비스. 화면에 넣는 SDK `@amplitude/analytics-browser`는 MIT(2.2절), 서비스 자체는 Amplitude 이용 약관을 따릅니다.
+- **요금**: 무료 요금제 월 200만 이벤트, EU 데이터 센터를 무료 요금제에서도 고를 수 있음(<https://amplitude.com/pricing>, 2026-11-16 확인).
+- **다모아의 사용 방식**
+  - 동의한 사용자만 보냅니다(기본 꺼짐). 보내는 것: 화면 이름(주소의 번호·검색어를 지운 것), 쓴 기능 종류, 다모아 사용자 번호, 브라우저 종류.
+  - IP 주소를 보내지 않게(`trackingOptions.ipAddress: false`), 입력 칸·클릭 자동 수집과 Amplitude 쪽 원격 설정을 끔.
+  - 브라우저 키는 공개 키입니다(Amplitude 문서: 받아들이는 데만 쓰는 범위). 배포 설정 `AMPLITUDE_API_KEY`에 넣고, 비우면 아무것도 보내지 않습니다.
+  - 자료 재사용률은 Amplitude가 아니라 다모아 DB에서 계산합니다(`docs/metrics.md`).
 
 #### LearningX API (Xinics)
 

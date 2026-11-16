@@ -216,10 +216,10 @@ export function getPreview(fileId: string): Promise<Preview> {
   return fetchJson(`/api/files/${fileId}/preview`)
 }
 
-export type ReuseKind = 'course' | 'file' | 'related'
-export type ReuseVia = 'timeline' | 'course' | 'related' | 'search' | 'home'
+export type ReuseKind = 'course' | 'file' | 'related' | 'artifact'
+export type ReuseVia = 'timeline' | 'course' | 'related' | 'search' | 'home' | 'tools'
 
-// 지난 학기 자료를 열었다는 기록(자료 재사용률 바탕). 화면 이동을 막지 않게 기다리지 않는다
+// 지난 학기 자료·AI 결과물을 다시 열었다는 기록(자료 재사용률 바탕, 셀지는 서버가 정함). 화면 이동을 막지 않게 기다리지 않는다
 export function recordReuse(kind: ReuseKind, id: string, via: ReuseVia): void {
   void fetch('/api/reuse', {
     method: 'POST',
@@ -438,6 +438,13 @@ export type Me = {
   email: string | null
   display_name: string
   lms: LmsState
+  is_admin: boolean // 지표 화면(배포 설정 ADMIN_EMAILS)
+  // 사용 통계(Amplitude, 11/16 결정: 기본 꺼짐·동의해야 보냄). consent null = 아직 묻지 않음, api_key null = 받을 곳 없음
+  analytics: { consent: boolean | null; api_key: string | null; server_zone: string }
+}
+
+export function setAnalyticsConsent(consent: boolean): Promise<Me> {
+  return fetchJson('/api/auth/analytics', jsonInit('PUT', { consent }))
 }
 
 const jsonInit = (method: string, body: unknown): RequestInit => ({
@@ -849,3 +856,27 @@ export const patchArtifact = (id: string, body: { title?: string; data?: unknown
 export const deleteArtifact = (id: string): Promise<void> => fetchJson(`/api/artifacts/${id}`, { method: 'DELETE' })
 export const recordAttempt = (id: string, total: number, correct: number): Promise<void> =>
   fetchJson(`/api/artifacts/${id}/attempts`, jsonInit('POST', { total, correct, details: [] }))
+
+// ---------------------------------------------------------------------------
+// 지표 화면(11/16 결정: 관리자만, 서비스 전체 집계)
+// ---------------------------------------------------------------------------
+
+export type ReuseBehavior = 'past_material' | 'artifact_reopen' | 'quiz_retry' | 'portfolio_import'
+
+export type ReuseWindow = {
+  start: string
+  end: string
+  active_users: number
+  reuse_users: number
+  user_rate: number | null
+  reused_materials: number
+  eligible_materials: number
+  material_rate: number | null
+  behaviors: { behavior: ReuseBehavior; events: number; users: number }[]
+}
+
+export type ReuseMetric = { days: number; summary: ReuseWindow; weeks: ReuseWindow[] }
+
+export function getReuseMetric(days: 7 | 30 | 90): Promise<ReuseMetric> {
+  return fetchJson(`/api/metrics/reuse?days=${days}`)
+}

@@ -46,6 +46,7 @@ from app.domain.models import (
     utcnow,
 )
 from app.domain.services.metrics import log_event
+from app.domain.services.reuse import REUSE_PORTFOLIO, past_term, user_terms
 from app.domain.services.portfolio import (
     DEFAULT_NOTIFY_DAYS,
     TEMPLATES,
@@ -414,6 +415,13 @@ def add_project_file(
         session.add(ProjectFile(project_id=project.id, file_id=file.id, position=(last or 0) + 1))
         project.updated_at = utcnow()
         try:
+            session.flush()  # 같은 파일을 동시에 두 번 넣으면 여기서 걸린다(기록보다 먼저, 11/16 검토)
+            if file.course_id is not None:
+                # 과목 자료를 포트폴리오로 가져오면 재사용(11/16 결정: 학기 무관). 지난 학기인지도 함께 남긴다
+                past = past_term(user_terms(session, user.id), file.term_id)
+                log_event(session, REUSE_PORTFOLIO, user_id=user.id,
+                          props={"origin": str(file.origin), "past": past is not None,
+                                 "semesters_ago": past.semesters_ago if past else None, "ref_id": str(file.id)})
             session.commit()
         except IntegrityError:  # 같은 파일을 동시에 두 번 누름
             session.rollback()

@@ -4,6 +4,7 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { track } from '../analytics.ts'
 import {
   generateArtifact,
   getAiSources,
@@ -93,11 +94,13 @@ function Maker({ menu }: { menu: Menu }) {
         note_keys: menu === 'compare' ? [...notes] : [],
         count,
       }),
-    onSuccess: () =>
-      Promise.all([
+    onSuccess: (a) => {
+      track('ai_generate', { tool: a.tool ?? menu }) // 만든 결과의 도구(만드는 중에 모양을 바꿔도 맞게)
+      return Promise.all([
         queryClient.invalidateQueries({ queryKey: ['ai-status'] }),
         queryClient.invalidateQueries({ queryKey: ['artifacts'] }),
-      ]),
+      ])
+    },
     onError: () => void queryClient.invalidateQueries({ queryKey: ['ai-status'] }),
   })
   // 교차분석은 한 자료를 강의안과 내 필기에 함께 고를 수 없다(한쪽에서 고르면 다른 쪽에서 빠짐)

@@ -24,6 +24,7 @@ from app.db import SessionLocal, get_session
 from app.domain.models import ConnectionStatus, LmsConnection, User
 from app.domain.models import LmsProvider as DbLmsProvider
 from app.domain.services.auth import read_session_token
+from app.domain.services.reuse import kst_date, mark_active
 from app.domain.services.token_box import TokenBoxError, decrypt_token
 from app.integrations.lms.base import LmsAdapter, LmsAuthError, LmsProvider
 from app.integrations.lms.registry import get_adapter
@@ -72,7 +73,28 @@ def get_current_user(
     user = session.get(User, parsed[0]) if parsed is not None else None
     if user is None or not user.password_hash or parsed is None or parsed[1] != (user.session_epoch or 0):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail={"message": "로그인이 필요합니다"})
+    note_active(session, user)
     return user
+
+
+# 이 프로세스에서 오늘(한국 날짜) 활동 기록을 이미 확인한 사용자. 요청마다 DB를 묻지 않게(하루 한 번)
+_active_seen: dict[object, object] = {}
+
+
+def note_active(session: Session, user: User) -> None:
+    """로그인한 요청이면 하루 한 번 app.active(재사용률 분모). 탭을 며칠 열어 두고 둘러보기만 해도 세게(11/16 검토).
+    기록 실패는 요청을 막지 않는다."""
+    from app.domain.models import utcnow
+
+    today = kst_date(utcnow())
+    if _active_seen.get(user.id) == today:
+        return
+    try:
+        if mark_active(session, user):
+            session.commit()
+        _active_seen[user.id] = today
+    except Exception:  # noqa: BLE001  (지표 기록 때문에 화면이 실패하지 않게)
+        session.rollback()
 
 
 def get_lms(user: User = Depends(get_current_user), session: Session = Depends(get_session)) -> tuple[User, LmsConnection]:

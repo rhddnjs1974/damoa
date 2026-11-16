@@ -475,9 +475,10 @@ def test_reuse_logs_only_past_term_material(client: TestClient, session: Session
     assert client.post("/api/reuse", json={"kind": "file", "id": str(f["pdf"].id), "via": "course"}).status_code == 204
     client.post("/api/reuse", json={"kind": "course", "id": str(c["ml"].id)})  # 이번 학기: 남기지 않음
     client.post("/api/reuse", json={"kind": "course", "id": str(c["locked"].id)})  # 학기 모름: 남기지 않음
-    rows = session.scalars(sa.select(EventLog).order_by(EventLog.created_at)).all()
+    rows = session.scalars(sa.select(EventLog).where(EventLog.name != "app.active").order_by(EventLog.created_at)).all()
     assert [r.name for r in rows] == ["reuse.open", "reuse.open"]
-    assert rows[0].props == {"kind": "course", "via": "timeline", "term_year": 2021, "semesters_ago": 11}
+    assert rows[0].props == {"kind": "course", "via": "timeline", "term_year": 2021, "semesters_ago": 11,
+                            "ref_id": str(c["linalg"].id)}
     assert rows[1].props["origin"] == "LMS_SUBMISSION"
     assert client.post("/api/reuse", json={"kind": "file", "id": str(uuid.uuid4())}).status_code == 404
 

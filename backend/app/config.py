@@ -55,6 +55,11 @@ class Settings(BaseSettings):
     AI_DAILY_CALLS: int = 20
     AI_MONTHLY_BUDGET_USD: float = 20.0
 
+    # 지표 화면을 볼 수 있는 사람(쉼표로 구분한 이메일). 11/16 결정: 지표 화면은 관리자만
+    ADMIN_EMAILS: str = ""
+    # Amplitude 브라우저 키(공개 키라 화면에 내려 줌, 11/16 결정: EU 서버). 비우면 사용 통계를 보내지 않는다
+    AMPLITUDE_API_KEY: str | None = None
+
     @field_validator("DATABASE_URL")
     @classmethod
     def normalize_database_url(cls, value: str) -> str:
@@ -88,8 +93,12 @@ class Settings(BaseSettings):
 
         return self.APP_ENV.strip().lower() == "production" or bool(os.environ.get("VERCEL"))
 
+    @property
+    def admin_emails(self) -> frozenset[str]:
+        return frozenset(e.strip().lower() for e in self.ADMIN_EMAILS.split(",") if e.strip())
+
     @field_validator("CANVAS_ACCESS_TOKEN", "CANVAS_SESSION_COOKIE", "LLM_MODEL", "SECRET_KEY", "SIGNUP_CODE", "CRON_SECRET",
-                     "ANTHROPIC_API_KEY")
+                     "ANTHROPIC_API_KEY", "AMPLITUDE_API_KEY")
     @classmethod
     def empty_to_none(cls, value: str | None) -> str | None:
         # .env에 "KEY=" 처럼 비워 두면 None으로 취급

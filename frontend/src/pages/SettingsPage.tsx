@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { deleteLmsToken, saveLmsToken, type Me } from '../api/client.ts'
 import SyncPanel from '../components/SyncPanel.tsx'
+import { AnalyticsCard } from '../components/AnalyticsConsent.tsx'
 
 // 설정: 내 eClass 토큰(각자 자기 데이터, 11/15 결정)과 동기화
 function TokenCard({ me }: { me: Me }) {
@@ -89,6 +90,7 @@ function SettingsPage({ me }: { me: Me }) {
       </div>
       <TokenCard me={me} />
       <SyncPanel />
+      <AnalyticsCard me={me} />
     </div>
   )
 }

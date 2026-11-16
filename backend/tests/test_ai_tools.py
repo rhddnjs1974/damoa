@@ -139,7 +139,7 @@ def test_generate_vocab_saves_artifact_and_logs_cost(
     assert call["json_schema"]["properties"]["cards"] and call["effort"] == "medium"
     log = session.scalars(sa.select(AiUsageLog)).one()
     assert (log.feature, log.success, log.cost_usd) == ("tool.vocab", True, Decimal("0.008000"))  # 1000×4 + 200×20
-    assert session.scalars(sa.select(EventLog.name)).all() == ["artifact.created"]
+    assert session.scalars(sa.select(EventLog.name).where(EventLog.name != "app.active")).all() == ["artifact.created"]
     st = client.get("/api/ai/status").json()
     assert st["used_today"] == 1 and abs(st["spent_month_usd"] - 0.008) < 1e-9
 

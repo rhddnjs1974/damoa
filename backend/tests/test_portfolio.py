@@ -119,7 +119,9 @@ def test_project_from_template_progress_links_and_outputs(api: TestClient, sessi
     assert [x["title"] for x in api.get("/api/projects").json()] == ["캡스톤 다모아"]
     assert api.delete(f"/api/projects/{pid}").status_code == 204
     assert session.get(File, course["sub_file"].id) is not None  # 파일은 남는다
-    assert session.scalars(sa.select(EventLog.name)).all() == ["portfolio.project_created"]
+    # 과목 파일을 가져오면 재사용 기록(11/16)
+    assert session.scalars(sa.select(EventLog.name).where(EventLog.name != "app.active")).all() == [
+        "portfolio.project_created", "reuse.portfolio_import"]
 
 
 def test_other_users_project_and_course_are_hidden(api: TestClient, session: Session, course: dict[str, Any]) -> None:

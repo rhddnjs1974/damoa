@@ -15,6 +15,9 @@ import SimilarPage from './pages/SimilarPage.tsx'
 import TimelinePage from './pages/TimelinePage.tsx'
 import ToolPage from './pages/ToolPage.tsx'
 import ArtifactPage from './pages/ArtifactPage.tsx'
+import MetricsPage from './pages/MetricsPage.tsx'
+import { resetAnalytics, track } from './analytics.ts'
+import { AnalyticsBridge, ConsentBanner } from './components/AnalyticsConsent.tsx'
 import { colorOf, courseColors, useThisMonthDashboard } from './ui/format.ts'
 import { isFileDrag, useUpload } from './upload/state.ts'
 import { UploadProvider } from './upload/UploadContext.tsx'
@@ -48,7 +51,10 @@ function EclassCard({ me }: { me: Me }) {
   const run = sync.data?.run
   const running = run?.status === 'RUNNING'
   const start = useMutation({
-    mutationFn: () => startSync('current_term'),
+    mutationFn: () => {
+      track('sync_start')
+      return startSync('current_term')
+    },
     onMutate: () => {
       window.setTimeout(() => void queryClient.invalidateQueries({ queryKey: ['sync'] }), 700)
     },
@@ -128,6 +134,15 @@ function Sidebar({ me }: { me: Me }) {
           {item.label}
         </NavLink>
       ))}
+      {me.is_admin && (
+        <>
+          <div className="nav-group">관리</div>
+          <NavLink to="/metrics" className="nav-link">
+            <span className="nav-icon">%</span>
+            지표
+          </NavLink>
+        </>
+      )}
       {courses.length > 0 && <div className="nav-group">내 수강 과목</div>}
       {courses.map((c) => (
         <NavLink key={c.id} to={`/courses/${c.id}`} className="nav-link" style={{ '--cc': colorOf(colors, c.id) } as CSSProperties}>
@@ -194,6 +209,7 @@ function Topbar({ me }: { me: Me }) {
   const out = useMutation({
     mutationFn: logout,
     onSuccess: () => {
+      resetAnalytics()
       navigate('/')
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' })
       queryClient.setQueryData(['me'], null)
@@ -274,6 +290,8 @@ function Shell({ me }: { me: Me }) {
           <Sidebar me={me} />
           <div className="main">
             <Topbar me={me} />
+            <AnalyticsBridge me={me} />
+            <ConsentBanner me={me} />
             <Routes>
               <Route path="/" element={<HomePage me={me} />} />
               <Route path="/courses" element={<TimelinePage />} />
@@ -285,6 +303,7 @@ function Shell({ me }: { me: Me }) {
               <Route path="/portfolio/projects/:projectId" element={<ProjectPage />} />
               <Route path="/tools/:tool" element={<ToolPage />} />
               <Route path="/artifacts/:artifactId" element={<ArtifactPage />} />
+              <Route path="/metrics" element={<MetricsPage me={me} />} />
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </div>

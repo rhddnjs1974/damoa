@@ -124,6 +124,14 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
 
 11/16 운영에서 `vercel crons run`으로 한 번 실행(최재원 요청): 응답 200, 대상 1명(eClass 토큰을 저장한 사용자), 1명 모두 "20시간 안에 동기화함"으로 건너뜀, 0.2초. 그래서 실제 eClass 호출까지는 이 실행으로 확인되지 않았다. 운영 기록은 `vercel logs https://damoa-bice.vercel.app --since 1h --json`으로 보인다(주소 없이 `vercel logs`만 하면 "기록 없음"으로 나옴).
 
+## 지표 화면과 사용 통계(11/16)
+
+배포 설정(Vercel 환경 변수)에 넣는다. 둘 다 비워 두면 지표 화면은 아무도 볼 수 없고, 사용 통계는 보내지 않는다(`docs/metrics.md`).
+
+- `ADMIN_EMAILS`: 지표 화면(`/metrics`)을 볼 사람의 이메일, 쉼표로 구분. 대소문자는 가리지 않는다
+- `AMPLITUDE_API_KEY`: Amplitude 프로젝트(EU 데이터 센터)의 브라우저 키. 공개 키라 화면에 내려 주지만 저장소에는 적지 않는다. 운영 프로젝트에만 넣고 스테이징에는 넣지 않는다(시험 계정의 기록이 섞이지 않게)
+- 새 마이그레이션 `f6a7b8c9d0e1`(사용자 표에 동의 칸 2개)은 배포 서버가 뜰 때 자동으로 올라간다
+
 ## 아직 확인하지 못한 것
 
 - GitHub 자동 배포: Vercel 계정에 GitHub 로그인 연결이 없어 연결하지 못함. 지금은 `vercel deploy --prod`로 올린다

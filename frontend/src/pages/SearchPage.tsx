@@ -4,6 +4,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Fragment, useEffect, type MouseEvent, type ReactNode } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { track } from '../analytics.ts'
 import { fileContentUrl, recordReuse, recordSearchClick, searchAll, type SearchHit, type SearchKind } from '../api/client.ts'
 
 const TRY_IDLE_MS = 10 * 60 * 1000 // 10분 동안 아무것도 안 하면 새 시도로 본다
@@ -119,7 +120,11 @@ function SearchPage() {
   // 저장해 둔 결과와 기록을 다시 쓴다(새 행이 생겨 실패로 쌓이지 않게. 11/16 검토). 새 검색·탭 바꾸기는 새 항목이다
   const result = useQuery({
     queryKey: ['search', q, kind, location.key],
-    queryFn: () => searchAll(q, kind, sessionKey()),
+    queryFn: async () => {
+      const r = await searchAll(q, kind, sessionKey())
+      track('search', { kind: kind ?? 'all' }) // 검색어는 보내지 않는다
+      return r
+    },
     enabled: q.length > 0,
     staleTime: Infinity,
     gcTime: 30 * 60 * 1000,

@@ -1,13 +1,14 @@
 // 산출물 보기·고치기·풀기(C안, 11/16). AI가 만든 결과는 사용자가 고칠 수 있고(고친 표시가 남음),
 // 단어장 퀴즈와 빈칸·예상문제는 이 화면에서 규칙으로 채점한다(AI를 다시 부르지 않음).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   deleteArtifact,
   getArtifact,
   patchArtifact,
   recordAttempt,
+  recordReuse,
   type ArtifactItem,
   type CompareData,
   type FlowData,
@@ -16,6 +17,7 @@ import {
   type SummaryData,
   type VocabData,
 } from '../api/client.ts'
+import { track } from '../analytics.ts'
 
 const TOOL_LABEL: Record<string, string> = {
   vocab: '플래시 단어장',
@@ -489,6 +491,10 @@ function ArtifactView({ a }: { a: ArtifactItem }) {
   const [title, setTitle] = useState(a.title)
   const [version, setVersion] = useState(0) // 내용을 저장할 때만 보기를 새로 그린다
   const tool = a.tool ?? 'vocab'
+  // 다시 열기 기록(자료 재사용률). 화면을 열 때 한 번, 만든 날 바로 열린 것은 서버가 세지 않는다
+  useEffect(() => {
+    recordReuse('artifact', a.id, 'tools')
+  }, [a.id])
   const save = useMutation({
     mutationFn: (body: { data: unknown }) => patchArtifact(a.id, body),
     onSuccess: (next) => {
@@ -515,7 +521,10 @@ function ArtifactView({ a }: { a: ArtifactItem }) {
   })
   const attempt = useMutation({
     mutationFn: (p: { total: number; correct: number }) => recordAttempt(a.id, p.total, p.correct),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['artifact', a.id] }),
+    onSuccess: () => {
+      track('quiz_graded', { tool })
+      void queryClient.invalidateQueries({ queryKey: ['artifact', a.id] })
+    },
   })
   const onAttempt = (total: number, correct: number) => attempt.mutate({ total, correct })
   const data = a.content.data

@@ -2836,3 +2836,77 @@ button.danger {
   font-size: 12px;
   font-weight: 700;
 }
+
+/* 사용 통계 동의(11/16) */
+.consent-banner {
+  margin: 16px 24px 0;
+  padding: 16px 20px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+
+.consent-banner h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.consent-list {
+  margin: 8px 0 12px;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.consent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 지표 화면(11/16, 관리자만) */
+.metric-period {
+  margin-bottom: 12px;
+}
+
+.metric-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.metric-card {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.metric-label {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.metric-value {
+  margin: 4px 0;
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.metric-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.metric-table th,
+.metric-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.metric-table td {
+  font-variant-numeric: tabular-nums;
+}

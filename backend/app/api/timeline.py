@@ -30,6 +30,7 @@ from app.config import settings
 from app.db import get_session
 from app.domain.curriculum import Curriculum, load_curriculum
 from app.domain.models import (
+    Artifact,
     Assignment,
     Course,
     File,
@@ -45,6 +46,7 @@ from app.domain.models import (
 )
 from app.domain.normalize import UNKNOWN_TERM_SORT_KEY, pick_current_term
 from app.domain.services.metrics import log_event
+from app.domain.services.reuse import REUSE_ARTIFACT, REUSE_OPEN, kst_date, past_term
 from app.domain.services.submission_files import (
     MAX_TEXT_FETCH_BYTES,
     MAX_ZIP_FETCH_BYTES,
@@ -583,9 +585,9 @@ def _eclass_redirect(
 
 
 class ReuseIn(BaseModel):
-    kind: Literal["course", "file", "related"]
+    kind: Literal["course", "file", "related", "artifact"]
     id: uuid.UUID
-    via: Literal["timeline", "course", "related", "search", "home"] = "timeline"
+    via: Literal["timeline", "course", "related", "search", "home", "tools"] = "timeline"
 
 
 @router.post("/reuse", status_code=status.HTTP_204_NO_CONTENT)
@@ -594,33 +596,39 @@ def record_reuse(
     session: Session = Depends(get_session),
     lms: tuple[User, LmsConnection] = Depends(get_lms),
 ) -> None:
-    """지난 학기 자료를 열 때 한 줄. 이번 학기 것이면 남기지 않는다. 지표 정의는 아직(docs/timeline.md)."""
+    """자료 재사용률 바탕 기록(정의는 app/domain/services/reuse.py, docs/metrics.md).
+
+    - 과목·파일: 지난 학기 것을 열 때만 reuse.open. 이번 학기·학기 모름은 남기지 않는다
+    - AI 결과물: 만든 날(한국 날짜) 다음 날 이후에 열 때만 reuse.artifact_open(만든 직후 자동으로 열리는 것은 제외)
+    """
     user, _ = lms
+    if body.kind == "artifact":
+        artifact = session.get(Artifact, body.id)
+        if artifact is None or artifact.user_id != user.id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "산출물이 없습니다"})
+        days = (kst_date(utcnow()) - kst_date(artifact.created_at)).days
+        if days < 1:
+            return
+        content = artifact.content if isinstance(artifact.content, dict) else {}
+        log_event(session, REUSE_ARTIFACT, user_id=user.id,
+                  props={"kind": "artifact", "via": body.via, "tool": content.get("tool"), "days_since": days,
+                         "ref_id": str(artifact.id)})
+        session.commit()
+        return
     if body.kind == "file":
         file = _own_file(session, user, body.id)
         term_id, origin = file.term_id, str(file.origin)
     else:
         course = _own_course(session, user, body.id)
         term_id, origin = course.term_id, None
-    terms = session.scalars(sa.select(Term).where(Term.user_id == user.id)).all()
-    current = _current_term_id(terms)
-    term = next((t for t in terms if t.id == term_id), None)
-    current_sort = next((t.sort_key for t in terms if t.id == current), None)
-    if term is None or current_sort is None or term.id == current or term.sort_key >= current_sort:
+    past = past_term(session.scalars(sa.select(Term).where(Term.user_id == user.id)).all(), term_id)
+    if past is None:
         return  # 이번 학기·학기 모름은 '다시 꺼내 씀'이 아니다
     props: dict[str, object] = {
-        "kind": body.kind, "via": body.via, "term_year": term.year,
-        "semesters_ago": _semesters_between(term, next(t for t in terms if t.id == current)),
+        "kind": body.kind, "via": body.via, "term_year": past.term.year, "semesters_ago": past.semesters_ago,
+        "ref_id": str(body.id),  # 11/16부터: 자료 기준 재사용률(같은 자료를 여러 번 열어도 하나로)
     }
     if origin is not None:
         props["origin"] = origin
-    log_event(session, "reuse.open", user_id=user.id, props=props)
+    log_event(session, REUSE_OPEN, user_id=user.id, props=props)
     session.commit()
-
-
-def _semesters_between(old: Term, new: Term) -> int | None:
-    """정규 학기 기준으로 몇 학기 전인지(계절학기는 반 칸이라 내림)."""
-    a, b = term_position(old), term_position(new)
-    if a is None or b is None:
-        return None
-    return int(b - a)

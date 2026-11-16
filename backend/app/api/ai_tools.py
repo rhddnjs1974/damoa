@@ -35,6 +35,7 @@ from app.domain.services.ai_tools import (
     quota_state,
 )
 from app.domain.services.metrics import log_event
+from app.domain.services.reuse import REUSE_QUIZ
 from app.domain.services.timeline import term_label
 from app.integrations.llm.base import LlmClient
 
@@ -253,7 +254,14 @@ def record_attempt(artifact_id: uuid.UUID, body: AttemptIn, session: Session = D
     now = utcnow()
     # 문제를 AI가 만든 산출물(빈칸·예상문제)은 method=ai(비용은 만들 때 기록), 단어장 카드로 낸 퀴즈는 rule
     method = QuizMethod.AI if str(a.kind) == "QUIZ" else QuizMethod.RULE
+    before = session.scalar(sa.select(sa.func.count()).select_from(QuizAttempt).where(
+        QuizAttempt.artifact_id == a.id, QuizAttempt.user_id == user.id)) or 0
     session.add(QuizAttempt(artifact_id=a.id, user_id=user.id, method=method, total=body.total,
                             correct=body.correct, started_at=now, finished_at=now, details=body.details))
+    if before >= 1:
+        # 같은 결과물을 두 번째 이상 풀면 재사용(11/16 결정). 결과물을 지워도 지표가 남게 따로 한 줄
+        content = a.content if isinstance(a.content, dict) else {}
+        log_event(session, REUSE_QUIZ, user_id=user.id,
+                  props={"tool": content.get("tool"), "nth": before + 1, "ref_id": str(a.id)})
     session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
