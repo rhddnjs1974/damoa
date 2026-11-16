@@ -37,7 +37,7 @@ const SKIP_DIRS = new Set([
 ])
 const SKIP_FILES = new Set(['thumbs.db', 'desktop.ini', '.ds_store'])
 
-function skipDir(name: string): boolean {
+export function skipDir(name: string): boolean {
   return SKIP_DIRS.has(name) || name.startsWith('.')
 }
 
@@ -45,11 +45,11 @@ function skipFile(name: string): boolean {
   return SKIP_FILES.has(name.toLowerCase()) || name.startsWith('.') || name.startsWith('~$')
 }
 
-function emptyResult(): Collected {
+export function emptyResult(): Collected {
   return { files: [], skippedDirs: 0, skippedHidden: 0, tooLarge: [], truncated: false, unreadable: [] }
 }
 
-function add(out: Collected, file: File, path: string): void {
+export function add(out: Collected, file: File, path: string): void {
   if (skipFile(file.name)) {
     out.skippedHidden += 1
   } else if (file.size > MAX_FILE_BYTES) {
@@ -139,7 +139,7 @@ export async function collectDropped(entries: FileSystemEntry[], files: File[]):
 }
 
 // <input type="file"> (파일 고르기, 폴더 고르기). 폴더 고르기는 webkitRelativePath에 "폴더/하위/파일"이 들어 있다
-export function collectPicked(list: FileList | null): Collected {
+export function collectPicked(list: FileList | File[] | null): Collected {
   const out = emptyResult()
   for (const file of Array.from(list ?? [])) {
     const path = file.webkitRelativePath || file.name
@@ -155,10 +155,10 @@ export function collectPicked(list: FileList | null): Collected {
 
 // 서버에 보낼 묶음. 같은 폴더 파일이 한 요청에 모이도록 경로 순으로 나눈다.
 // maxBytes: 배포 서버(Blob 방식)는 등록 요청 하나에 읽는 크기 합에 상한이 있다(함수 메모리)
-export function chunks(files: PickedFile[], maxBytes = Infinity): PickedFile[][] {
+export function chunks<T extends PickedFile>(files: T[], maxBytes = Infinity): T[][] {
   const sorted = [...files].sort((a, b) => a.path.localeCompare(b.path))
-  const out: PickedFile[][] = []
-  let current: PickedFile[] = []
+  const out: T[][] = []
+  let current: T[] = []
   let bytes = 0
   for (const f of sorted) {
     if (current.length > 0 && (current.length >= PER_REQUEST || bytes + f.file.size > maxBytes)) {
@@ -174,9 +174,9 @@ export function chunks(files: PickedFile[], maxBytes = Infinity): PickedFile[][]
 }
 
 // 건너뛴 것 안내 문구(없으면 null)
-export function skippedNotice(c: Collected): string | null {
+export function skippedNotice(c: Collected, verb = '올립니다'): string | null {
   const parts: string[] = []
-  if (c.truncated) parts.push(`파일이 ${MAX_FILES}개를 넘어 앞의 ${MAX_FILES}개만 올립니다`)
+  if (c.truncated) parts.push(`파일이 ${MAX_FILES}개를 넘어 앞의 ${MAX_FILES}개만 ${verb}`)
   if (c.skippedDirs > 0) parts.push(`개발 도구 폴더 ${c.skippedDirs}개(node_modules, .git 등)는 건너뛰었습니다`)
   if (c.tooLarge.length > 0) parts.push(`50MB를 넘는 파일 ${c.tooLarge.length}개는 뺐습니다(${c.tooLarge.slice(0, 3).join(', ')}${c.tooLarge.length > 3 ? ' 등' : ''})`)
   if (c.skippedHidden > 0) parts.push(`숨김·시스템 파일 ${c.skippedHidden}개는 건너뛰었습니다`)

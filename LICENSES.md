@@ -16,10 +16,10 @@
 
 ## 0. 한눈에 보기
 
-- **직접 의존성 28개가 전부 MIT·BSD·Apache-2.0입니다(cryptography는 Apache-2.0 OR BSD-3-Clause 중 선택).** 백엔드 런타임 12, 백엔드 개발 2, 프론트 런타임 6, 프론트 개발 8입니다(11/14 pypdf, 11/15 cryptography·vercel-blob·@vercel/blob·@playwright/test, 11/16 anthropic·@amplitude/analytics-browser 추가).
+- **직접 의존성 30개가 전부 MIT·BSD·Apache-2.0입니다(cryptography는 Apache-2.0 OR BSD-3-Clause 중 선택).** 백엔드 런타임 12, 백엔드 개발 2, 프론트 런타임 8, 프론트 개발 8입니다(11/14 pypdf, 11/15 cryptography·vercel-blob·@vercel/blob·@playwright/test, 11/16 anthropic·@amplitude/analytics-browser·pdfjs-dist·fflate 추가).
 - 간접 의존성까지 합치면 Python 54개(런타임 45, 개발 전용 9), npm 런타임 42개입니다(11/15 기준). npm 개발용까지 합친 수는 `docs/licenses/npm-all.json`에 있습니다. npm은 package-lock 기준이며 다른 OS용 바이너리를 포함합니다.
   - 허용 목록 밖은 **MPL-2.0 두 종류**뿐입니다. 하나는 `certifi`(백엔드 런타임, 간접)이고 다른 하나는 `lightningcss`(프론트 빌드 도구, 간접)입니다. 검토 사유는 3.1, 3.2절에 있습니다.
-- 사용자 브라우저로 배포되는 프론트 런타임 패키지 11개는 **전부 MIT**입니다. 번들에는 빌드 도구가 넣는 작은 코드 조각(vite의 modulepreload 폴리필, rolldown의 CommonJS 런타임 도우미)도 들어가며 이것도 MIT입니다(3.4절).
+- 사용자 브라우저로 배포될 수 있는 프론트 런타임 패키지 62개(이 PC 기준, 11/17)는 **MIT 51, Apache-2.0 7, ISC 3, 0BSD 1**입니다(2.4절). 이 중 `@napi-rs/canvas`처럼 Node에서만 쓰는 것은 화면 번들에 들어가지 않습니다. 번들에는 빌드 도구가 넣는 작은 코드 조각(vite의 modulepreload 폴리필, rolldown의 CommonJS 런타임 도우미)도 들어가며 이것도 MIT입니다(3.4절).
 - 강한 카피레프트(GPL·AGPL 등)와 라이선스 미확인 패키지는 **0개**입니다.
 - 도식 라이브러리는 아직 설치 전입니다.
   - `@xyflow/react`는 MIT입니다.
@@ -103,6 +103,8 @@
 | @tanstack/react-query | 5.105.0 | MIT | 가능 | 서버 데이터 캐시 | 런타임 (번들 포함) |
 | @vercel/blob | 2.8.2 | Apache-2.0 | 가능 | 배포 서버에서 브라우저가 Vercel Blob에 파일을 바로 올림(`upload()`만 화면 번들에 들어감). 업로드 토큰은 백엔드가 같은 형식으로 만든다. 11/15 추가. 하위 의존성 `zod`는 메모리 고갈 취약점(GHSA-mrhx-c7xc-m3w5) 때문에 `package.json` overrides로 4.6.7에 고정 | 런타임 |
 | @amplitude/analytics-browser | 2.49.0 | MIT | 가능 | 사용 통계(기능 사용량, 11/16 결정: Amplitude, EU 서버, 동의한 사용자만). lite 빌드(`@amplitude/analytics-browser/lite`)만 쓰고, 동의하기 전에는 불러오지도 않는 별도 조각으로 빌드됨. 2026-10-30 배포본(2주 규칙. 2.49.1은 11/02 23:19 UTC 배포라 한국 시각으로 14일이 안 돼 제외). 하위 의존성 15개 MIT·Apache-2.0(web-vitals)·0BSD(tslib). 범위로 적힌 `tslib`·`@amplitude/analytics-connector`는 `package.json` overrides로 2.9.1·1.7.0에 고정(둘 다 2주 규칙을 지키는 가장 새 판) | 런타임 |
+| pdfjs-dist | 6.5.438 | Apache-2.0 | 가능 | PC 로컬 폴더 후보(11/16): 브라우저에서 PDF 본문 앞부분을 뽑음. 로컬 폴더 화면에서만 불러오는 별도 조각과 작업용 파일(pdf.worker)로 빌드됨. 2026-11-01 배포본(2주 규칙). 선택 의존성 `@napi-rs/canvas`(MIT, Node에서 그림을 그릴 때만 씀, 화면 번들에 들어가지 않음)는 최신 1.1.1이 11/12 배포라 `package.json` overrides로 1.1.0(10/30)에 고정. 운영체제별 바이너리 패키지(`@napi-rs/canvas-<OS>`, MIT)가 하나씩 설치됨 | 런타임 |
+| fflate | 0.8.3 | MIT | 가능 | PC 로컬 폴더 후보(11/16): 브라우저에서 DOCX·PPTX·HWPX(압축된 XML)를 풀어 본문 앞부분을 뽑음. 의존성 없음. 2026-05-16 배포본(최신 안정판). JSZip은 'MIT 또는 GPLv3' 이중 라이선스라 쓰지 않음 | 런타임 |
 | vite | 8.3.5 | MIT | 가능 | 개발 서버·빌드 | 개발 |
 | @vitejs/plugin-react | 6.1.2 | MIT | 가능 | Vite React 플러그인 | 개발 |
 | typescript | 7.0.2 | Apache-2.0 | 가능 | 타입 검사 | 개발 |
@@ -132,7 +134,7 @@
 | Python 런타임 | 45 (직접 12 + 간접 33) | MIT 21, BSD-3-Clause 13, Apache-2.0 4, Apache-2.0 AND BSD-3-Clause 1, Apache-2.0 OR BSD-3-Clause 1, MIT OR Apache-2.0 1, MIT-0 2, PSF-2.0 1, **MPL-2.0 1 (certifi)** |
 | Python 개발 전용 | 9 (직접 2 + 간접 7) | MIT 5, BSD-3-Clause 2, BSD-2-Clause 1, Apache-2.0 OR BSD-2-Clause 1 |
 | Python 기타 | 1 | pip 26.2.2 MIT (venv 설치 도구) |
-| npm 런타임 | 58 (직접 6 + 간접 52) | MIT 48, Apache-2.0 6, ISC 3, 0BSD 1 (11/15 @vercel/blob, 11/16 @amplitude/analytics-browser 추가) |
+| npm 런타임 | 62 (직접 8 + 간접 54) | MIT 51, Apache-2.0 7, ISC 3, 0BSD 1 (11/15 @vercel/blob, 11/16 @amplitude/analytics-browser·pdfjs-dist·fflate 추가. 이 PC(윈도우) 기준이고 `@napi-rs/canvas`의 운영체제별 패키지는 빌드하는 곳에 따라 하나가 바뀜) |
 | npm 개발 | 88 (직접 8 + 간접 80) | MIT 49, Apache-2.0 25, ISC 1, BSD-3-Clause 1, **MPL-2.0 12 (lightningcss와 OS별 바이너리)** |
 
 npm 개발 88개는 이 PC에 설치된 26개와 다른 OS용 선택 바이너리 62개를 합친 수입니다(11/15 @playwright/test와 하위 2개 추가). 62개는 package-lock.json의 license 필드로 확인했습니다.
@@ -227,10 +229,10 @@ npm 런타임 간접 의존성은 11/14까지 `@tanstack/query-core`, `react-rou
 
 - MIT는 소프트웨어의 사본에 저작권 고지와 허락 문구를 포함하라고 요구합니다. 프론트 번들은 사용자 브라우저로 배포되므로 이 조건이 적용됩니다.
 - 그런데 `npm run build` 결과 `dist/assets/*.js`에는 `@license` 주석이 **0건**이었습니다. 번들러가 고지를 지웁니다.
-- 번들에는 런타임 패키지 11개 말고도 **빌드 도구(devDependencies)가 직접 넣는 코드**가 있습니다(2026-10-29 `npm run build` 결과에서 확인).
+- 번들에는 런타임 패키지 말고도 **빌드 도구(devDependencies)가 직접 넣는 코드**가 있습니다(2026-10-29 `npm run build` 결과에서 확인).
   - vite 8.3.5 (MIT): modulepreload 폴리필(`link[rel="modulepreload"]`를 처리하는 코드).
   - rolldown 1.2.15 (MIT): CommonJS 모듈을 감싸는 런타임 도우미(`__commonJS`, `__toESM` 형태). esbuild·rollup에서 유래한 코드라 rolldown의 `THIRD-PARTY-LICENSE`(둘 다 MIT)도 함께 고지합니다.
-- **대응**: `scripts/check_licenses.py`가 `docs/licenses/frontend-third-party-notices.txt`를 생성합니다. 이 파일에는 런타임 npm 패키지 11개의 라이선스 원문과, 위 vite·rolldown의 라이선스 원문(vite는 번들과 관계없는 "bundled dependencies" 부분을 뺀 core license)이 들어 있습니다.
+- **대응**: `scripts/check_licenses.py`가 `docs/licenses/frontend-third-party-notices.txt`를 생성합니다. 이 파일에는 런타임 npm 패키지 전부의 라이선스 원문과, 위 vite·rolldown의 라이선스 원문(vite는 번들과 관계없는 "bundled dependencies" 부분을 뺀 core license)이 들어 있습니다.
 - 서비스를 공개 배포할 때는 이 파일을 함께 제공해야 합니다. 예를 들면 `frontend/public/`에 복사하고 화면 하단에 링크를 답니다. `frontend/`는 스캐폴드(S) 담당이라 요청으로 남겼습니다.
 
 ### 3.5 ⚠ 예정 라이브러리 경고: mermaid는 EPL-2.0 의존성을 끌고 옴
@@ -357,10 +359,10 @@ npm 런타임 간접 의존성은 11/14까지 `@tanstack/query-core`, `react-rou
 |---|---|---|
 | `docs/licenses/python.json` | 백엔드 venv에 설치된 Python 패키지 40개 전부. pip와 pip-licenses 자신도 포함하며 **제외한 패키지는 없음**. 이름, 버전, License-Expression, License-Metadata, License-Classifier, URL | `python -m piplicenses --from=all --with-system --with-urls --format=json` |
 | `docs/licenses/python-scopes.json` | 위 40개를 런타임 30 / 개발 전용 9 / 기타 1로 나눈 것과, 각 패키지를 요구한 상위 패키지 | `check_licenses.py`. 설치 메타데이터의 Requires-Dist를 환경 마커까지 평가(Python 3.13.3, win32 기준) |
-| `docs/licenses/npm-production.json` | 프론트 런타임 패키지 11개 | `npx license-checker-rseidelsohn@5.0.1 --json --production --excludePrivatePackages --relativeLicensePath --relativeModulePath --limitAttributes licenses,repository,publisher,path,licenseFile` |
+| `docs/licenses/npm-production.json` | 프론트 런타임 패키지 전부(11/17 62개) | `npx license-checker-rseidelsohn@5.0.1 --json --production --excludePrivatePackages --relativeLicensePath --relativeModulePath --limitAttributes licenses,repository,publisher,path,licenseFile` |
 | `docs/licenses/npm-all.json` | 이 PC에 설치된 npm 패키지 34개(개발 포함) | 위와 같은 명령에서 `--production`만 뺌 |
 | `frontend/package-lock.json` | 다른 OS용 선택 바이너리를 포함한 96개의 license 필드 | npm이 생성. 스크립트가 보조 자료로 읽음 |
-| `docs/licenses/frontend-third-party-notices.txt` | 프론트 런타임 11개 패키지와 번들러 삽입 코드(vite, rolldown)의 라이선스 원문 (3.4절) | `check_licenses.py` (npm 도구가 실패해도 `node_modules`로 다시 만듦) |
+| `docs/licenses/frontend-third-party-notices.txt` | 프론트 런타임 패키지 전부와 번들러 삽입 코드(vite, rolldown)의 라이선스 원문 (3.4절) | `check_licenses.py` (npm 도구가 실패해도 `node_modules`로 다시 만듦) |
 
 보고서에는 상대 경로만 남깁니다. 절대 경로에는 PC 사용자 폴더 이름이 들어가기 때문입니다. 스크립트는 npm 보고서에 절대 경로가 섞여 있으면 저장하지 않습니다.
 

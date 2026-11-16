@@ -35,6 +35,7 @@ const PAGES = [
   '/tools/:tool',
   '/artifacts/:id',
   '/metrics',
+  '/local',
 ]
 const TOOLS = new Set(['vocab', 'visual', 'summary', 'quiz', 'compare'])
 

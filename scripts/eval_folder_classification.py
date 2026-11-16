@@ -31,6 +31,7 @@
                     제출물(같은 파일)의 본문을 빼고 잰다(같은 파일이면 본문이 같아 당연히 맞으므로). 이 옵션이면 빼지 않는다.
                     크기가 같다는 근거 자체("eClass에 제출한 파일과 같음")는 실제로도 쓰는 근거라 그대로 둔다
   --no-submission-texts  제출물 본문을 모두 빼고 잰다(제출물 본문 효과 비교용)
+  --max-chars 20000 본문을 앞에서 이만큼만 쓴다(로컬 폴더 후보처럼, 11/16). 0이면 전부
   --drop sub|course|term  폴더를 끌어 놓는 경우(분류기에 폴더 경로를 준다). 주면 --batch는 무시한다
                     sub: 과목 폴더 아래 하위 폴더를 하나씩 끌어 놓음. 과목 폴더 이름은 주지 않는다
                          (과목 폴더에 바로 있는 파일은 폴더 없이 한 번에)
@@ -103,6 +104,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--drop", choices=["none", "sub", "course", "term"], default="none")
     parser.add_argument("--keep-identical", action="store_true")
     parser.add_argument("--no-submission-texts", action="store_true")
+    parser.add_argument("--max-chars", type=int, default=0)
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
@@ -150,6 +152,8 @@ def main(argv: list[str] | None = None) -> int:
                 extracted = extract_text(path.name, path.read_bytes())
                 cache[key] = [extracted.method, extracted.text]
             method, text = cache[key]
+            if args.max_chars:
+                text = text[: args.max_chars]  # 로컬 폴더 후보: 브라우저가 본문 앞부분만 보냄(11/16)
             samples.append(
                 {
                     "path": path,

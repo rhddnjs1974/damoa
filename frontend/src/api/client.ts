@@ -268,15 +268,25 @@ export type UploadResult = {
 
 // path: 폴더를 놓았을 때 상대 경로("proj01/report_images/a.png"). 서버는 폴더 이름을 분류 근거로만 쓴다
 // courseId: 홈의 과목 카드에 놓았을 때(그 과목에 넣고 주차만 찾는다)
+// placement: 로컬 폴더 후보에서 승인한 자리(파일마다). 있으면 서버가 다시 분류하지 않고 그 자리에 넣는다
+export type Placement = {
+  course_id: string | null
+  week_no: number | null
+  suggested_course_id: string | null
+  suggested_week: number | null
+  confidence: number | null
+}
+
 export function uploadFiles(
-  files: { file: File; path: string }[],
+  files: { file: File; path: string; placement?: Placement }[],
   courseId?: string,
 ): Promise<{ results: UploadResult[] }> {
   const form = new FormData()
-  for (const { file, path } of files) {
+  for (const { file, path, placement } of files) {
     form.append('files', file, file.name)
     form.append('modified_at', String(file.lastModified))
     form.append('relative_path', path.includes('/') ? path : '')
+    form.append('placement', placement ? JSON.stringify(placement) : '')
   }
   if (courseId) form.append('course_id', courseId)
   return fetchJson('/api/files', { method: 'POST', body: form })
@@ -537,13 +547,13 @@ export function getConfig(): Promise<ClientConfig> {
 // 배포 서버: Vercel 함수는 요청 하나에 4.5MB까지만 받으므로, 파일을 Vercel Blob(비공개)에 바로 올리고
 // 서버에는 올라간 경로만 알린다. 경로는 u/<내 id>/ 아래(업로드 토큰 /api/blob-upload와 등록이 같은 규칙으로 확인)
 export async function uploadViaBlob(
-  files: { file: File; path: string }[],
+  files: { file: File; path: string; placement?: Placement }[],
   userId: string,
   courseId?: string,
 ): Promise<{ results: UploadResult[] }> {
   const { upload } = await import('@vercel/blob/client')
   const items = []
-  for (const { file, path } of files) {
+  for (const { file, path, placement } of files) {
     const safe = file.name.replace(/[^\w.\-가-힣]/g, '_').slice(-120) || 'file'
     const blob = await upload(`u/${userId}/${safe}`, file, {
       access: 'private',
@@ -557,6 +567,7 @@ export async function uploadViaBlob(
       content_type: file.type || null,
       modified_at: file.lastModified,
       relative_path: path.includes('/') ? path : '',
+      placement: placement ?? null,
     })
   }
   return fetchJson('/api/files/register', jsonInit('POST', { items, course_id: courseId ?? null }))
@@ -879,4 +890,29 @@ export type ReuseMetric = { days: number; summary: ReuseWindow; weeks: ReuseWind
 
 export function getReuseMetric(days: 7 | 30 | 90): Promise<ReuseMetric> {
   return fetchJson(`/api/metrics/reuse?days=${days}`)
+}
+
+// ---------------------------------------------------------------------------
+// 로컬 폴더 후보(11/16, 멘토 중간안). 승인 전에는 이름·경로·크기·수정 시각·지문·본문 앞부분만 보내고 서버는 저장하지 않는다
+// ---------------------------------------------------------------------------
+
+export type LocalPreviewItem = {
+  key: string
+  filename: string
+  path: string | null
+  size: number
+  modified_at: number | null
+  sha256: string
+  text: string
+}
+
+export type LocalPreview = {
+  key: string
+  status: 'same' | 'version' | 'new'
+  existing: { file_id: string; filename: string; course_id: string | null; course_name: string | null; week_no: number | null } | null
+  suggestion: Suggestion | null
+}
+
+export function previewLocal(items: LocalPreviewItem[]): Promise<{ items: LocalPreview[] }> {
+  return fetchJson('/api/local/preview', jsonInit('POST', { items }))
 }

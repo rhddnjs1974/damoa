@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import os
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime
 from urllib.parse import quote
 from pathlib import Path
 from typing import Annotated
@@ -35,9 +35,11 @@ from app.integrations.blob_store import (
     make_client_token,
     read_blob,
 )
+from app.domain.services.local_folder import millis
 from app.domain.services.uploads import (
     MAX_FILES_PER_REQUEST,
     MAX_UPLOAD_BYTES,
+    Placement,
     UploadInput,
     UploadResult,
     confirm_file,
@@ -166,12 +168,26 @@ def client_config() -> ConfigOut:
     )
 
 
+class PlacementIn(BaseModel):
+    """로컬 폴더 후보 화면에서 승인한 자리(11/16). 있으면 다시 분류하지 않고 이 자리에 넣는다."""
+
+    course_id: uuid.UUID | None = None
+    week_no: int | None = None
+    suggested_course_id: uuid.UUID | None = None  # 후보 화면이 처음 보인 제안(자동 분류 수정률 M2에 씀)
+    suggested_week: int | None = None
+    confidence: float | None = Field(default=None, ge=0, le=1)
+
+    def to_domain(self) -> Placement:
+        return Placement(self.course_id, self.week_no, self.suggested_course_id, self.suggested_week, self.confidence)
+
+
 class BlobItemIn(BaseModel):
     pathname: str = Field(max_length=900)
     filename: str = Field(max_length=500)
     content_type: str | None = Field(default=None, max_length=255)
     modified_at: int | None = None  # 브라우저의 File.lastModified(밀리초)
     relative_path: str | None = Field(default=None, max_length=2000)
+    placement: PlacementIn | None = None
 
 
 class BlobRegisterIn(BaseModel):
@@ -265,8 +281,9 @@ def register_blob_files(
             data = read_blob(item.pathname, MAX_UPLOAD_BYTES)
         except BlobReadError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": f"'{item.filename}': {exc}"}) from None
-        when = datetime.fromtimestamp(item.modified_at / 1000, tz=UTC) if item.modified_at else None
-        inputs.append(UploadInput(item.filename, item.content_type, data, when, item.relative_path or None))
+        when = millis(item.modified_at)  # 이상한 값(음수·아주 큰 값)이면 모름으로(11/16 검토: 500이 나던 것)
+        inputs.append(UploadInput(item.filename, item.content_type, data, when, item.relative_path or None,
+                                  item.placement.to_domain() if item.placement is not None else None))
         keys.append(BLOB_KEY_PREFIX + item.pathname)
     try:
         results = store_uploads(session, user, inputs, storage_dir, course_id=body.course_id, stored_keys=keys)
@@ -281,6 +298,7 @@ def upload_files(
     modified_at: Annotated[list[int] | None, Form()] = None,
     relative_path: Annotated[list[str] | None, Form()] = None,
     course_id: Annotated[uuid.UUID | None, Form()] = None,
+    placement: Annotated[list[str] | None, Form()] = None,
     session: Session = Depends(get_session),
     lms: tuple[User, LmsConnection] = Depends(get_lms),
     storage_dir: Path = Depends(get_storage_dir),
@@ -290,6 +308,7 @@ def upload_files(
     relative_path: 폴더를 끌어 놓았을 때 파일마다 상대 경로("proj01/report_images/a.png"), 아니면 빈 문자열.
     폴더 이름을 분류 근거로만 쓰고 저장하지 않는다.
     course_id: 홈의 과목 카드에 놓았을 때. 그 과목에 넣고 주차만 찾는다(자동 분류 기록 안 함).
+    placement: 로컬 폴더 후보에서 승인한 자리(파일마다 JSON 한 줄, 없으면 빈 문자열). files와 같은 순서.
     """
     user, _ = lms
     if os.environ.get("VERCEL"):
@@ -308,6 +327,7 @@ def upload_files(
         )
     stamps = modified_at or []
     paths = relative_path or []
+    places = placement or []
     inputs: list[UploadInput] = []
     for index, upload in enumerate(files):
         data = upload.file.read(MAX_UPLOAD_BYTES + 1)
@@ -317,9 +337,14 @@ def upload_files(
                 detail={"message": f"'{upload.filename}'이(가) {MAX_UPLOAD_BYTES // (1024 * 1024)}MB를 넘습니다"},
             )
         stamp = stamps[index] if index < len(stamps) else None
-        when = datetime.fromtimestamp(stamp / 1000, tz=UTC) if stamp else None
+        when = millis(stamp)
         path = paths[index] if index < len(paths) else None
-        inputs.append(UploadInput(upload.filename or "", upload.content_type, data, when, path or None))
+        raw = places[index] if index < len(places) else ""
+        try:
+            place = PlacementIn.model_validate_json(raw).to_domain() if raw else None
+        except ValueError:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "승인한 자리의 꼴이 맞지 않습니다"}) from None
+        inputs.append(UploadInput(upload.filename or "", upload.content_type, data, when, path or None, place))
 
     try:
         results = store_uploads(session, user, inputs, storage_dir, course_id=course_id)

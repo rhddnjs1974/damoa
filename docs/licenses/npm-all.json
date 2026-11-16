@@ -76,6 +76,18 @@
     "path": "node_modules\\@amplitude\\plugin-web-vitals-browser",
     "licenseFile": "node_modules\\@amplitude\\plugin-web-vitals-browser\\LICENSE"
   },
+  "@napi-rs/canvas-win32-x64-msvc@1.1.0": {
+    "licenses": "MIT",
+    "repository": "https://github.com/Brooooooklyn/canvas",
+    "path": "node_modules\\@napi-rs\\canvas-win32-x64-msvc",
+    "licenseFile": "node_modules\\@napi-rs\\canvas-win32-x64-msvc\\README.md"
+  },
+  "@napi-rs/canvas@1.1.0": {
+    "licenses": "MIT",
+    "repository": "https://github.com/Brooooooklyn/canvas",
+    "path": "node_modules\\@napi-rs\\canvas",
+    "licenseFile": "node_modules\\@napi-rs\\canvas\\LICENSE"
+  },
   "@oxc-project/types@0.155.0": {
     "licenses": "MIT",
     "repository": "https://github.com/oxc-project/oxc",
@@ -233,6 +245,13 @@
     "path": "node_modules\\fdir",
     "licenseFile": "node_modules\\fdir\\LICENSE"
   },
+  "fflate@0.8.3": {
+    "licenses": "MIT",
+    "repository": "https://github.com/101arrowz/fflate",
+    "publisher": "Arjun Barrett",
+    "path": "node_modules\\fflate",
+    "licenseFile": "node_modules\\fflate\\LICENSE"
+  },
   "get-stream@6.0.1": {
     "licenses": "MIT",
     "repository": "https://github.com/sindresorhus/get-stream",
@@ -348,6 +367,12 @@
     "publisher": "Sindre Sorhus",
     "path": "node_modules\\path-key",
     "licenseFile": "node_modules\\path-key\\license"
+  },
+  "pdfjs-dist@6.5.438": {
+    "licenses": "Apache-2.0",
+    "repository": "https://github.com/mozilla/pdf.js",
+    "path": "node_modules\\pdfjs-dist",
+    "licenseFile": "node_modules\\pdfjs-dist\\LICENSE"
   },
   "picocolors@1.1.1": {
     "licenses": "ISC",

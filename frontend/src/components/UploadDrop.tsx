@@ -28,10 +28,10 @@ function placement(file: FileItem): string {
 }
 
 // 과목 고르기: 이번 학기를 맨 위에, 나머지는 학기별로
-function CourseSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function CourseSelect({ value, onChange, label = '과목' }: { value: string; onChange: (v: string) => void; label?: string }) {
   const terms = useQuery({ queryKey: ['terms'], queryFn: getTerms })
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label="과목">
+    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
       <option value="">과목 없음(분류 안 함)</option>
       {terms.data?.terms.map((term) => (
         <optgroup key={term.id ?? 'none'} label={term.is_current ? `${term.name} (이번 학기)` : term.name}>

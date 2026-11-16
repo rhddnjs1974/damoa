@@ -41,6 +41,7 @@ from app.integrations.extract import extract_text
 __all__ = [
     "MAX_FILES_PER_REQUEST",
     "MAX_UPLOAD_BYTES",
+    "Placement",
     "UploadInput",
     "UploadResult",
     "confirm_file",
@@ -55,6 +56,24 @@ _SAFE_SUFFIX = re.compile(r"^\.[a-z0-9]{1,10}$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
+LOCAL_FOLDER_TAG = "local_folder"  # 로컬 폴더 후보에서 승인해 올린 파일의 분류 기록(classification_events.experiment_tag)
+
+
+@dataclass(frozen=True)
+class Placement:
+    """로컬 폴더 후보 화면에서 사용자가 승인한 자리(11/16 결정: 후보만 보여 주고 적용은 사용자가).
+
+    course_id·week_no: 사용자가 승인한(고쳤을 수도 있는) 자리. suggested_*: 후보 화면이 처음 보인 제안.
+    둘을 분류 기록에 남겨 자동 분류 수정률(M2)에 들어가게 한다.
+    """
+
+    course_id: uuid.UUID | None
+    week_no: int | None
+    suggested_course_id: uuid.UUID | None
+    suggested_week: int | None
+    confidence: float | None = None
+
+
 @dataclass(frozen=True)
 class UploadInput:
     filename: str
@@ -62,6 +81,7 @@ class UploadInput:
     data: bytes
     modified_at: datetime | None = None  # 브라우저가 알려 준 파일 수정 시각
     relative_path: str | None = None  # 폴더를 끌어 놓았을 때 브라우저가 알려 준 상대 경로("proj01/report_images/a.png")
+    placement: Placement | None = None  # 로컬 폴더 후보에서 승인한 자리. 있으면 다시 분류하지 않고 그 자리에 넣는다
 
 
 @dataclass
@@ -158,6 +178,16 @@ def store_uploads(
         if target is None or course_id not in courses:
             raise ValueError("고른 과목이 없습니다")
 
+    for item in uploads:
+        if item.placement is not None:
+            if target is not None:
+                raise ValueError("과목 카드에 놓은 파일에는 승인한 자리를 함께 줄 수 없습니다")
+            _check_week(item.placement.week_no)
+            _check_week(item.placement.suggested_week)
+            for cid in (item.placement.course_id, item.placement.suggested_course_id):
+                if cid is not None and cid not in courses:
+                    raise ValueError("고른 과목이 없습니다")
+
     filenames = [clean_filename(item.filename) for item in uploads]
     extractions = [extract_text(name, item.data) for name, item in zip(filenames, uploads, strict=True)]
     batch = [
@@ -167,7 +197,11 @@ def store_uploads(
     if target is not None:
         suggestions = [place_in_course(f.filename, f.file_date, target, f.folder) for f in batch]
     else:
-        suggestions = classify_batch(batch, candidates, tfidf)
+        # 승인한 자리가 있는 파일은 다시 분류하지 않는다(후보 화면에서 사용자가 본 자리 그대로)
+        free = [i for i, item in enumerate(uploads) if item.placement is None]
+        auto = classify_batch([batch[i] for i in free], candidates, tfidf) if free else []
+        by_index = dict(zip(free, auto, strict=True))
+        suggestions = [by_index[i] if i in by_index else _placed(uploads[i].placement, courses) for i in range(len(uploads))]
 
     results: list[UploadResult] = []
     for index, (item, filename, extracted, suggestion) in enumerate(
@@ -216,7 +250,21 @@ def store_uploads(
             )
         )
         event = None
-        if target is None:
+        if item.placement is not None:
+            # 후보 화면의 제안과 사용자가 승인한 자리를 함께 남긴다(승인 = 확정, 고쳤으면 수정으로 셈)
+            p = item.placement
+            event = record_classification(
+                session,
+                user_id=user.id,
+                method=ClassificationMethod.RULE_SIMILARITY,
+                file_id=file.id,
+                suggested_course_id=p.suggested_course_id,
+                suggested_week=p.suggested_week if p.suggested_course_id is not None else None,
+                confidence=p.confidence if p.suggested_course_id is not None else None,
+                experiment_tag=LOCAL_FOLDER_TAG,
+            )
+            decide_classification(session, event, final_course_id=file.course_id, final_week=file.week_no, decided_at=now)
+        elif target is None:
             event = record_classification(
                 session,
                 user_id=user.id,
@@ -231,6 +279,22 @@ def store_uploads(
     # 9절: 올릴 때 묻지 않는다. 유사한 쌍만 정리함에 쌓아 두고, 실패해도 올리기는 그대로 둔다
     find_new_pairs_safely(session, user.id)
     return results
+
+
+def _placed(placement: Placement | None, courses: dict[uuid.UUID, Course]) -> Suggestion:
+    """승인한 자리를 응답용 제안 꼴로(점수는 없음)."""
+    assert placement is not None
+    course = courses.get(placement.course_id) if placement.course_id is not None else None
+    return Suggestion(
+        course_id=course.id if course is not None else None,
+        course_name=course.name if course is not None else None,
+        week_no=placement.week_no if course is not None else None,
+        confidence=placement.confidence or 0.0,
+        score=0.0,
+        reasons=["로컬 폴더 후보에서 승인한 자리"],
+        week_reason=None,
+        ranking=[],
+    )
 
 
 def latest_event(session: Session, file: File) -> ClassificationEvent | None:

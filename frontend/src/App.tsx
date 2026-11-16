@@ -16,6 +16,8 @@ import TimelinePage from './pages/TimelinePage.tsx'
 import ToolPage from './pages/ToolPage.tsx'
 import ArtifactPage from './pages/ArtifactPage.tsx'
 import MetricsPage from './pages/MetricsPage.tsx'
+import LocalFolderPage from './pages/LocalFolderPage.tsx'
+import { loadSaved } from './local/folder.ts'
 import { resetAnalytics, track } from './analytics.ts'
 import { AnalyticsBridge, ConsentBanner } from './components/AnalyticsConsent.tsx'
 import { colorOf, courseColors, useThisMonthDashboard } from './ui/format.ts'
@@ -154,15 +156,25 @@ function Sidebar({ me }: { me: Me }) {
       <div className="sidebar-bottom">
         <div className="nav-group">자료 연결</div>
         <EclassCard me={me} />
-        <div className="connect-card">
-          <div className="connect-head">
-            <span className="dot off" />
-            PC 로컬 폴더
-          </div>
-          <div className="connect-sub">준비 중. 지금은 폴더를 끌어 놓아 올립니다</div>
-        </div>
+        <LocalCard me={me} />
       </div>
     </aside>
+  )
+}
+
+// PC 로컬 폴더(11/16, 멘토 중간안): 고른 폴더를 이 브라우저가 기억하고 있으면 그 이름을 보인다
+function LocalCard({ me }: { me: Me }) {
+  // 로컬 폴더 화면과 같은 값을 함께 쓴다(그 화면에서 고르거나 잊으면 바로 바뀜)
+  const saved = useQuery({ queryKey: ['local-folder', me.id], queryFn: () => loadSaved(me.id) })
+  const folder = saved.data?.handle?.name ?? null
+  return (
+    <Link to="/local" className="connect-card connect-link">
+      <div className="connect-head">
+        <span className={`dot ${folder ? 'on' : 'off'}`} />
+        PC 로컬 폴더
+      </div>
+      <div className="connect-sub">{folder ? `${folder} · 다시 훑기` : '폴더를 고르면 정리 후보를 보여 줍니다'}</div>
+    </Link>
   )
 }
 
@@ -304,6 +316,7 @@ function Shell({ me }: { me: Me }) {
               <Route path="/tools/:tool" element={<ToolPage />} />
               <Route path="/artifacts/:artifactId" element={<ArtifactPage />} />
               <Route path="/metrics" element={<MetricsPage me={me} />} />
+              <Route path="/local" element={<LocalFolderPage me={me} />} />
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </div>
