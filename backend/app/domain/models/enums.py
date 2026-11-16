@@ -156,6 +156,7 @@ class SearchResultKind(StrEnum):
     ASSIGNMENT = "ASSIGNMENT"
     SUBMISSION = "SUBMISSION"
     FILE = "FILE"
+    MODULE_ITEM = "MODULE_ITEM"  # 11/16 검색: eClass 주차 항목(강의 자료)
     ARTIFACT = "ARTIFACT"
     PROJECT = "PROJECT"
     PROFILE_ITEM = "PROFILE_ITEM"

@@ -421,3 +421,40 @@ export async function uploadViaBlob(
   }
   return fetchJson('/api/files/register', jsonInit('POST', { items, course_id: courseId ?? null }))
 }
+
+// --- 검색(11/16, M3 자료 탐색 성공률·시간) ---
+
+export type SearchKind = 'file' | 'assignment' | 'module_item' | 'course'
+
+export type SearchHit = {
+  kind: SearchKind
+  id: string
+  title: string
+  snippet: string | null
+  course_id: string | null
+  course_name: string | null
+  term_name: string | null
+  week_no: number | null
+  when: string | null
+  has_content: boolean
+  origin: string | null
+  url: string | null
+}
+
+export type SearchResult = { event_id: string | null; total: number; results: SearchHit[] }
+
+export function searchAll(q: string, kind: SearchKind | null, sessionKey: string): Promise<SearchResult> {
+  const params = new URLSearchParams({ q, session_key: sessionKey })
+  if (kind) params.set('kind', kind)
+  return fetchJson(`/api/search?${params.toString()}`)
+}
+
+// 결과를 눌렀다(M3). 새 탭을 열거나 화면을 옮기는 중에도 끝까지 보내도록 keepalive. 실패해도 사용자 흐름은 막지 않는다
+export function recordSearchClick(eventId: string, hit: SearchHit, rank: number): void {
+  void fetch(`/api/search/${eventId}/click`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: hit.kind, id: hit.id, rank }),
+    keepalive: true,
+  }).catch(() => undefined)
+}

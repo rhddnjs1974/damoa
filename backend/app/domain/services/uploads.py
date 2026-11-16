@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import unicodedata
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -76,7 +77,8 @@ class UploadResult:
 def clean_filename(name: str) -> str:
     """경로를 떼고(윈도우 \\ 포함) 제어 문자를 지운 표시용 이름."""
     base = re.split(r"[\\/]", name or "")[-1]
-    base = _CONTROL.sub("", base).strip()
+    # NFC: 맥 브라우저는 한글 이름을 자모로 푼 형태(NFD)로 줄 때가 있어 검색어와 글자가 달라진다(11/16 검색 검토)
+    base = unicodedata.normalize("NFC", _CONTROL.sub("", base)).strip()
     return base[:255] or "(이름 없음)"
 
 

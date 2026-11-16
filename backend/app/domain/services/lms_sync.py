@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import unicodedata
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -766,7 +767,8 @@ def _save_assignments(
                 File,
                 {"user_id": user.id, "source": source, "external_id": _clip(attachment_id, 64)},
                 {
-                    "filename": _clip(attachment.filename or "(이름 없음)", 255),
+                    # NFC: 맥에서 낸 파일은 한글이 자모로 풀려(NFD) 와서 검색어와 글자가 달라진다(11/16 검색 검토)
+                    "filename": _clip(unicodedata.normalize("NFC", attachment.filename or "(이름 없음)"), 255),
                     "content_type": _clip(attachment.content_type, 255),
                     "size_bytes": attachment.size_bytes,
                 },

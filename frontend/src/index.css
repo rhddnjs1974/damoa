@@ -100,6 +100,7 @@ input[type='text'],
 input[type='email'],
 input[type='password'],
 input[type='number'],
+input[type='search'],
 select {
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -297,6 +298,8 @@ button:focus-visible {
   width: 100%;
   border-radius: 999px;
   padding-left: 14px;
+  -webkit-appearance: none;
+  appearance: none; /* type=search 기본 모양(회색 테두리)을 끈다 */
 }
 
 .user-menu {
@@ -1312,4 +1315,66 @@ button:focus-visible {
 
 .backup-list li > button {
   flex-shrink: 0;
+}
+
+/* ---- 검색(11/16) ---- */
+.search-list {
+  list-style: none;
+  padding: 0;
+}
+
+.search-hit {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+
+.search-hit:last-child {
+  border-bottom: none;
+}
+
+.search-hit-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.search-kind {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.search-title {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.search-meta {
+  margin-top: 2px;
+  font-size: 13px;
+}
+
+.search-snippet {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.search-hit mark {
+  background: var(--warn-soft);
+  color: inherit;
+  font-weight: 700;
+  padding: 0 1px;
+}
+
+.search-external {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 13px;
 }

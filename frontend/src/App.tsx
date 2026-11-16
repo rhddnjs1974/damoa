@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { Link, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { getMe, getSimilar, getSyncState, logout, startSync, type Me } from './api/client.ts'
 import AuthPage from './pages/AuthPage.tsx'
 import ComingSoonPage from './pages/ComingSoonPage.tsx'
@@ -9,6 +9,7 @@ import CourseDetailPage from './pages/CourseDetailPage.tsx'
 import CoursesPage from './pages/CoursesPage.tsx'
 import HomePage from './pages/HomePage.tsx'
 import NotFoundPage from './pages/NotFoundPage.tsx'
+import SearchPage from './pages/SearchPage.tsx'
 import SettingsPage from './pages/SettingsPage.tsx'
 import SimilarPage from './pages/SimilarPage.tsx'
 import { colorOf, courseColors, useThisMonthDashboard } from './ui/format.ts'
@@ -146,6 +147,40 @@ function Sidebar({ me }: { me: Me }) {
   )
 }
 
+// 위쪽 검색창(11/16). Enter → /search?q=... 검색 화면에 있으면 지금 검색어를 보여 준다
+function SearchBox() {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const urlQuery = location.pathname === '/search' ? (new URLSearchParams(location.search).get('q') ?? '') : ''
+  const [text, setText] = useState(urlQuery)
+  const [lastUrlQuery, setLastUrlQuery] = useState(urlQuery)
+  if (urlQuery !== lastUrlQuery) {
+    // 뒤로 가기 등으로 주소의 검색어가 바뀌면 입력칸도 맞춘다
+    setLastUrlQuery(urlQuery)
+    setText(urlQuery)
+  }
+  return (
+    <form
+      className="search"
+      role="search"
+      onSubmit={(e) => {
+        e.preventDefault()
+        const q = text.trim()
+        if (q) navigate(`/search?q=${encodeURIComponent(q)}`)
+      }}
+    >
+      <input
+        type="search"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="자료·과제·강의 자료 검색"
+        aria-label="검색"
+        maxLength={200}
+      />
+    </form>
+  )
+}
+
 function Topbar({ me }: { me: Me }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -168,9 +203,7 @@ function Topbar({ me }: { me: Me }) {
           {term.week_no !== null && ` · ${term.week_no}주차`}
         </span>
       )}
-      <div className="search">
-        <input type="text" placeholder="자료·과제 검색 (준비 중)" disabled aria-label="검색(준비 중)" />
-      </div>
+      <SearchBox />
       <div className="user-menu">
         <span className="avatar">{initials(me.display_name)}</span>
         <div>
@@ -243,6 +276,7 @@ function Shell({ me }: { me: Me }) {
               <Route path="/courses/:courseId" element={<CourseDetailPage />} />
               <Route path="/settings" element={<SettingsPage me={me} />} />
               <Route path="/similar" element={<SimilarPage />} />
+              <Route path="/search" element={<SearchPage />} />
               {Object.keys(SOON).map((key) => (
                 <Route key={key} path={`/soon/${key}`} element={<ComingSoonPage which={key} />} />
               ))}
