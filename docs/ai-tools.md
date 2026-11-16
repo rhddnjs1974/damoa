@@ -125,7 +125,8 @@
 ## 운영 배포
 
 - 11/16 운영 배포(커밋 c88b773, 배포 dpl_5yDNXNVmriHbBMJ9zn3VYL7hseA1, 새 마이그레이션 없음): 배포 직후 상태 확인 6번 연속 200, 로그인 없이 `/api/ai/status`·`/api/ai/sources`·`/api/artifacts`·`POST /api/ai/generate` 모두 401, `/tools/vocab` 화면 200, 화면 번들이 스테이징과 같음(`index-fyyMaCFA.js`), 배포 뒤 30분 오류 로그 없음. 운영에 로그인해 보는 확인은 하지 않았다.
-- 운영에는 아직 `LLM_PROVIDER`·`ANTHROPIC_API_KEY`가 없어 AI 학습 도구는 "AI가 아직 연결되지 않았습니다"로 꺼진 상태다. 키를 넣고 다시 배포하면 켜진다.
+- 첫 배포 때는 운영에 `LLM_PROVIDER`·`ANTHROPIC_API_KEY`가 없어 AI 학습 도구가 꺼진 상태였다.
+- 11/16 최재원이 운영 전용 키를 새로 만들어(내 PC 시험 키와 따로) 운영 프로젝트의 Production 환경에 두 값을 넣었고(이름·환경만 확인, 값은 보지 않음), 다시 배포했다(같은 커밋, 배포 dpl_AqDdMETDGrgMc12k2NF7jQ9PFegp). 배포 직후 상태 확인 6번 연속 200, 로그인 없이 AI API 4곳 401, 배포 뒤 오류 로그 없음. AI가 켜졌는지(화면의 '연결되지 않았습니다'가 사라졌는지)와 운영에서의 실제 호출은 운영에 로그인해야 볼 수 있어 확인하지 않았다.
 
 ## 한계
 
