@@ -127,3 +127,48 @@ test('실제 Claude API로 단어장 한 번', async ({ page }) => {
   expect(after.spent_month_usd).toBeGreaterThan(before.spent_month_usd)
   console.log(`이번 호출 비용(서비스 전체 이번 달 증가분): $${(after.spent_month_usd - before.spent_month_usd).toFixed(4)}`)
 })
+
+// 나머지 5개 도구를 실제 API로 한 번씩(11/16 최재원 허용, 한 번에 $1 이하). E2E_REAL_TOOLS=1 그리고
+// E2E_REAL_COURSE, E2E_REAL_SOURCE(강의안·기준 자료), E2E_REAL_NOTE(교차분석의 내 필기)가 필요하다.
+const REAL_TOOLS: { name: string; path: string; mode?: string; shown: (p: Page) => ReturnType<Page['locator']> }[] = [
+  { name: 'flowchart', path: 'visual', mode: 'flowchart', shown: (p) => p.getByRole('list', { name: '순서도' }) },
+  // getByLabel('마인드맵')은 도구 화면의 '모양' 선택(보기 '마인드맵')에도 걸리므로 결과 화면의 요소로 본다
+  { name: 'mindmap', path: 'visual', mode: 'mindmap', shown: (p) => p.locator('.mind .mind-node').first() },
+  { name: 'summary', path: 'summary', shown: (p) => p.getByRole('button', { name: '인쇄·PDF로 저장' }) },
+  { name: 'quiz', path: 'quiz', shown: (p) => p.getByRole('button', { name: '채점' }) },
+  { name: 'compare', path: 'compare', shown: (p) => p.getByRole('heading', { name: /필기에 빠진 개념/ }) },
+]
+
+for (const tool of REAL_TOOLS) {
+  test(`실제 Claude API로 ${tool.name} 한 번`, async ({ page }) => {
+    test.skip(!process.env.E2E_REAL_TOOLS, '실제 API 호출은 E2E_REAL_TOOLS=1일 때만(비용 발생)')
+    test.setTimeout(300_000)
+    const course = process.env.E2E_REAL_COURSE ?? ''
+    const source = process.env.E2E_REAL_SOURCE ?? ''
+    await signIn(page)
+    const before = await (await page.request.get('/api/ai/status')).json()
+    expect(before.enabled).toBe(true)
+    await page.goto(`/tools/${tool.path}`)
+    const maker = page.getByRole('region', { name: '만들기' })
+    await maker.getByLabel('과목').selectOption({ label: course })
+    if (tool.mode) await maker.getByLabel('모양').selectOption(tool.mode)
+    if (tool.name === 'compare') {
+      await maker.getByRole('group', { name: /강의안/ }).getByLabel(new RegExp(source)).check()
+      await maker.getByRole('group', { name: '내 필기' }).getByLabel(new RegExp(process.env.E2E_REAL_NOTE ?? '')).check()
+    } else {
+      await maker.getByLabel(new RegExp(source)).check()
+    }
+    const made = page.waitForResponse((r) => r.url().endsWith('/api/ai/generate'), { timeout: 280_000 })
+    const started = Date.now()
+    await maker.getByRole('button', { name: '만들기' }).click()
+    const res = await made
+    const seconds = ((Date.now() - started) / 1000).toFixed(1)
+    expect(res.status(), await res.text()).toBe(201)
+    await expect(page).toHaveURL(/\/artifacts\//)
+    await expect(tool.shown(page)).toBeVisible()
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/ai-real-${tool.name}.png`, fullPage: true })
+    const after = await (await page.request.get('/api/ai/status')).json()
+    expect(after.used_today).toBe(before.used_today + 1)
+    console.log(`${tool.name}: 응답까지 ${seconds}초, 비용 $${(after.spent_month_usd - before.spent_month_usd).toFixed(4)}`)
+  })
+}
