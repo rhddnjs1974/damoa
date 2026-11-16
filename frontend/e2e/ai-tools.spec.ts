@@ -1,0 +1,123 @@
+import { expect, test, type Page } from '@playwright/test'
+import { signIn } from './auth.ts'
+
+// AI 학습 도구(C안, 11/16).
+// 1) E2E_FAKE_AI=1(내 PC, 합성 데이터 + 가짜 LLM, 과금 없음): 도구 6가지를 모두 만들고, 단어장 퀴즈·빈칸·예상문제를 풀고,
+//    고치기와 과목 화면의 산출물 탭까지.
+// 2) E2E_REAL_AI=1(스테이징, 실제 Claude API, 최재원 허용: 한 번에 $1 이하): 짧은 자료로 단어장 1번만 만들고 비용 기록을 확인.
+
+const COURSE = /선형대수학 03분반/
+const SOURCE = '행렬곱_보고서.pdf'
+
+async function make(page: Page, menu: string, opts: { mode?: string; compare?: boolean } = {}) {
+  await page.goto(`/tools/${menu}`)
+  const maker = page.getByRole('region', { name: '만들기' })
+  await maker.getByLabel('과목').selectOption({ label: '선형대수학 03분반' })
+  if (opts.mode) await maker.getByLabel('모양').selectOption(opts.mode)
+  if (opts.compare) {
+    await maker.getByRole('group', { name: /강의안/ }).getByLabel(new RegExp(SOURCE)).check()
+    await maker.getByRole('group', { name: '내 필기' }).getByLabel(/선형변환_필기/).check()
+  } else {
+    await maker.getByLabel(new RegExp(SOURCE)).check()
+  }
+  const made = page.waitForResponse((r) => r.url().endsWith('/api/ai/generate'))
+  await maker.getByRole('button', { name: '만들기' }).click()
+  expect((await made).status()).toBe(201)
+  await expect(page).toHaveURL(/\/artifacts\//)
+}
+
+test('AI 도구 6가지를 만들고 풀고 고친다(가짜 LLM)', async ({ page }) => {
+  test.skip(!process.env.E2E_FAKE_AI, '내 PC의 가짜 LLM 시험 서버에서만')
+  await signIn(page)
+  page.on('dialog', (d) => void d.accept())
+
+  // 단어장: 카드 뒤집기 → 퀴즈 → 채점 기록
+  await make(page, 'vocab')
+  await expect(page.getByText('AI 메모: 시험용 예시 결과')).toBeVisible()
+  await page.getByRole('button', { name: '행렬 곱' }).click()
+  await expect(page.getByText('앞 행렬의 행과 뒤 행렬의 열을 곱해')).toBeVisible()
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/ai-vocab.png`, fullPage: true })
+  await page.getByRole('button', { name: '퀴즈 풀기' }).click()
+  for (const term of ['행렬 곱', '결합법칙', '단위행렬', '전치행렬']) {
+    await page.locator('.quiz-item').filter({ hasText: term }).locator('input[type=radio]').first().check()
+  }
+  const attempt = page.waitForResponse((r) => r.url().includes('/attempts'))
+  await page.getByRole('button', { name: '채점' }).click()
+  expect((await attempt).status()).toBe(204)
+  await expect(page.getByText(/4문제 중 \d개 맞힘/)).toBeVisible()
+  await expect(page.locator('.quiz-mark').filter({ hasText: '정답' }).first()).toBeVisible() // 색 말고 글로도 표시
+
+  // 고치기: 고치는 중에 제목을 바꿔도 편집 상태가 남는다 → 카드 하나 빼고 저장 → '직접 고침'
+  await page.getByRole('button', { name: '카드로 돌아가기' }).click()
+  await page.getByRole('button', { name: '고치기' }).click()
+  const renamed = page.waitForResponse((r) => r.url().includes('/api/artifacts/') && r.request().method() === 'PATCH')
+  await page.getByLabel('제목').fill('행렬 단어장(시험)')
+  await page.getByLabel('용어 1').click()
+  expect((await renamed).status()).toBe(200)
+  await expect(page.getByRole('button', { name: '저장' })).toBeVisible()
+  await page.getByRole('button', { name: '빼기' }).last().click()
+  await page.getByRole('button', { name: '저장' }).click()
+  await expect(page.getByText('· 직접 고침')).toBeVisible()
+  await expect(page.getByText('카드 3장')).toBeVisible()
+
+  // 빈칸·예상문제: 문제 수는 20까지(넘으면 만들기 꺼짐), 풀고 채점(맞힌 답)
+  await page.goto('/tools/quiz')
+  const qm = page.getByRole('region', { name: '만들기' })
+  await qm.getByLabel('과목').selectOption({ label: '선형대수학 03분반' })
+  await qm.getByLabel(new RegExp(SOURCE)).check()
+  await qm.getByLabel('문제 수(종류마다)').fill('25')
+  await expect(qm.getByText('개수는 1~20로 적어 주세요', { exact: false })).toBeVisible()
+  await expect(qm.getByRole('button', { name: '만들기' })).toBeDisabled()
+  await make(page, 'quiz')
+  await page.getByLabel('빈칸 1 답').fill('결 합')
+  await page.locator('.quiz-item').filter({ hasText: '일반적으로 성립하지 않는 것' }).getByLabel('교환법칙').check()
+  await page.getByRole('button', { name: '채점' }).click()
+  await expect(page.getByText('2문제 중 2개 맞힘')).toBeVisible()
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/ai-quiz.png`, fullPage: true })
+
+  // 순서도·마인드맵·요약본·교차분석: 만들어지고 보인다
+  await make(page, 'visual', { mode: 'flowchart' })
+  await expect(page.getByRole('list', { name: '순서도' })).toContainText('앞 행렬의 열 수와 뒤 행렬의 행 수가 같은가?')
+  await make(page, 'visual', { mode: 'mindmap' })
+  await expect(page.getByLabel('마인드맵')).toContainText('결합법칙')
+  await make(page, 'summary')
+  await expect(page.getByRole('button', { name: '인쇄·PDF로 저장' })).toBeVisible()
+  // 교차분석: 같은 자료를 강의안과 필기에 함께 고를 수 없다
+  await page.goto('/tools/compare')
+  const cmp = page.getByRole('region', { name: '만들기' })
+  await cmp.getByLabel('과목').selectOption({ label: '선형대수학 03분반' })
+  await cmp.getByRole('group', { name: /강의안/ }).getByLabel(new RegExp(SOURCE)).check()
+  await cmp.getByRole('group', { name: '내 필기' }).getByLabel(new RegExp(SOURCE)).check()
+  await expect(cmp.getByRole('group', { name: /강의안/ }).getByLabel(new RegExp(SOURCE))).not.toBeChecked()
+  await make(page, 'compare', { compare: true })
+  await expect(page.getByText('필기에 빠진 개념 1')).toBeVisible()
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/ai-compare.png`, fullPage: true })
+
+  // 과목 화면의 산출물 탭에 쌓였다
+  await page.goto('/courses')
+  await page.getByRole('link', { name: COURSE }).first().click()
+  await page.getByRole('tab', { name: /산출물/ }).click()
+  await expect(page.getByRole('link', { name: '행렬 요약' }).first()).toBeVisible()
+})
+
+test('실제 Claude API로 단어장 한 번(스테이징)', async ({ page }) => {
+  test.skip(!process.env.E2E_REAL_AI, '실제 API 호출은 E2E_REAL_AI=1일 때만(비용 발생)')
+  await signIn(page)
+  const before = await (await page.request.get('/api/ai/status')).json()
+  expect(before.enabled).toBe(true)
+  await page.goto('/tools/vocab')
+  const maker = page.getByRole('region', { name: '만들기' })
+  await maker.getByLabel('과목').selectOption({ index: 1 })
+  await maker.getByRole('checkbox').first().check()
+  await maker.getByLabel('카드 수(안팎)').fill('5')
+  const made = page.waitForResponse((r) => r.url().endsWith('/api/ai/generate'), { timeout: 240_000 })
+  await maker.getByRole('button', { name: '만들기' }).click()
+  const res = await made
+  expect(res.status(), await res.text()).toBe(201)
+  await expect(page.locator('.vocab-card').first()).toBeVisible()
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/ai-real-vocab.png`, fullPage: true })
+  const after = await (await page.request.get('/api/ai/status')).json()
+  expect(after.used_today).toBe(before.used_today + 1)
+  expect(after.spent_month_usd).toBeGreaterThan(before.spent_month_usd)
+  console.log(`이번 호출 비용(서비스 전체 이번 달 증가분): $${(after.spent_month_usd - before.spent_month_usd).toFixed(4)}`)
+})

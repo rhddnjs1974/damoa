@@ -110,12 +110,29 @@ def test_unknown_model_cost_is_null_with_warning(
     assert any("단가 미확인" in r.getMessage() and "unpriced-model" in r.getMessage() for r in caplog.records)
 
 
-def test_default_price_table_has_no_invented_prices(session: Session, user: User) -> None:
-    # 기본 단가표는 자리 표시뿐 → 어떤 모델도 비용이 계산되지 않는다(NULL)
-    assert all(price is None for price in MODEL_PRICES.values())
+def test_default_price_table_has_only_sourced_prices(session: Session, user: User) -> None:
+    # 11/16: 공식 가격표에서 옮긴 Claude 단가만 있고, 모두 출처와 확인 날짜가 있다. 표에 없는 모델은 NULL
+    assert MODEL_PRICES and all(
+        price is not None and price.source.startswith("https://platform.claude.com/") and price.checked_on
+        for price in MODEL_PRICES.values()
+    )
+    assert {model for provider, model in MODEL_PRICES if provider == "anthropic"} >= {"claude-opus-5-5"}
     call_llm(session, FakeLlmClient(), feature="vocab_quiz", user_id=user.id, prompt="안녕 하세요")
     [row] = logs(session)
     assert row.cost_usd is None and row.input_tokens == 2
+
+
+def test_fallback_attempts_are_priced_per_model(session: Session, user: User) -> None:
+    from decimal import Decimal
+
+    from app.integrations.llm.base import LlmAttempt
+
+    attempts = (LlmAttempt("claude-opus-5-5", 1000, 0), LlmAttempt("claude-opus-4-8", 1000, 200))
+    client = FakeLlmClient(provider="anthropic", model="claude-opus-4-8", input_tokens=2000, output_tokens=200, attempts=attempts)
+    call_llm(session, client, feature="tool.vocab", user_id=user.id, prompt="p")
+    [row] = logs(session)
+    # 1000×$4/M + (1000×$5 + 200×$25)/M = 0.004 + 0.010
+    assert row.cost_usd == Decimal("0.014000")
 
 
 def test_commit_false_only_flushes(session: Session, user: User) -> None:

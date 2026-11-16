@@ -24,7 +24,9 @@ from decimal import Decimal
 from sqlalchemy.orm import Session
 
 from app.domain.models import AiUsageLog
-from app.integrations.llm.base import LlmClient, LlmResult
+from typing import Any
+
+from app.integrations.llm.base import LlmAttempt, LlmClient, LlmResult
 from app.integrations.llm.usage import PriceTable, estimate_cost, load_price_table
 
 __all__ = ["call_llm"]
@@ -41,6 +43,8 @@ def call_llm(
     prompt: str,
     system: str | None = None,
     max_output_tokens: int | None = None,
+    json_schema: dict[str, Any] | None = None,
+    effort: str | None = None,
     prices: PriceTable | None = None,
     commit: bool = True,
 ) -> LlmResult:
@@ -61,7 +65,8 @@ def call_llm(
 
     started = time.perf_counter()
     try:
-        result = client.complete(prompt, system=system, max_output_tokens=max_output_tokens)
+        result = client.complete(prompt, system=system, max_output_tokens=max_output_tokens,
+                                 json_schema=json_schema, effort=effort)
     except Exception as exc:
         latency_ms = _elapsed_ms(started)
         try:
@@ -79,6 +84,8 @@ def call_llm(
                 error=type(exc).__name__,
                 request_id=getattr(exc, "request_id", None),
                 commit=commit,
+                attempts=tuple(getattr(exc, "attempts", ()) or ()),
+                usage_known=bool(getattr(exc, "usage_known", True)),
             )
         except Exception:
             # 기록 실패가 원래 오류를 가리지 않게 한다
@@ -99,6 +106,7 @@ def call_llm(
         error=None,
         request_id=result.request_id,
         commit=commit,
+        attempts=result.attempts,
     )
     return result
 
@@ -129,9 +137,18 @@ def _save(
     error: str | None,
     request_id: str | None,
     commit: bool,
+    attempts: tuple[LlmAttempt, ...] = (),
+    usage_known: bool = True,
 ) -> AiUsageLog:
-    cost: Decimal | None = estimate_cost(table, provider, model, input_tokens, output_tokens)
-    if cost is None:
+    if not usage_known:
+        cost: Decimal | None = None  # 제공사가 센 토큰을 모름(0으로 적으면 M4가 실제보다 적게 보임)
+    elif attempts:
+        # 거절 뒤 다른 모델이 이어 받았으면 시도마다 그 모델 단가로(하나라도 단가를 모르면 NULL)
+        parts = [estimate_cost(table, provider, a.model, a.input_tokens, a.output_tokens) for a in attempts]
+        cost = None if any(p is None for p in parts) else sum(parts, Decimal("0"))  # type: ignore[arg-type]
+    else:
+        cost = estimate_cost(table, provider, model, input_tokens, output_tokens)
+    if cost is None and usage_known:
         logger.warning(
             "LLM 단가 미확인(provider=%s, model=%s): cost_usd를 NULL로 기록합니다. "
             "app/integrations/llm/usage.py의 MODEL_PRICES를 공식 가격표에서 채우세요.",

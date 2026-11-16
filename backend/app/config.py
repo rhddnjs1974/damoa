@@ -46,9 +46,14 @@ class Settings(BaseSettings):
     # 업로드 파일 저장 위치(로컬 디스크)
     STORAGE_DIR: str = "./storage"
 
-    # LLM 호출. 기본 none = 호출하지 않음
+    # LLM 호출. 기본 none = 호출하지 않음. 11/16 결정: anthropic(Claude API) + claude-opus-5-5
     LLM_PROVIDER: str = "none"
     LLM_MODEL: str | None = None
+    # Claude API 키. 최재원이 배포 설정에 직접 넣는다(로그·응답에 출력하지 말 것)
+    ANTHROPIC_API_KEY: str | None = None
+    # AI 호출 상한(11/16 결정): 사용자당 하루 횟수, 서비스 전체 한 달 비용(USD). 넘으면 호출하지 않는다
+    AI_DAILY_CALLS: int = 20
+    AI_MONTHLY_BUDGET_USD: float = 20.0
 
     @field_validator("DATABASE_URL")
     @classmethod
@@ -83,7 +88,8 @@ class Settings(BaseSettings):
 
         return self.APP_ENV.strip().lower() == "production" or bool(os.environ.get("VERCEL"))
 
-    @field_validator("CANVAS_ACCESS_TOKEN", "CANVAS_SESSION_COOKIE", "LLM_MODEL", "SECRET_KEY", "SIGNUP_CODE", "CRON_SECRET")
+    @field_validator("CANVAS_ACCESS_TOKEN", "CANVAS_SESSION_COOKIE", "LLM_MODEL", "SECRET_KEY", "SIGNUP_CODE", "CRON_SECRET",
+                     "ANTHROPIC_API_KEY")
     @classmethod
     def empty_to_none(cls, value: str | None) -> str | None:
         # .env에 "KEY=" 처럼 비워 두면 None으로 취급

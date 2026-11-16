@@ -1,6 +1,6 @@
 """LLM 호출 인터페이스 (외부 제공 기능과 맞닿는 경계).
 
-- LLM 제공사·모델은 아직 미정이다(LLM_PROVIDER=none). 실제 제공사 클라이언트는 이 Protocol만 맞추면 된다.
+- 11/16 결정: Claude API(claude-opus-5-5). 클라이언트는 anthropic_client.py. 다른 제공사도 이 Protocol만 맞추면 된다.
 - 이 패키지는 DB·ORM을 import하지 않는다(경계 규칙). 토큰 수·모델 이름은 여기서 돌려주고,
   ai_usage_logs 저장은 app/domain/services/ai_usage.py의 call_llm()이 한다.
 - LLM 기능 코드는 client.complete()를 직접 부르지 말고 반드시 call_llm()을 거친다(기록 누락 방지, M4).
@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 
 def _check_tokens(name: str, value: object) -> int:
@@ -19,6 +19,19 @@ def _check_tokens(name: str, value: object) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise ValueError(f"{name}는 0 이상의 정수여야 합니다: {value!r}")
     return value
+
+
+@dataclass(frozen=True)
+class LlmAttempt:
+    """한 호출 안의 시도 하나(거절 뒤 다른 모델이 이어 받으면 시도가 둘 이상). 비용은 시도마다 그 모델 단가로 센다."""
+
+    model: str
+    input_tokens: int
+    output_tokens: int
+
+    def __post_init__(self) -> None:
+        _check_tokens("input_tokens", self.input_tokens)
+        _check_tokens("output_tokens", self.output_tokens)
 
 
 @dataclass(frozen=True)
@@ -30,6 +43,7 @@ class LlmResult:
     output_tokens: int
     model: str  # 실제로 응답한 모델 이름(요청한 이름과 다를 수 있음)
     request_id: str | None = None  # 제공사 요청 id(청구 내역 대조용)
+    attempts: tuple[LlmAttempt, ...] = ()  # 비어 있으면 시도 하나(model·토큰 그대로)
 
     def __post_init__(self) -> None:
         _check_tokens("input_tokens", self.input_tokens)
@@ -49,11 +63,24 @@ class LlmError(Exception):
         input_tokens: int = 0,
         output_tokens: int = 0,
         request_id: str | None = None,
+        attempts: tuple[LlmAttempt, ...] = (),
+        usage_known: bool = True,
     ) -> None:
         super().__init__(message)
         self.input_tokens = _check_tokens("input_tokens", input_tokens)
         self.output_tokens = _check_tokens("output_tokens", output_tokens)
         self.request_id = request_id
+        self.attempts = attempts  # 거절·잘림처럼 응답을 받은 실패는 시도별 토큰이 있다
+        # 연결 끊김·시간 초과·스트림 중간 오류처럼 제공사가 센 토큰을 모르는 실패면 False → 비용 NULL(0으로 적지 않음)
+        self.usage_known = usage_known
+
+
+class LlmRefusedError(LlmError):
+    """모델이 안전 기준으로 응답을 거절함(대체 모델도 거절)."""
+
+
+class LlmTruncatedError(LlmError):
+    """출력 한도에 걸려 응답이 잘림(형식이 깨져 쓸 수 없음)."""
 
 
 @runtime_checkable
@@ -69,6 +96,10 @@ class LlmClient(Protocol):
         *,
         system: str | None = None,
         max_output_tokens: int | None = None,
+        json_schema: dict[str, Any] | None = None,
+        effort: str | None = None,
     ) -> LlmResult:
-        """프롬프트를 보내고 응답과 토큰 수를 돌려준다. 실패하면 LlmError(또는 그 하위)를 던진다."""
+        """json_schema를 주면 그 꼴의 JSON 글을 돌려준다. effort: low/medium/high(제공사가 지원할 때).
+
+        프롬프트를 보내고 응답과 토큰 수를 돌려준다. 실패하면 LlmError(또는 그 하위)를 던진다."""
         ...

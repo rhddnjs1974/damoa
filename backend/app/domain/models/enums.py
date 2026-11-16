@@ -98,6 +98,9 @@ class ArtifactKind(StrEnum):
     VOCAB = "VOCAB"  # 단어장(카드는 vocab_cards)
     FLOWCHART = "FLOWCHART"  # 순서도·플로우차트
     MINDMAP = "MINDMAP"
+    SUMMARY = "SUMMARY"  # 단권화 요약본(11/16)
+    QUIZ = "QUIZ"  # 빈칸·예상문제(문제 풀이 포함, 11/16)
+    COMPARE = "COMPARE"  # 강의안-필기 교차분석(11/16)
     OTHER = "OTHER"
 
 

@@ -3,8 +3,6 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { getMe, getSimilar, getSyncState, logout, startSync, type Me } from './api/client.ts'
 import AuthPage from './pages/AuthPage.tsx'
-import ComingSoonPage from './pages/ComingSoonPage.tsx'
-import { SOON } from './pages/soon.ts'
 import CourseDetailPage from './pages/CourseDetailPage.tsx'
 import HomePage from './pages/HomePage.tsx'
 import NotFoundPage from './pages/NotFoundPage.tsx'
@@ -15,6 +13,8 @@ import SearchPage from './pages/SearchPage.tsx'
 import SettingsPage from './pages/SettingsPage.tsx'
 import SimilarPage from './pages/SimilarPage.tsx'
 import TimelinePage from './pages/TimelinePage.tsx'
+import ToolPage from './pages/ToolPage.tsx'
+import ArtifactPage from './pages/ArtifactPage.tsx'
 import { colorOf, courseColors, useThisMonthDashboard } from './ui/format.ts'
 import { isFileDrag, useUpload } from './upload/state.ts'
 import { UploadProvider } from './upload/UploadContext.tsx'
@@ -27,11 +27,11 @@ const MAIN_NAV = [
   { to: '/similar', label: '유사 파일 정리함', icon: '◫', count: 'similar' as const },
 ]
 const AI_NAV = [
-  { to: '/soon/flashcards', label: '플래시 단어장', icon: '▭' },
-  { to: '/soon/mindmap', label: '순서도·마인드맵', icon: '⋔' },
-  { to: '/soon/summary', label: '단권화 요약본', icon: '▤' },
-  { to: '/soon/quiz', label: '빈칸·예상문제', icon: '?' },
-  { to: '/soon/compare', label: '강의안-필기 교차분석', icon: '⇄' },
+  { to: '/tools/vocab', label: '플래시 단어장', icon: '▭' },
+  { to: '/tools/visual', label: '순서도·마인드맵', icon: '⋔' },
+  { to: '/tools/summary', label: '단권화 요약본', icon: '▤' },
+  { to: '/tools/quiz', label: '빈칸·예상문제', icon: '?' },
+  { to: '/tools/compare', label: '강의안-필기 교차분석', icon: '⇄' },
 ]
 
 function initials(name: string): string {
@@ -126,7 +126,6 @@ function Sidebar({ me }: { me: Me }) {
         <NavLink key={item.to} to={item.to} className="nav-link">
           <span className="nav-icon">{item.icon}</span>
           {item.label}
-          <span className="nav-soon">준비 중</span>
         </NavLink>
       ))}
       {courses.length > 0 && <div className="nav-group">내 수강 과목</div>}
@@ -284,9 +283,8 @@ function Shell({ me }: { me: Me }) {
               <Route path="/search" element={<SearchPage />} />
               <Route path="/portfolio" element={<PortfolioPage me={me} />} />
               <Route path="/portfolio/projects/:projectId" element={<ProjectPage />} />
-              {Object.keys(SOON).map((key) => (
-                <Route key={key} path={`/soon/${key}`} element={<ComingSoonPage which={key} />} />
-              ))}
+              <Route path="/tools/:tool" element={<ToolPage />} />
+              <Route path="/artifacts/:artifactId" element={<ArtifactPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </div>

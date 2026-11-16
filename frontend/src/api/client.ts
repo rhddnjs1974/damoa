@@ -19,6 +19,7 @@ async function errorMessage(response: Response, path: string): Promise<string> {
     if (detail && typeof detail === 'object' && 'message' in detail) {
       return String((detail as { message: unknown }).message)
     }
+    if (Array.isArray(detail)) return '입력값이 허용 범위를 벗어났습니다. 숫자와 길이를 확인해 주세요'
   } catch {
     // JSON이 아닌 응답
   }
@@ -755,3 +756,91 @@ export type PublicProfileView = {
 }
 
 export const getPublicProfile = (slug: string): Promise<PublicProfileView> => fetchJson(`/api/public/${encodeURIComponent(slug)}`)
+
+// ---- AI 학습 도구(C안, 11/16) -------------------------------------------------
+
+export type ToolKey = 'vocab' | 'flowchart' | 'mindmap' | 'summary' | 'quiz' | 'compare'
+
+export type AiStatus = {
+  enabled: boolean
+  model: string | null
+  daily_limit: number
+  used_today: number
+  monthly_budget_usd: number
+  spent_month_usd: number
+  blocked_reason: string | null
+  max_input_chars: number
+}
+
+export type AiSource = { key: string; kind: 'upload' | 'submission' | 'assignment'; title: string; week_no: number | null; chars: number; detail: string }
+
+export type VocabData = { cards: { term: string; definition: string; example: string }[]; note: string }
+export type FlowData = { title: string; steps: { text: string; kind: 'start' | 'process' | 'decision' | 'end' }[]; note: string }
+export type MindData = { title: string; nodes: { id: number; parent: number; text: string }[]; note: string }
+export type SummaryData = { title: string; sections: { heading: string; points: string[] }[]; key_terms: string[]; note: string }
+export type QuizData = {
+  blanks: { sentence: string; answer: string; explanation: string }[]
+  questions: { question: string; choices: string[]; answer_index: number; explanation: string }[]
+  note: string
+}
+export type CompareData = {
+  missing: { concept: string; lecture_point: string; why: string }[]
+  covered: { concept: string; note: string }[]
+  emphasis: { point: string; evidence: string }[]
+  mismatches: { lecture: string; notes: string; comment: string }[]
+  note: string
+}
+
+export type ArtifactItem = {
+  id: string
+  kind: string
+  tool: ToolKey | null
+  title: string
+  course_id: string | null
+  course_name: string | null
+  term_label: string | null
+  week_no: number | null
+  content: {
+    version?: number
+    tool?: ToolKey
+    model?: string
+    week_from?: number | null
+    week_to?: number | null
+    sources?: { key: string; title: string }[]
+    note_sources?: { key: string; title: string }[]
+    data?: unknown
+    edited?: boolean
+  }
+  created_at: string
+  updated_at: string
+  attempts: { total: number; correct: number; at: string }[]
+}
+
+export const getAiStatus = (): Promise<AiStatus> => fetchJson('/api/ai/status')
+
+export function getAiSources(courseId: string, weekFrom: number | null, weekTo: number | null): Promise<AiSource[]> {
+  const p = new URLSearchParams({ course_id: courseId })
+  if (weekFrom) p.set('week_from', String(weekFrom))
+  if (weekTo) p.set('week_to', String(weekTo))
+  return fetchJson(`/api/ai/sources?${p.toString()}`)
+}
+
+export const generateArtifact = (body: {
+  tool: ToolKey
+  course_id: string
+  week_from: number | null
+  week_to: number | null
+  source_keys: string[]
+  note_keys: string[]
+  count: number | null
+}): Promise<ArtifactItem> => fetchJson('/api/ai/generate', jsonInit('POST', body))
+
+export function getArtifacts(courseId?: string): Promise<ArtifactItem[]> {
+  return fetchJson(courseId ? `/api/artifacts?course_id=${courseId}` : '/api/artifacts')
+}
+export const getArtifact = (id: string): Promise<ArtifactItem> => fetchJson(`/api/artifacts/${id}`)
+export const patchArtifact = (id: string, body: { title?: string; data?: unknown }): Promise<ArtifactItem> =>
+  fetchJson(`/api/artifacts/${id}`, jsonInit('PATCH', body))
+export const deleteArtifact = (id: string): Promise<void> => fetchJson(`/api/artifacts/${id}`, { method: 'DELETE' })
+export const recordAttempt = (id: string, total: number, correct: number): Promise<void> =>
+  fetchJson(`/api/artifacts/${id}/attempts`, jsonInit('POST', { total, correct, details: [] }))

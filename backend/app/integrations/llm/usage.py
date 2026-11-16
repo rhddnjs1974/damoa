@@ -40,12 +40,17 @@ class ModelPrice:
 # (provider, model) → 단가. None = 자리만 잡아 둔 항목(단가 미확인 → 비용 NULL + 경고).
 PriceTable = Mapping[tuple[str, str], ModelPrice | None]
 
+_PRICING_PAGE = "https://platform.claude.com/docs/en/about-claude/pricing"
+
 MODEL_PRICES: dict[tuple[str, str], ModelPrice | None] = {
-    # 모델이 정해지면 키를 실제 (LLM_PROVIDER, 모델명)으로 바꾸고 아래 형식으로 채운다.
-    #   ("제공사", "모델명"): ModelPrice(
-    #       input_usd_per_mtok=Decimal("..."), output_usd_per_mtok=Decimal("..."),
-    #       source="https://(공식 가격표 주소)", checked_on="YYYY-MM-DD"),
-    ("provider-tbd", "model-tbd"): None,  # TODO: 공식 가격표에서 채울 것
+    # 11/16 결정: Claude Opus 5.5. 기본 입력·출력 단가(캐시·빠른 모드·배치는 쓰지 않음). 공식 가격표에서 옮김
+    ("anthropic", "claude-opus-5-5"): ModelPrice(
+        input_usd_per_mtok=Decimal("4"), output_usd_per_mtok=Decimal("20"), source=_PRICING_PAGE, checked_on="2026-11-16"),
+    # 거절 시 서버가 넘겨주는 대체 모델(fallbacks "default"의 대상, 같은 가격표)
+    ("anthropic", "claude-opus-5"): ModelPrice(
+        input_usd_per_mtok=Decimal("5"), output_usd_per_mtok=Decimal("25"), source=_PRICING_PAGE, checked_on="2026-11-16"),
+    ("anthropic", "claude-opus-4-8"): ModelPrice(
+        input_usd_per_mtok=Decimal("5"), output_usd_per_mtok=Decimal("25"), source=_PRICING_PAGE, checked_on="2026-11-16"),
 }
 
 

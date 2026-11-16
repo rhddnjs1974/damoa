@@ -16,8 +16,8 @@
 
 ## 0. 한눈에 보기
 
-- **직접 의존성 26개가 전부 MIT·BSD·Apache-2.0입니다(cryptography는 Apache-2.0 OR BSD-3-Clause 중 선택).** 백엔드 런타임 11, 백엔드 개발 2, 프론트 런타임 5, 프론트 개발 8입니다(11/14 pypdf, 11/15 cryptography·vercel-blob·@vercel/blob·@playwright/test 추가).
-- 간접 의존성까지 합치면 Python 50개(런타임 41, 개발 전용 9), npm 런타임 42개입니다(11/15 기준). npm 개발용까지 합친 수는 `docs/licenses/npm-all.json`에 있습니다. npm은 package-lock 기준이며 다른 OS용 바이너리를 포함합니다.
+- **직접 의존성 27개가 전부 MIT·BSD·Apache-2.0입니다(cryptography는 Apache-2.0 OR BSD-3-Clause 중 선택).** 백엔드 런타임 12, 백엔드 개발 2, 프론트 런타임 5, 프론트 개발 8입니다(11/14 pypdf, 11/15 cryptography·vercel-blob·@vercel/blob·@playwright/test, 11/16 anthropic 추가).
+- 간접 의존성까지 합치면 Python 54개(런타임 45, 개발 전용 9), npm 런타임 42개입니다(11/15 기준). npm 개발용까지 합친 수는 `docs/licenses/npm-all.json`에 있습니다. npm은 package-lock 기준이며 다른 OS용 바이너리를 포함합니다.
   - 허용 목록 밖은 **MPL-2.0 두 종류**뿐입니다. 하나는 `certifi`(백엔드 런타임, 간접)이고 다른 하나는 `lightningcss`(프론트 빌드 도구, 간접)입니다. 검토 사유는 3.1, 3.2절에 있습니다.
 - 사용자 브라우저로 배포되는 프론트 런타임 패키지 11개는 **전부 MIT**입니다. 번들에는 빌드 도구가 넣는 작은 코드 조각(vite의 modulepreload 폴리필, rolldown의 CommonJS 런타임 도우미)도 들어가며 이것도 MIT입니다(3.4절).
 - 강한 카피레프트(GPL·AGPL 등)와 라이선스 미확인 패키지는 **0개**입니다.
@@ -89,6 +89,7 @@
 | pypdf | 7.1.0 | BSD-3-Clause | 가능 | 업로드한 PDF의 본문 추출(자동 분류). 하위 의존성 없음 | 런타임 |
 | cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | 가능 | 사용자별 eClass 토큰 암호화(Fernet, 11/15 추가). 하위 의존성 cffi, pycparser | 런타임 |
 | vercel-blob | 0.6.0 | MIT | 가능 | 배포 서버에서 올린 파일(Vercel Blob) 읽기(11/15 추가). 묶음 패키지 `vercel`(하위 20개)이 아니라 Blob만 설치 | 런타임 |
+| anthropic | 2.3.0 | Apache-2.0 | 가능 | AI 학습 도구의 Claude API 호출(11/16 추가, 2026-10-23 배포본. 2주 규칙으로 2.4.0 이후는 쓰지 않음). 하위 의존성 docstring_parser·jiter·sniffio | 런타임 |
 | pytest | 9.2.0 | MIT | 가능 | 테스트 | 개발 |
 | pip-licenses | 5.5.5 | MIT | 가능 | 라이선스 보고서 생성 | 개발 |
 
@@ -127,7 +128,7 @@
 
 | 묶음 | 개수 | 라이선스 분포 |
 |---|---|---|
-| Python 런타임 | 41 (직접 11 + 간접 30) | MIT 19, BSD-3-Clause 13, Apache-2.0 3, Apache-2.0 AND BSD-3-Clause 1, Apache-2.0 OR BSD-3-Clause 1, MIT-0 2, PSF-2.0 1, **MPL-2.0 1 (certifi)** |
+| Python 런타임 | 45 (직접 12 + 간접 33) | MIT 21, BSD-3-Clause 13, Apache-2.0 4, Apache-2.0 AND BSD-3-Clause 1, Apache-2.0 OR BSD-3-Clause 1, MIT OR Apache-2.0 1, MIT-0 2, PSF-2.0 1, **MPL-2.0 1 (certifi)** |
 | Python 개발 전용 | 9 (직접 2 + 간접 7) | MIT 5, BSD-3-Clause 2, BSD-2-Clause 1, Apache-2.0 OR BSD-2-Clause 1 |
 | Python 기타 | 1 | pip 26.2.2 MIT (venv 설치 도구) |
 | npm 런타임 | 42 (직접 5 + 간접 37) | MIT 34, Apache-2.0 5, ISC 3 (11/15 @vercel/blob 추가) |
@@ -148,9 +149,11 @@ Python 런타임 간접 의존성 (어디서 들어오는지는 `python-scopes.j
 | httpx2 | 2.16.0 | BSD-3-Clause | vercel-blob (11/15) |
 | **certifi** | 2026.10.23 | **MPL-2.0** | httpx, httpcore (3.1절) |
 | click | 8.5.0 | BSD-3-Clause | uvicorn |
+| docstring_parser | 0.18.0 | MIT | anthropic (11/16) |
 | h11 | 0.16.0 | MIT | httpcore, uvicorn |
 | httpcore | 1.0.9 | BSD-3-Clause | httpx |
 | idna | 3.20 | BSD-3-Clause | anyio, httpx |
+| jiter | 0.18.0 | MIT | anthropic (11/16. 0.19.0은 11/06 배포라 2주 규칙으로 0.18.0) |
 | Mako | 1.4.3 | MIT | alembic |
 | MarkupSafe | 3.0.4 | BSD-3-Clause | Mako |
 | opentelemetry-api | 1.45.1 | Apache-2.0 | fastapi (메타데이터에 extras 조건 없이 `opentelemetry-api>=1.44.0`) |
@@ -161,6 +164,7 @@ Python 런타임 간접 의존성 (어디서 들어오는지는 `python-scopes.j
 | python-dotenv | 1.2.4 | BSD-3-Clause | pydantic-settings |
 | scramp | 1.5.0 | MIT-0 | pg8000 |
 | six | 1.17.0 | MIT | python-dateutil |
+| sniffio | 1.3.1 | MIT OR Apache-2.0 | anthropic (11/16) |
 | starlette | 1.10.0 | BSD-3-Clause | fastapi |
 | typing-inspection | 0.4.4 | MIT | fastapi, pydantic, pydantic-settings |
 | typing_extensions | 4.16.0 | PSF-2.0 | alembic, anyio, fastapi, pydantic 등 9개 |

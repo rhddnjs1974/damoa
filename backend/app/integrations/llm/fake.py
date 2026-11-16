@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 from app.integrations.llm.base import LlmResult
 
@@ -19,6 +20,7 @@ class FakeLlmClient:
     output_tokens: int | None = None  # None이면 reply 단어 수
     request_id: str | None = "fake-request"
     error: Exception | None = None  # 넣으면 complete()가 이 예외를 던진다
+    attempts: tuple[Any, ...] = ()  # 넣으면 결과에 그대로(대체 모델 시험용)
     calls: list[dict[str, object]] = field(default_factory=list)  # 받은 호출(테스트 확인용)
 
     def complete(
@@ -27,8 +29,11 @@ class FakeLlmClient:
         *,
         system: str | None = None,
         max_output_tokens: int | None = None,
+        json_schema: dict[str, Any] | None = None,
+        effort: str | None = None,
     ) -> LlmResult:
-        self.calls.append({"prompt": prompt, "system": system, "max_output_tokens": max_output_tokens})
+        self.calls.append({"prompt": prompt, "system": system, "max_output_tokens": max_output_tokens,
+                           "json_schema": json_schema, "effort": effort})
         if self.error is not None:
             raise self.error
         input_tokens = self.input_tokens
@@ -41,4 +46,52 @@ class FakeLlmClient:
             output_tokens=output_tokens,
             model=self.model,
             request_id=self.request_id,
+            attempts=tuple(self.attempts),
         )
+
+
+# 내 PC 화면 시험용(LLM_PROVIDER=fake, 배포 서버에서는 쓰지 않음): 요청한 결과 꼴에 맞는 고정 예시를 돌려준다(과금 없음)
+_SCRIPTED: dict[str, dict[str, Any]] = {
+    "cards": {"cards": [
+        {"term": "행렬 곱", "definition": "앞 행렬의 행과 뒤 행렬의 열을 곱해 더한 값으로 새 행렬을 만드는 연산", "example": "A와 B의 곱"},
+        {"term": "결합법칙", "definition": "(AB)C = A(BC)가 성립하는 성질", "example": ""},
+        {"term": "단위행렬", "definition": "대각선이 1이고 나머지가 0인 정사각행렬", "example": "I"},
+        {"term": "전치행렬", "definition": "행과 열을 바꾼 행렬", "example": "Aᵀ"},
+    ], "note": "시험용 예시 결과"},
+    "steps": {"title": "행렬 곱 계산 순서", "steps": [
+        {"text": "두 행렬을 받는다", "kind": "start"},
+        {"text": "앞 행렬의 열 수와 뒤 행렬의 행 수가 같은가?", "kind": "decision"},
+        {"text": "각 칸을 행·열 곱의 합으로 채운다", "kind": "process"},
+        {"text": "결과 행렬을 돌려준다", "kind": "end"},
+    ], "note": "시험용 예시 결과"},
+    "nodes": {"title": "행렬", "nodes": [
+        {"id": 1, "parent": 0, "text": "연산"}, {"id": 2, "parent": 1, "text": "곱"}, {"id": 3, "parent": 1, "text": "전치"},
+        {"id": 4, "parent": 0, "text": "성질"}, {"id": 5, "parent": 4, "text": "결합법칙"},
+    ], "note": "시험용 예시 결과"},
+    "sections": {"title": "행렬 요약", "sections": [
+        {"heading": "행렬 곱", "points": ["앞 행렬의 열 수와 뒤 행렬의 행 수가 같아야 한다", "교환법칙은 성립하지 않는다"]},
+        {"heading": "성질", "points": ["결합법칙이 성립한다"]},
+    ], "key_terms": ["행렬 곱", "결합법칙"], "note": "시험용 예시 결과"},
+    "blanks": {"blanks": [{"sentence": "행렬 곱에서는 ____법칙이 성립한다", "answer": "결합", "explanation": "(AB)C = A(BC)"}],
+               "questions": [{"question": "행렬 곱에서 일반적으로 성립하지 않는 것은?", "choices": ["결합법칙", "교환법칙", "분배법칙", "단위원"],
+                              "answer_index": 1, "explanation": "AB와 BA는 보통 다르다"}], "note": "시험용 예시 결과"},
+    "missing": {"missing": [{"concept": "전치행렬", "lecture_point": "강의안 3쪽", "why": "시험 범위"}],
+                "covered": [{"concept": "행렬 곱", "note": "예시까지 정리됨"}], "emphasis": [{"point": "교환법칙 불성립", "evidence": "강의안에서 두 번 강조"}],
+                "mismatches": [], "note": "시험용 예시 결과"},
+}
+
+
+@dataclass
+class ScriptedFakeLlmClient:
+    provider: str = "fake"
+    model: str = "fake-model"
+
+    def complete(self, prompt: str, *, system: str | None = None, max_output_tokens: int | None = None,
+                 json_schema: dict[str, Any] | None = None, effort: str | None = None) -> LlmResult:
+        import json
+
+        props = set((json_schema or {}).get("properties", {}))
+        reply = next((v for k, v in _SCRIPTED.items() if k in props), {"note": ""})
+        text = json.dumps(reply, ensure_ascii=False)
+        return LlmResult(text=text, input_tokens=len(prompt) // 2, output_tokens=len(text) // 2, model=self.model,
+                         request_id="fake-scripted")

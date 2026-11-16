@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import {
   fileContentUrl,
+  getArtifacts,
   getCourse,
   getVersions,
   recordReuse,
@@ -264,6 +265,42 @@ function UploadsTab({ c, onOpen, selectedId }: { c: CourseDetail; onOpen: Open; 
 
 type Tab = 'assignments' | 'weeks' | 'uploads' | 'artifacts'
 
+const ART_LABEL: Record<string, string> = {
+  vocab: '단어장',
+  flowchart: '순서도',
+  mindmap: '마인드맵',
+  summary: '요약본',
+  quiz: '빈칸·예상문제',
+  compare: '교차분석',
+}
+
+// 이 과목에 쌓인 AI 산출물(주차별). 만들기는 AI 학습 도구 화면에서 이 과목을 골라 둔 채로
+function ArtifactsTab({ courseId }: { courseId: string }) {
+  const items = useQuery({ queryKey: ['artifacts', courseId], queryFn: () => getArtifacts(courseId) })
+  return (
+    <>
+      <p className="muted">
+        자료로 단어장·순서도·요약본·예상문제·교차분석을 만들면 여기에 쌓입니다.{' '}
+        <Link to={`/tools/vocab?course=${courseId}`}>이 과목 자료로 만들기</Link>
+      </p>
+      {items.isPending && <p className="placeholder">불러오는 중…</p>}
+      {items.data?.length === 0 && <p className="placeholder">아직 쌓인 산출물이 없습니다.</p>}
+      <ul className="file-list plain">
+        {items.data?.map((a) => (
+          <li key={a.id}>
+            <span className="pill">{ART_LABEL[a.tool ?? ''] ?? a.kind}</span> <Link to={`/artifacts/${a.id}`}>{a.title}</Link>{' '}
+            <span className="muted">
+              {a.week_no ? `${a.week_no}주차 · ` : ''}
+              {new Date(a.created_at).toLocaleDateString('ko-KR')}
+              {a.content.edited ? ' · 직접 고침' : ''}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
 function CreditControl({ c }: { c: CourseDetail }) {
   const queryClient = useQueryClient()
   const save = useMutation({
@@ -305,6 +342,7 @@ function CourseView({ courseId }: { courseId: string }) {
   const location = useLocation()
   const [params, setParams] = useSearchParams()
   const course = useQuery({ queryKey: ['course', courseId], queryFn: () => getCourse(courseId) })
+  const artifacts = useQuery({ queryKey: ['artifacts', courseId], queryFn: () => getArtifacts(courseId) })
   const [tab, setTab] = useState<Tab>('assignments')
   const [selected, setSelected] = useState<FileItem | null>(null)
   const [onlyMine, setOnlyMine] = useState<boolean | null>(null)
@@ -344,7 +382,7 @@ function CourseView({ courseId }: { courseId: string }) {
     { key: 'assignments', label: `과제 ${c.assignments.length}` },
     { key: 'weeks', label: `주차 ${c.weeks.length}` },
     { key: 'uploads', label: `내 자료 ${c.upload_count}` },
-    { key: 'artifacts', label: '산출물 0' },
+    { key: 'artifacts', label: `산출물 ${artifacts.data?.length ?? 0}` },
   ]
 
   return (
@@ -402,12 +440,7 @@ function CourseView({ courseId }: { courseId: string }) {
             )}
             {tab === 'weeks' && <WeeksTab c={c} onOpen={open} selectedId={selectedId} />}
             {tab === 'uploads' && <UploadsTab c={c} onOpen={open} selectedId={selectedId} />}
-            {tab === 'artifacts' && (
-              <p className="placeholder">
-                아직 쌓인 산출물이 없습니다. 자료로 단어장·요약본 등을 만드는 AI 학습 도구는 준비 중입니다(
-                <Link to="/soon/flashcards">미리 보기</Link>).
-              </p>
-            )}
+            {tab === 'artifacts' && <ArtifactsTab courseId={c.id} />}
           </div>
         </section>
       </div>
