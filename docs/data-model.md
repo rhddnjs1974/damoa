@@ -432,7 +432,9 @@ erDiagram
 
 만료 알림 대상: `expires_on - notify_days_before일 <= 오늘` 이고 `expiry_notified_at IS NULL`. 날짜 빼기 문법이 DB마다 달라서, 후보(`expires_on`, `notify_days_before`가 있고 아직 알리지 않은 행)만 DB에서 고르고 마지막 비교는 파이썬에서 합니다(`test_profile_expiry_notification_rule` 참고).
 
-**public_profiles** — 공개 프로필 링크(사용자당 하나). 무엇을 보일지는 각 항목의 `is_public`이 정합니다: `profile_items`(수상·자격증·어학), `projects`, `artifacts`(산출물). 과목·제출 파일은 아직 공개 대상이 아닙니다(9절 13번).
+**public_profiles** — 공개 프로필 링크(사용자당 하나). 무엇을 보일지는 각 항목의 `is_public`이 정합니다: `profile_items`(수상·자격증·어학), `projects`, `artifacts`(산출물). 과목·제출 파일은 아직 공개 대상이 아닙니다(9절 13번). 11/16 결정: 공개는 '공개'로 표시한 항목만(과목 이름·제출 파일은 공개하지 않음). 11/16 `public_name`(공개 이름, 비우면 가입 이름)·`affiliation`(학교·학과) 추가.
+
+**project_files** (11/16 추가) — 프로젝트의 '산출물'로 고른 파일. 유니크 `(project_id, file_id)`, 프로젝트·파일을 지우면 같이 지움. 공개 화면에는 나오지 않는다(`docs/portfolio.md`).
 
 | 컬럼 | 타입 | 의미 |
 |---|---|---|
@@ -518,7 +520,7 @@ erDiagram
 | `name` | VARCHAR(100) | 예: `artifact.created`, `course.opened` |
 | `props` | JSON (dict) | 부가 정보. 개인정보·비밀값 금지 |
 
-11/16부터 쓰는 이름: `reuse.open`(지난 학기 과목·파일을 엶. 자료 재사용률의 바탕, `docs/timeline.md`).
+11/16부터 쓰는 이름: `reuse.open`(지난 학기 과목·파일을 엶. 자료 재사용률의 바탕, `docs/timeline.md`), `portfolio.project_created`·`portfolio.profile_item_created`·`portfolio.public_enabled`·`portfolio.public_view`(`docs/portfolio.md`). `portfolio.public_view`는 방문자가 연 것이라 `user_id`가 NULL이다(M4 활동 사용자에 세지 않음).
 
 ## 5. Canvas 응답 → 공통 모델
 

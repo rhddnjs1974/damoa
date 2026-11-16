@@ -48,7 +48,7 @@ class ProfileItem(IdMixin, TimestampMixin, Base):
     )
     notify_days_before: Mapped[int | None] = mapped_column(sa.Integer)  # None이면 알림 안 함
     expiry_notified_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
-    is_public: Mapped[bool] = mapped_column(sa.Boolean, default=False)
+    is_public: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())
 
     evidence_file: Mapped["File | None"] = relationship()
 
@@ -67,4 +67,6 @@ class PublicProfile(IdMixin, TimestampMixin, Base):
     )
     slug: Mapped[str] = mapped_column(sa.String(64), unique=True)
     is_enabled: Mapped[bool] = mapped_column(sa.Boolean, default=False)
-    headline: Mapped[str | None] = mapped_column(sa.String(255))
+    headline: Mapped[str | None] = mapped_column(sa.String(255))  # 한 줄 소개
+    public_name: Mapped[str | None] = mapped_column(sa.String(100))  # 공개 화면에 쓸 이름(비우면 가입 이름)
+    affiliation: Mapped[str | None] = mapped_column(sa.String(255))  # 학교·학과(사용자가 적음)

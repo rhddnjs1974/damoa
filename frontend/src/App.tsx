@@ -8,6 +8,9 @@ import { SOON } from './pages/soon.ts'
 import CourseDetailPage from './pages/CourseDetailPage.tsx'
 import HomePage from './pages/HomePage.tsx'
 import NotFoundPage from './pages/NotFoundPage.tsx'
+import PortfolioPage from './pages/PortfolioPage.tsx'
+import ProjectPage from './pages/ProjectPage.tsx'
+import PublicProfilePage from './pages/PublicProfilePage.tsx'
 import SearchPage from './pages/SearchPage.tsx'
 import SettingsPage from './pages/SettingsPage.tsx'
 import SimilarPage from './pages/SimilarPage.tsx'
@@ -20,7 +23,7 @@ import { UploadProvider } from './upload/UploadContext.tsx'
 const MAIN_NAV = [
   { to: '/', label: '홈', icon: '⌂' },
   { to: '/courses', label: '학기 타임라인', icon: '≡' },
-  { to: '/soon/portfolio', label: '포트폴리오', icon: '▣', soon: true },
+  { to: '/portfolio', label: '포트폴리오', icon: '▣' },
   { to: '/similar', label: '유사 파일 정리함', icon: '◫', count: 'similar' as const },
 ]
 const AI_NAV = [
@@ -111,7 +114,6 @@ function Sidebar({ me }: { me: Me }) {
         <NavLink key={item.to} to={item.to} end={item.to === '/'} className="nav-link">
           <span className="nav-icon">{item.icon}</span>
           {item.label}
-          {item.soon && <span className="nav-soon">준비 중</span>}
           {item.count === 'similar' && similarCount > 0 && (
             <span className="nav-count" title={`정리할 유사 파일 쌍 ${similarCount}개`}>
               {similarCount}
@@ -280,6 +282,8 @@ function Shell({ me }: { me: Me }) {
               <Route path="/settings" element={<SettingsPage me={me} />} />
               <Route path="/similar" element={<SimilarPage />} />
               <Route path="/search" element={<SearchPage />} />
+              <Route path="/portfolio" element={<PortfolioPage me={me} />} />
+              <Route path="/portfolio/projects/:projectId" element={<ProjectPage />} />
               {Object.keys(SOON).map((key) => (
                 <Route key={key} path={`/soon/${key}`} element={<ComingSoonPage which={key} />} />
               ))}
@@ -292,7 +296,7 @@ function Shell({ me }: { me: Me }) {
   )
 }
 
-function App() {
+function SignedInApp() {
   const me = useQuery({ queryKey: ['me'], queryFn: getMe, retry: false })
   if (me.isPending) return <div className="auth">불러오는 중…</div>
   if (me.error) {
@@ -309,6 +313,19 @@ function App() {
   }
   if (!me.data) return <AuthPage />
   return <Shell me={me.data} />
+}
+
+// 공개 프로필(/p/주소)은 로그인 없이 연다(11/16 C안)
+function App() {
+  const location = useLocation()
+  if (location.pathname.startsWith('/p/')) {
+    return (
+      <Routes>
+        <Route path="/p/:slug" element={<PublicProfilePage />} />
+      </Routes>
+    )
+  }
+  return <SignedInApp />
 }
 
 export default App

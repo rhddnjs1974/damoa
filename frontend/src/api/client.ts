@@ -590,3 +590,168 @@ export function recordSearchClick(eventId: string, hit: SearchHit, rank: number)
     keepalive: true,
   }).catch(() => undefined)
 }
+
+// ---- 포트폴리오(C안, 11/16) ---------------------------------------------------
+
+export type ProjectTemplate = { key: string; kind: string; name: string; description: string; sections: string[] }
+export type CourseRef = { id: string; name: string; term_label: string }
+export type ProjectStatus = 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED' | 'ARCHIVED'
+
+export type ProjectSummary = {
+  id: string
+  kind: string
+  kind_label: string
+  title: string
+  status: ProjectStatus
+  related_course: CourseRef | null
+  start_date: string | null
+  end_date: string | null
+  progress_done: number
+  progress_total: number
+  is_public: boolean
+  updated_at: string
+}
+
+export type ProjectSection = { key: string; title: string; source: 'text' | 'role' | 'period' | 'files' | 'links'; body: string; filled: boolean }
+export type ProjectLink = { label: string; url: string }
+
+export type ProjectDetail = ProjectSummary & {
+  template_key: string
+  summary: string | null
+  role: string | null
+  sections: ProjectSection[]
+  links: ProjectLink[]
+  files: { file: FileItem; assignment_title: string | null }[]
+}
+
+export type ProjectPatch = Partial<{
+  title: string
+  summary: string | null
+  role: string | null
+  start_date: string | null
+  end_date: string | null
+  status: ProjectStatus
+  related_course_id: string | null
+  is_public: boolean
+  sections: { key: string; body: string }[]
+}>
+
+export type Candidate = { file: FileItem; assignment_title: string | null; submitted_at: string | null; added: boolean }
+
+export const getTemplates = (): Promise<ProjectTemplate[]> => fetchJson('/api/portfolio/templates')
+export const getProjects = (): Promise<ProjectSummary[]> => fetchJson('/api/projects')
+export const getProject = (id: string): Promise<ProjectDetail> => fetchJson(`/api/projects/${id}`)
+export const createProject = (body: { template_key: string; title: string; related_course_id: string | null }): Promise<ProjectDetail> =>
+  fetchJson('/api/projects', jsonInit('POST', body))
+export const patchProject = (id: string, body: ProjectPatch): Promise<ProjectDetail> =>
+  fetchJson(`/api/projects/${id}`, jsonInit('PATCH', body))
+export const deleteProject = (id: string): Promise<void> => fetchJson(`/api/projects/${id}`, { method: 'DELETE' })
+export const putLinks = (id: string, links: ProjectLink[]): Promise<ProjectDetail> =>
+  fetchJson(`/api/projects/${id}/links`, jsonInit('PUT', links))
+export const getCandidates = (id: string): Promise<Candidate[]> => fetchJson(`/api/projects/${id}/candidates`)
+export const addProjectFile = (id: string, fileId: string): Promise<ProjectDetail> =>
+  fetchJson(`/api/projects/${id}/files`, jsonInit('POST', { file_id: fileId }))
+export const removeProjectFile = (id: string, fileId: string): Promise<ProjectDetail> =>
+  fetchJson(`/api/projects/${id}/files/${fileId}`, { method: 'DELETE' })
+
+export type ProfileItemKind = 'AWARD' | 'CERTIFICATION' | 'LANGUAGE_SCORE'
+export type ExpiryState = 'none' | 'ok' | 'soon' | 'notify' | 'expired'
+
+export type ProfileItem = {
+  id: string
+  kind: ProfileItemKind
+  kind_label: string
+  title: string
+  issuer: string | null
+  acquired_on: string | null
+  expires_on: string | null
+  score: string | null
+  notify: boolean
+  notify_days_before: number | null
+  is_public: boolean
+  days_left: number | null
+  expiry_state: ExpiryState
+  evidence: { id: string; filename: string; has_content: boolean } | null
+  created_at: string
+}
+
+export type ProfileItemInput = {
+  kind: ProfileItemKind
+  title: string
+  issuer: string | null
+  acquired_on: string | null
+  expires_on: string | null
+  score: string | null
+  notify: boolean
+  is_public: boolean
+}
+
+export const getProfileItems = (): Promise<ProfileItem[]> => fetchJson('/api/profile-items')
+export const createProfileItem = (body: ProfileItemInput): Promise<ProfileItem> => fetchJson('/api/profile-items', jsonInit('POST', body))
+export const patchProfileItem = (id: string, body: Partial<ProfileItemInput>): Promise<ProfileItem> =>
+  fetchJson(`/api/profile-items/${id}`, jsonInit('PATCH', body))
+export const deleteProfileItem = (id: string): Promise<void> => fetchJson(`/api/profile-items/${id}`, { method: 'DELETE' })
+export const unlinkEvidence = (id: string): Promise<ProfileItem> => fetchJson(`/api/profile-items/${id}/evidence`, { method: 'DELETE' })
+
+// 증빙 파일: 배포 서버는 Blob에 올린 뒤 등록, 내 PC는 서버로 바로
+export async function uploadEvidence(itemId: string, file: File, mode: 'blob' | 'direct', userId: string): Promise<ProfileItem> {
+  if (mode === 'blob') {
+    const { upload } = await import('@vercel/blob/client')
+    const safe = file.name.replace(/[^\w.\-가-힣]/g, '_').slice(-120) || 'file'
+    const blob = await upload(`u/${userId}/evidence-${safe}`, file, {
+      access: 'private',
+      handleUploadUrl: '/api/blob-upload',
+      contentType: file.type || undefined,
+    })
+    return fetchJson(
+      `/api/profile-items/${itemId}/evidence/register`,
+      jsonInit('POST', { pathname: blob.pathname, filename: file.name, content_type: file.type || null }),
+    )
+  }
+  const form = new FormData()
+  form.append('file', file, file.name)
+  return fetchJson(`/api/profile-items/${itemId}/evidence`, { method: 'POST', body: form })
+}
+
+export type PublicSettings = {
+  slug: string | null
+  suggested_slug: string
+  is_enabled: boolean
+  headline: string | null
+  public_name: string | null
+  affiliation: string | null
+  default_name: string
+  public_projects: number
+  public_items: number
+  hidden: number
+}
+
+export const getPublicSettings = (): Promise<PublicSettings> => fetchJson('/api/public-profile')
+export const savePublicSettings = (body: {
+  slug: string
+  is_enabled: boolean
+  headline: string | null
+  public_name: string | null
+  affiliation: string | null
+}): Promise<PublicSettings> => fetchJson('/api/public-profile', jsonInit('PUT', body))
+
+export type PublicProfileView = {
+  name: string
+  affiliation: string | null
+  headline: string | null
+  projects: {
+    title: string
+    kind_label: string
+    status: ProjectStatus
+    start_date: string | null
+    end_date: string | null
+    role: string | null
+    summary: string | null
+    sections: { title: string; body: string }[]
+    links: ProjectLink[]
+  }[]
+  items: { kind: ProfileItemKind; kind_label: string; title: string; issuer: string | null; acquired_on: string | null; expires_on: string | null; score: string | null }[]
+  updated_at: string
+}
+
+export const getPublicProfile = (slug: string): Promise<PublicProfileView> => fetchJson(`/api/public/${encodeURIComponent(slug)}`)

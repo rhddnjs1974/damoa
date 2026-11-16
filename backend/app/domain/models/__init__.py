@@ -47,7 +47,7 @@ from app.domain.models.metrics import (
     SyncRun,
 )
 from app.domain.models.profile import ProfileItem, PublicProfile
-from app.domain.models.projects import Project, ProjectLink
+from app.domain.models.projects import Project, ProjectFile, ProjectLink
 from app.domain.models.users import LmsConnection, User
 
 __all__ = [
@@ -69,6 +69,7 @@ __all__ = [
     "VocabCard",
     "QuizAttempt",
     "Project",
+    "ProjectFile",
     "ProjectLink",
     "ProfileItem",
     "PublicProfile",

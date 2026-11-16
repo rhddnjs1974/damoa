@@ -43,5 +43,16 @@
       "path": "/api/cron/daily-sync",
       "schedule": "0 20 * * *"
     }
+  ],
+  "headers": [
+    {
+      "source": "/p/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
+    }
   ]
 }

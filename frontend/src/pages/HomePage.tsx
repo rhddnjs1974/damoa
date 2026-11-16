@@ -1,6 +1,8 @@
+import { useQuery } from '@tanstack/react-query'
 import { useState, type CSSProperties, type DragEvent } from 'react'
 import { Link } from 'react-router-dom'
-import type { CourseCard, Dashboard, DashboardAssignment, DueState, Me } from '../api/client.ts'
+import { getProfileItems, type CourseCard, type Dashboard, type DashboardAssignment, type DueState, type Me } from '../api/client.ts'
+import ExpiryAlerts from '../components/ExpiryAlerts.tsx'
 import UploadDrop from '../components/UploadDrop.tsx'
 import { colorOf, courseColors, dday, isoDate, kstDate, monthRange, shortDate, shortName, useThisMonthDashboard } from '../ui/format.ts'
 import { isFileDrag, useUpload } from '../upload/state.ts'
@@ -250,6 +252,21 @@ function CourseCardView({ c, color, term }: { c: CourseCard; color: string; term
   )
 }
 
+function HomeExpiry() {
+  const items = useQuery({ queryKey: ['profile-items'], queryFn: getProfileItems })
+  if (!items.data) return null
+  const due = items.data.filter(
+    (i) => i.notify && (i.expiry_state === 'notify' || (i.expiry_state === 'expired' && (i.days_left ?? 0) >= -30)),
+  )
+  if (due.length === 0) return null
+  return (
+    <div className="home-expiry">
+      <ExpiryAlerts items={due} />
+      <Link to="/portfolio?tab=awards">수상·자격에서 보기 →</Link>
+    </div>
+  )
+}
+
 function HomePage({ me }: { me: Me }) {
   const [now] = useState(() => new Date())
   const [view, setView] = useState({ year: now.getFullYear(), month: now.getMonth() })
@@ -277,6 +294,7 @@ function HomePage({ me }: { me: Me }) {
         </section>
       )}
       {thisMonth.error && <p className="status status-error">{thisMonth.error.message}</p>}
+      <HomeExpiry />
       <div className="home-top">
         <Calendar year={view.year} month={view.month} data={shown.data} colors={colors} onMove={move} />
         <SidePanel data={thisMonth.data} colors={colors} />

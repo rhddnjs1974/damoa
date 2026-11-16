@@ -1,0 +1,829 @@
+"""포트폴리오 API(C안, 11/16). 자체 구현, 설명은 docs/portfolio.md.
+
+프로젝트: GET/POST /api/projects, GET/PATCH/DELETE /api/projects/{id}, PUT /api/projects/{id}/links,
+          GET /api/projects/{id}/candidates, POST·DELETE /api/projects/{id}/files[/{file_id}]
+수상·자격·어학: GET/POST /api/profile-items, PATCH/DELETE /api/profile-items/{id},
+          POST /api/profile-items/{id}/evidence(내 PC) · /evidence/register(배포 서버 Blob) · DELETE …/evidence
+공개 프로필: GET/PUT /api/public-profile(내 설정), GET /api/public/{slug}(로그인 없이, 켜져 있고 '공개'로 표시한 것만)
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import uuid
+from datetime import date, datetime
+from datetime import UTC, timedelta
+from typing import Any
+from urllib.parse import urlsplit
+
+import sqlalchemy as sa
+from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile, status
+from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user, get_storage_dir
+from app.api.files import FileOut, _own_blob_path, file_out
+from app.db import get_session
+from app.domain.models import (
+    Assignment,
+    Course,
+    File,
+    FileOrigin,
+    ProfileItem,
+    ProfileItemKind,
+    Project,
+    ProjectFile,
+    ProjectLink,
+    ProjectStatus,
+    PublicProfile,
+    Source,
+    Submission,
+    SubmissionFile,
+    Term,
+    User,
+    utcnow,
+)
+from app.domain.services.metrics import log_event
+from app.domain.services.portfolio import (
+    DEFAULT_NOTIFY_DAYS,
+    TEMPLATES,
+    SlugError,
+    check_slug,
+    clean_sections,
+    default_expiry,
+    expiry_of,
+    progress_of,
+    random_slug,
+    section_texts,
+    template_for,
+)
+from app.domain.services.timeline import term_label
+from app.domain.services.uploads import MAX_UPLOAD_BYTES, _storage_key, _write_blob, clean_filename
+from app.integrations.blob_store import BLOB_KEY_PREFIX, BlobReadError, blob_enabled, read_blob
+
+router = APIRouter(tags=["portfolio"])
+
+MAX_LINKS = 20
+MAX_EVIDENCE_BYTES = 20 * 1024 * 1024
+
+
+def _today() -> date:
+    """한국 날짜(만료 D-day 기준). 시험에서 바꿔 끼운다."""
+    return (datetime.now(UTC) + timedelta(hours=9)).date()
+
+
+def _not_found(what: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": f"{what}이(가) 없습니다"})
+
+
+def _bad(message: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": message})
+
+
+# ---------------------------------------------------------------------------
+# 프로젝트
+# ---------------------------------------------------------------------------
+
+
+class TemplateOut(BaseModel):
+    key: str
+    kind: str
+    name: str
+    description: str
+    sections: list[str]
+
+
+class CourseRef(BaseModel):
+    id: uuid.UUID
+    name: str
+    term_label: str
+
+
+class ProjectSummaryOut(BaseModel):
+    id: uuid.UUID
+    kind: str
+    kind_label: str
+    title: str
+    status: str
+    related_course: CourseRef | None
+    start_date: date | None
+    end_date: date | None
+    progress_done: int
+    progress_total: int
+    is_public: bool
+    updated_at: datetime
+
+
+class SectionOut(BaseModel):
+    key: str
+    title: str
+    source: str  # text / role / period / files / links
+    body: str  # text 항목의 글(그 밖에는 빈 글)
+    filled: bool
+
+
+class LinkOut(BaseModel):
+    label: str
+    url: str
+
+
+class ProjectFileOut(BaseModel):
+    file: FileOut
+    assignment_title: str | None
+
+
+class ProjectDetailOut(ProjectSummaryOut):
+    template_key: str
+    summary: str | None
+    role: str | None
+    sections: list[SectionOut]
+    links: list[LinkOut]
+    files: list[ProjectFileOut]
+
+
+class ProjectCreate(BaseModel):
+    template_key: str
+    title: str = Field(min_length=1, max_length=255)
+    related_course_id: uuid.UUID | None = None
+
+
+class SectionIn(BaseModel):
+    key: str
+    body: str = ""
+
+
+class ProjectPatch(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    summary: str | None = Field(default=None, max_length=2000)
+    role: str | None = Field(default=None, max_length=255)
+    start_date: date | None = None
+    end_date: date | None = None
+    status: ProjectStatus | None = None
+    related_course_id: uuid.UUID | None = None
+    is_public: bool | None = None
+    sections: list[SectionIn] | None = None
+
+
+class LinkIn(BaseModel):
+    label: str = Field(default="", max_length=255)
+    url: str = Field(max_length=2048)
+
+
+def _own_project(session: Session, user: User, project_id: uuid.UUID) -> Project:
+    project = session.get(Project, project_id)
+    if project is None or project.user_id != user.id:
+        raise _not_found("프로젝트")
+    return project
+
+
+def _own_course_or_none(session: Session, user: User, course_id: uuid.UUID | None) -> Course | None:
+    if course_id is None:
+        return None
+    course = session.get(Course, course_id)
+    if course is None or course.user_id != user.id:
+        raise _bad("고른 과목이 없습니다")
+    return course
+
+
+def _course_ref(session: Session, course_id: uuid.UUID | None) -> CourseRef | None:
+    if course_id is None:
+        return None
+    course = session.get(Course, course_id)
+    if course is None:
+        return None
+    term = session.get(Term, course.term_id) if course.term_id is not None else None
+    return CourseRef(id=course.id, name=course.name, term_label=term_label(term))
+
+
+def _counts(session: Session, project: Project) -> tuple[int, int]:
+    files = session.scalar(sa.select(sa.func.count()).select_from(ProjectFile).where(ProjectFile.project_id == project.id)) or 0
+    links = session.scalar(sa.select(sa.func.count()).select_from(ProjectLink).where(ProjectLink.project_id == project.id)) or 0
+    return files, links
+
+
+def _summary(session: Session, project: Project) -> ProjectSummaryOut:
+    files, links = _counts(session, project)
+    done, total, _ = progress_of(project, files, links)
+    return ProjectSummaryOut(
+        id=project.id, kind=str(project.kind), kind_label=template_for(project).name, title=project.title,
+        status=str(project.status), related_course=_course_ref(session, project.related_course_id),
+        start_date=project.start_date, end_date=project.end_date, progress_done=done, progress_total=total,
+        is_public=bool(project.is_public), updated_at=project.updated_at,
+    )
+
+
+def _assignment_titles(session: Session, file_ids: list[uuid.UUID]) -> dict[uuid.UUID, str]:
+    if not file_ids:
+        return {}
+    rows = session.execute(
+        sa.select(SubmissionFile.file_id, Assignment.title)
+        .join(Submission, Submission.id == SubmissionFile.submission_id)
+        .join(Assignment, Assignment.id == Submission.assignment_id)
+        .where(SubmissionFile.file_id.in_(file_ids))
+    ).all()
+    return {fid: title for fid, title in rows}
+
+
+def _detail(session: Session, project: Project) -> ProjectDetailOut:
+    base = _summary(session, project)
+    template = template_for(project)
+    files, links = _counts(session, project)
+    _, _, done = progress_of(project, files, links)
+    texts = section_texts(project)
+    rows = session.scalars(sa.select(ProjectFile).where(ProjectFile.project_id == project.id).order_by(ProjectFile.position)).all()
+    titles = _assignment_titles(session, [r.file_id for r in rows])
+    link_rows = session.scalars(sa.select(ProjectLink).where(ProjectLink.project_id == project.id).order_by(ProjectLink.position)).all()
+    return ProjectDetailOut(
+        **base.model_dump(),
+        template_key=template.key, summary=project.summary, role=project.role,
+        sections=[
+            SectionOut(key=s.key, title=s.title, source=s.source, body=texts.get(s.key, "") if s.source == "text" else "",
+                       filled=s.key in done)
+            for s in template.sections
+        ],
+        links=[LinkOut(label=lk.label, url=lk.url) for lk in link_rows],
+        files=[ProjectFileOut(file=file_out(session, r.file), assignment_title=titles.get(r.file_id)) for r in rows],
+    )
+
+
+@router.get("/portfolio/templates", response_model=list[TemplateOut])
+def list_templates(user: User = Depends(get_current_user)) -> list[TemplateOut]:
+    return [
+        TemplateOut(key=t.key, kind=str(t.kind), name=t.name, description=t.description, sections=[s.title for s in t.sections])
+        for t in TEMPLATES.values()
+    ]
+
+
+@router.get("/projects", response_model=list[ProjectSummaryOut])
+def list_projects(session: Session = Depends(get_session), user: User = Depends(get_current_user)) -> list[ProjectSummaryOut]:
+    projects = session.scalars(
+        sa.select(Project).where(Project.user_id == user.id).order_by(Project.updated_at.desc())
+    ).all()
+    return [_summary(session, p) for p in projects]
+
+
+@router.post("/projects", response_model=ProjectDetailOut, status_code=status.HTTP_201_CREATED)
+def create_project(
+    body: ProjectCreate, session: Session = Depends(get_session), user: User = Depends(get_current_user)
+) -> ProjectDetailOut:
+    template = TEMPLATES.get(body.template_key)
+    if template is None:
+        raise _bad("템플릿이 없습니다")
+    if not body.title.strip():
+        raise _bad("제목을 적어 주세요")
+    course = _own_course_or_none(session, user, body.related_course_id)
+    project = Project(
+        user_id=user.id, kind=template.kind, title=body.title.strip(), template_key=template.key,
+        related_course_id=course.id if course else None, sections=clean_sections(template, []), is_public=False,
+    )
+    session.add(project)
+    session.flush()
+    log_event(session, "portfolio.project_created", user_id=user.id, props={"template": template.key, "with_course": course is not None})
+    session.commit()
+    return _detail(session, project)
+
+
+@router.get("/projects/{project_id}", response_model=ProjectDetailOut)
+def get_project(
+    project_id: uuid.UUID, session: Session = Depends(get_session), user: User = Depends(get_current_user)
+) -> ProjectDetailOut:
+    return _detail(session, _own_project(session, user, project_id))
+
+
+@router.patch("/projects/{project_id}", response_model=ProjectDetailOut)
+def update_project(
+    project_id: uuid.UUID, body: ProjectPatch, session: Session = Depends(get_session), user: User = Depends(get_current_user)
+) -> ProjectDetailOut:
+    project = _own_project(session, user, project_id)
+    given = body.model_fields_set
+    # 고치기 전에 모두 검사한다(틀린 값을 세션에 남기면 다음 요청에서 DB 제약에 걸림)
+    if "title" in given and (body.title is None or not body.title.strip()):
+        raise _bad("제목을 적어 주세요")
+    start = body.start_date if "start_date" in given else project.start_date
+    end = body.end_date if "end_date" in given else project.end_date
+    if start and end and start > end:
+        raise _bad("끝난 날짜가 시작한 날짜보다 앞입니다")
+    course = _own_course_or_none(session, user, body.related_course_id) if "related_course_id" in given else None
+    if "title" in given and body.title is not None:
+        project.title = body.title.strip()
+    for name in ("summary", "role"):
+        if name in given:
+            value = getattr(body, name)
+            setattr(project, name, value.strip() or None if isinstance(value, str) else None)
+    project.start_date, project.end_date = start, end
+    if "status" in given and body.status is not None:
+        project.status = body.status
+    if "related_course_id" in given:
+        project.related_course_id = course.id if course else None
+    if "is_public" in given and body.is_public is not None:
+        project.is_public = body.is_public
+    if "sections" in given and body.sections is not None:
+        merged = section_texts(project) | {s.key: s.body for s in body.sections}
+        project.sections = clean_sections(template_for(project), [{"key": k, "body": v} for k, v in merged.items()])
+    session.commit()
+    return _detail(session, project)
+
+
+@router.delete("/projects/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_project(project_id: uuid.UUID, session: Session = Depends(get_session), user: User = Depends(get_current_user)) -> Response:
+    """프로젝트 글·링크·산출물 연결만 지운다. 파일 자체(제출물·올린 자료)는 그대로 남는다."""
+    project = _own_project(session, user, project_id)
+    session.delete(project)
+    session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def _check_url(url: str) -> str:
+    url = url.strip()
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        raise _bad(f"링크는 http:// 또는 https:// 로 시작해야 합니다: {url[:80]}")
+    return url
+
+
+@router.put("/projects/{project_id}/links", response_model=ProjectDetailOut)
+def replace_links(
+    project_id: uuid.UUID, body: list[LinkIn], session: Session = Depends(get_session), user: User = Depends(get_current_user)
+) -> ProjectDetailOut:
+    """링크는 주소와 이름만 저장한다(그 주소를 읽어 오지 않음, 크롤링 금지)."""
+    project = _own_project(session, user, project_id)
+    if len(body) > MAX_LINKS:
+        raise _bad(f"링크는 {MAX_LINKS}개까지 넣을 수 있습니다")
+    cleaned = [(lk.label.strip() or urlsplit(lk.url.strip()).netloc, _check_url(lk.url)) for lk in body if lk.url.strip()]
+    session.execute(sa.delete(ProjectLink).where(ProjectLink.project_id == project.id))
+    for i, (label, url) in enumerate(cleaned):
+        session.add(ProjectLink(project_id=project.id, label=label[:255], url=url, position=i))
+    project.updated_at = utcnow()  # 목록을 최근 고친 순으로
+    session.commit()
+    session.refresh(project)
+    return _detail(session, project)
+
+
+class CandidateOut(BaseModel):
+    file: FileOut
+    assignment_title: str | None
+    submitted_at: datetime | None
+    added: bool
+
+
+@router.get("/projects/{project_id}/candidates", response_model=list[CandidateOut])
+def file_candidates(
+    project_id: uuid.UUID, session: Session = Depends(get_session), user: User = Depends(get_current_user)
+) -> list[CandidateOut]:
+    """연결한 과목의 산출물 후보: 그 과목 과제에 낸 eClass 제출 파일(지금 제출본) + 내가 올린 자료."""
+    project = _own_project(session, user, project_id)
+    if project.related_course_id is None:
+        return []
+    added = set(session.scalars(sa.select(ProjectFile.file_id).where(ProjectFile.project_id == project.id)).all())
+    submitted = session.execute(
+        sa.select(File, Assignment.title, Submission.submitted_at)
+        .join(SubmissionFile, SubmissionFile.file_id == File.id)
+        .join(Submission, Submission.id == SubmissionFile.submission_id)
+        .join(Assignment, Assignment.id == Submission.assignment_id)
+        .where(Assignment.course_id == project.related_course_id, Submission.user_id == user.id, File.user_id == user.id)
+        .order_by(Submission.submitted_at.desc().nulls_last(), File.filename)
+    ).all()
+    uploads = session.scalars(
+        sa.select(File).where(
+            File.user_id == user.id, File.course_id == project.related_course_id,
+            File.origin == FileOrigin.USER_UPLOAD, File.superseded_by_id.is_(None),
+        ).order_by(File.created_at.desc())
+    ).all()
+    out = [CandidateOut(file=file_out(session, f), assignment_title=t, submitted_at=at, added=f.id in added) for f, t, at in submitted]
+    out += [CandidateOut(file=file_out(session, f), assignment_title=None, submitted_at=None, added=f.id in added) for f in uploads]
+    return out
+
+
+class FileRef(BaseModel):
+    file_id: uuid.UUID
+
+
+@router.post("/projects/{project_id}/files", response_model=ProjectDetailOut)
+def add_project_file(
+    project_id: uuid.UUID, body: FileRef, session: Session = Depends(get_session), user: User = Depends(get_current_user)
+) -> ProjectDetailOut:
+    project = _own_project(session, user, project_id)
+    file = session.get(File, body.file_id)
+    if file is None or file.user_id != user.id:
+        raise _not_found("파일")
+    exists = session.scalar(sa.select(ProjectFile.id).where(ProjectFile.project_id == project.id, ProjectFile.file_id == file.id))
+    if exists is None:
+        last = session.scalar(sa.select(sa.func.max(ProjectFile.position)).where(ProjectFile.project_id == project.id))
+        session.add(ProjectFile(project_id=project.id, file_id=file.id, position=(last or 0) + 1))
+        project.updated_at = utcnow()
+        try:
+            session.commit()
+        except IntegrityError:  # 같은 파일을 동시에 두 번 누름
+            session.rollback()
+    return _detail(session, project)
+
+
+@router.delete("/projects/{project_id}/files/{file_id}", response_model=ProjectDetailOut)
+def remove_project_file(
+    project_id: uuid.UUID, file_id: uuid.UUID, session: Session = Depends(get_session), user: User = Depends(get_current_user)
+) -> ProjectDetailOut:
+    project = _own_project(session, user, project_id)
+    gone = session.execute(sa.delete(ProjectFile).where(ProjectFile.project_id == project.id, ProjectFile.file_id == file_id))
+    if gone.rowcount:
+        project.updated_at = utcnow()
+    session.commit()
+    return _detail(session, project)
+
+
+# ---------------------------------------------------------------------------
+# 수상·자격·어학
+# ---------------------------------------------------------------------------
+
+_KIND_LABEL = {ProfileItemKind.AWARD: "수상", ProfileItemKind.CERTIFICATION: "자격증", ProfileItemKind.LANGUAGE_SCORE: "어학"}
+
+
+class EvidenceOut(BaseModel):
+    id: uuid.UUID
+    filename: str
+    has_content: bool
+
+
+class ProfileItemOut(BaseModel):
+    id: uuid.UUID
+    kind: str
+    kind_label: str
+    title: str
+    issuer: str | None
+    acquired_on: date | None
+    expires_on: date | None
+    score: str | None
+    notify: bool
+    notify_days_before: int | None
+    is_public: bool
+    days_left: int | None
+    expiry_state: str  # none / ok / soon / notify / expired
+    evidence: EvidenceOut | None
+    created_at: datetime
+
+
+class ProfileItemIn(BaseModel):
+    kind: ProfileItemKind
+    title: str = Field(min_length=1, max_length=255)
+    issuer: str | None = Field(default=None, max_length=255)
+    acquired_on: date | None = None
+    expires_on: date | None = None
+    score: str | None = Field(default=None, max_length=50)
+    notify: bool = True
+    is_public: bool = False
+
+
+class ProfileItemPatch(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    issuer: str | None = Field(default=None, max_length=255)
+    acquired_on: date | None = None
+    expires_on: date | None = None
+    score: str | None = Field(default=None, max_length=50)
+    notify: bool | None = None
+    is_public: bool | None = None
+
+
+def _item_out(session: Session, item: ProfileItem) -> ProfileItemOut:
+    exp = expiry_of(item, _today())
+    evidence = session.get(File, item.evidence_file_id) if item.evidence_file_id is not None else None
+    return ProfileItemOut(
+        id=item.id, kind=str(item.kind), kind_label=_KIND_LABEL[ProfileItemKind(item.kind)], title=item.title,
+        issuer=item.issuer, acquired_on=item.acquired_on, expires_on=item.expires_on, score=item.score,
+        notify=item.notify_days_before is not None, notify_days_before=item.notify_days_before,
+        is_public=bool(item.is_public), days_left=exp.days_left, expiry_state=exp.state,
+        evidence=EvidenceOut(id=evidence.id, filename=evidence.filename, has_content=evidence.storage_key is not None)
+        if evidence is not None else None,
+        created_at=item.created_at,
+    )
+
+
+def _own_item(session: Session, user: User, item_id: uuid.UUID) -> ProfileItem:
+    item = session.get(ProfileItem, item_id)
+    if item is None or item.user_id != user.id:
+        raise _not_found("항목")
+    return item
+
+
+def _check_dates(acquired: date | None, expires: date | None) -> None:
+    if acquired and expires and acquired > expires:
+        raise _bad("만료일이 취득·응시일보다 앞입니다")
+
+
+@router.get("/profile-items", response_model=list[ProfileItemOut])
+def list_items(session: Session = Depends(get_session), user: User = Depends(get_current_user)) -> list[ProfileItemOut]:
+    items = session.scalars(
+        sa.select(ProfileItem).where(ProfileItem.user_id == user.id)
+        .order_by(ProfileItem.acquired_on.desc().nulls_last(), ProfileItem.created_at.desc())
+    ).all()
+    return [_item_out(session, i) for i in items]
+
+
+@router.post("/profile-items", response_model=ProfileItemOut, status_code=status.HTTP_201_CREATED)
+def create_item(body: ProfileItemIn, session: Session = Depends(get_session), user: User = Depends(get_current_user)) -> ProfileItemOut:
+    title = body.title.strip()
+    if not title:
+        raise _bad("이름을 적어 주세요")
+    expires = body.expires_on if "expires_on" in body.model_fields_set else default_expiry(body.kind, body.acquired_on)
+    _check_dates(body.acquired_on, expires)
+    # 같은 종류·이름·날짜·기관이 이미 있으면 덮어쓰지 않는다(11/16 검토: 다시 등록하면 공개 표시가 몰래 꺼지던 문제)
+    issuer = (body.issuer or "").strip() or None
+    same = session.scalars(
+        sa.select(ProfileItem).where(
+            ProfileItem.user_id == user.id, ProfileItem.kind == body.kind, ProfileItem.title == title,
+            ProfileItem.acquired_on.is_(None) if body.acquired_on is None else ProfileItem.acquired_on == body.acquired_on,
+            ProfileItem.issuer.is_(None) if issuer is None else ProfileItem.issuer == issuer,
+        )
+    ).first()
+    if same is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"message": "같은 종류·이름·날짜·기관의 항목이 이미 있습니다. 목록에서 고치거나 지운 뒤 다시 등록해 주세요"},
+        )
+    created = True
+    item = ProfileItem(user_id=user.id, kind=body.kind, title=title)
+    session.add(item)
+    item.issuer = issuer
+    item.acquired_on = body.acquired_on
+    if item.expires_on != expires:
+        item.expiry_notified_at = None
+    item.expires_on = expires
+    item.score = (body.score or "").strip() or None if body.kind == ProfileItemKind.LANGUAGE_SCORE else None
+    item.notify_days_before = DEFAULT_NOTIFY_DAYS if body.notify and expires is not None else None
+    item.is_public = body.is_public
+    session.flush()
+    if created:
+        log_event(session, "portfolio.profile_item_created", user_id=user.id, props={"kind": str(body.kind)})
+    session.commit()
+    return _item_out(session, item)
+
+
+@router.patch("/profile-items/{item_id}", response_model=ProfileItemOut)
+def update_item(
+    item_id: uuid.UUID, body: ProfileItemPatch, session: Session = Depends(get_session), user: User = Depends(get_current_user)
+) -> ProfileItemOut:
+    item = _own_item(session, user, item_id)
+    given = body.model_fields_set
+    acquired = body.acquired_on if "acquired_on" in given else item.acquired_on
+    expires = body.expires_on if "expires_on" in given else item.expires_on
+    _check_dates(acquired, expires)
+    if "title" in given and not (body.title or "").strip():
+        raise _bad("이름을 적어 주세요")
+    if "title" in given:
+        item.title = (body.title or "").strip()
+    if "issuer" in given:
+        item.issuer = (body.issuer or "").strip() or None
+    if "score" in given:
+        item.score = (body.score or "").strip() or None
+    if expires != item.expires_on:
+        item.expiry_notified_at = None
+    item.acquired_on, item.expires_on = acquired, expires
+    if "notify" in given and body.notify is not None:
+        item.notify_days_before = DEFAULT_NOTIFY_DAYS if body.notify else None
+    if item.expires_on is None:
+        item.notify_days_before = None
+    if "is_public" in given and body.is_public is not None:
+        item.is_public = body.is_public
+    session.commit()
+    return _item_out(session, item)
+
+
+@router.delete("/profile-items/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_item(item_id: uuid.UUID, session: Session = Depends(get_session), user: User = Depends(get_current_user)) -> Response:
+    """항목만 지운다. 증빙 파일은 남는다(지우지 않고 남기기, 인수인계 11/4)."""
+    session.delete(_own_item(session, user, item_id))
+    session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def _save_evidence(session: Session, user: User, item: ProfileItem, filename: str, content_type: str | None,
+                   data: bytes, key: str | None, storage_dir: Any) -> ProfileItemOut:
+    if len(data) > MAX_EVIDENCE_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                            detail={"message": f"증빙 파일은 {MAX_EVIDENCE_BYTES // (1024 * 1024)}MB까지 올릴 수 있습니다"})
+    name = clean_filename(filename)
+    sha = hashlib.sha256(data).hexdigest()
+    if key is None:
+        key = _storage_key(sha, name)
+        _write_blob(storage_dir, key, data)
+    file = File(
+        user_id=user.id, origin=FileOrigin.PROFILE_EVIDENCE, source=Source.MANUAL, filename=name,
+        content_type=(content_type or None) and content_type[:255], size_bytes=len(data), storage_key=key, sha256=sha,
+    )
+    session.add(file)
+    session.flush()
+    item.evidence_file_id = file.id
+    session.commit()
+    return _item_out(session, item)
+
+
+@router.post("/profile-items/{item_id}/evidence", response_model=ProfileItemOut)
+def upload_evidence(
+    item_id: uuid.UUID, file: UploadFile, session: Session = Depends(get_session),
+    user: User = Depends(get_current_user), storage_dir: Any = Depends(get_storage_dir),
+) -> ProfileItemOut:
+    """내 PC: 증빙 파일을 이 서버에 바로 올린다. 배포 서버는 /evidence/register(Blob)."""
+    if os.environ.get("VERCEL"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail={"message": "배포 서버는 파일을 이 경로로 받지 않습니다. 화면을 새로고침한 뒤 다시 올려 주세요"})
+    item = _own_item(session, user, item_id)
+    data = file.file.read(MAX_EVIDENCE_BYTES + 1)
+    return _save_evidence(session, user, item, file.filename or "", file.content_type, data, None, storage_dir)
+
+
+class EvidenceRegister(BaseModel):
+    pathname: str
+    filename: str
+    content_type: str | None = None
+
+
+@router.post("/profile-items/{item_id}/evidence/register", response_model=ProfileItemOut)
+def register_evidence(
+    item_id: uuid.UUID, body: EvidenceRegister, session: Session = Depends(get_session),
+    user: User = Depends(get_current_user), storage_dir: Any = Depends(get_storage_dir),
+) -> ProfileItemOut:
+    if not blob_enabled():
+        raise _bad("이 서버는 Blob 올리기를 쓰지 않습니다")
+    item = _own_item(session, user, item_id)
+    if not _own_blob_path(user, body.pathname):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"message": "내가 올린 파일이 아닙니다"})
+    try:
+        data = read_blob(body.pathname, MAX_EVIDENCE_BYTES + 1)
+    except BlobReadError as exc:
+        raise _bad(str(exc)) from None
+    return _save_evidence(session, user, item, body.filename, body.content_type, data, BLOB_KEY_PREFIX + body.pathname, storage_dir)
+
+
+@router.delete("/profile-items/{item_id}/evidence", response_model=ProfileItemOut)
+def unlink_evidence(item_id: uuid.UUID, session: Session = Depends(get_session), user: User = Depends(get_current_user)) -> ProfileItemOut:
+    item = _own_item(session, user, item_id)
+    item.evidence_file_id = None
+    session.commit()
+    return _item_out(session, item)
+
+
+# ---------------------------------------------------------------------------
+# 공개 프로필
+# ---------------------------------------------------------------------------
+
+
+class PublicSettingsOut(BaseModel):
+    slug: str | None
+    suggested_slug: str
+    is_enabled: bool
+    headline: str | None
+    public_name: str | None
+    affiliation: str | None
+    default_name: str  # 가입 이름(공개 이름을 비우면 이것)
+    public_projects: int
+    public_items: int
+    hidden: int  # 공개하지 않은 프로젝트·항목 수
+
+
+class PublicSettingsIn(BaseModel):
+    slug: str = Field(max_length=64)
+    is_enabled: bool = False
+    headline: str | None = Field(default=None, max_length=255)
+    public_name: str | None = Field(default=None, max_length=100)
+    affiliation: str | None = Field(default=None, max_length=255)
+
+
+def _settings_out(session: Session, user: User, profile: PublicProfile | None) -> PublicSettingsOut:
+    rows = session.execute(sa.select(Project.is_public, Project.status).where(Project.user_id == user.id)).all()
+    items = session.execute(sa.select(ProfileItem.is_public, sa.func.count()).where(ProfileItem.user_id == user.id).group_by(ProfileItem.is_public)).all()
+    pub_p = sum(1 for flag, st in rows if flag and st != ProjectStatus.ARCHIVED)
+    pub_i = sum(n for flag, n in items if flag)
+    hidden = (len(rows) - pub_p) + sum(n for flag, n in items if not flag)
+    return PublicSettingsOut(
+        slug=profile.slug if profile else None, suggested_slug=random_slug(), is_enabled=bool(profile and profile.is_enabled),
+        headline=profile.headline if profile else None, public_name=profile.public_name if profile else None,
+        affiliation=profile.affiliation if profile else None, default_name=user.display_name,
+        public_projects=pub_p, public_items=pub_i, hidden=hidden,
+    )
+
+
+@router.get("/public-profile", response_model=PublicSettingsOut)
+def get_public_settings(session: Session = Depends(get_session), user: User = Depends(get_current_user)) -> PublicSettingsOut:
+    profile = session.scalars(sa.select(PublicProfile).where(PublicProfile.user_id == user.id)).first()
+    return _settings_out(session, user, profile)
+
+
+@router.put("/public-profile", response_model=PublicSettingsOut)
+def save_public_settings(
+    body: PublicSettingsIn, session: Session = Depends(get_session), user: User = Depends(get_current_user)
+) -> PublicSettingsOut:
+    profile = session.scalars(sa.select(PublicProfile).where(PublicProfile.user_id == user.id)).first()
+    if not body.is_enabled and profile is not None and profile.is_enabled:
+        # 끄기는 늘 된다(11/16 검토: 주소 칸에 틀린 값이 있으면 끌 수 없어 공개 상태로 남던 문제). 다른 칸은 그대로
+        profile.is_enabled = False
+        session.commit()
+        return _settings_out(session, user, profile)
+    try:
+        slug = check_slug(body.slug)
+    except SlugError as exc:
+        raise _bad(str(exc)) from None
+    taken = session.scalar(sa.select(PublicProfile.user_id).where(PublicProfile.slug == slug))
+    if taken is not None and taken != user.id:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"message": "이미 다른 사람이 쓰는 주소입니다"})
+    turned_on = body.is_enabled and not (profile and profile.is_enabled)
+    if profile is None:
+        profile = PublicProfile(user_id=user.id, slug=slug)
+        session.add(profile)
+    profile.slug = slug
+    profile.is_enabled = body.is_enabled
+    profile.headline = (body.headline or "").strip() or None
+    profile.public_name = (body.public_name or "").strip() or None
+    profile.affiliation = (body.affiliation or "").strip() or None
+    try:
+        session.flush()
+    except IntegrityError:  # 같은 주소를 동시에 고름
+        session.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"message": "이미 다른 사람이 쓰는 주소입니다"}) from None
+    if turned_on:
+        log_event(session, "portfolio.public_enabled", user_id=user.id, props={})
+    session.commit()
+    return _settings_out(session, user, profile)
+
+
+class PublicSection(BaseModel):
+    title: str
+    body: str
+
+
+class PublicProject(BaseModel):
+    title: str
+    kind_label: str
+    status: str
+    start_date: date | None
+    end_date: date | None
+    role: str | None
+    summary: str | None
+    sections: list[PublicSection]
+    links: list[LinkOut]
+
+
+class PublicItem(BaseModel):
+    kind: str
+    kind_label: str
+    title: str
+    issuer: str | None
+    acquired_on: date | None
+    expires_on: date | None
+    score: str | None
+
+
+class PublicProfileOut(BaseModel):
+    name: str
+    affiliation: str | None
+    headline: str | None
+    projects: list[PublicProject]
+    items: list[PublicItem]
+    updated_at: datetime
+
+
+@router.get("/public/{slug}", response_model=PublicProfileOut)
+def public_profile(slug: str, response: Response, session: Session = Depends(get_session)) -> PublicProfileOut:
+    """로그인 없이. 켜져 있는 프로필의 '공개'로 표시한 프로젝트·항목만. 과목·점수·파일·이메일은 넣지 않는다."""
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Robots-Tag"] = "noindex"
+    profile = session.scalars(sa.select(PublicProfile).where(PublicProfile.slug == slug.lower())).first()
+    if profile is None or not profile.is_enabled:
+        raise _not_found("공개 프로필")
+    user = session.get(User, profile.user_id)
+    if user is None:
+        raise _not_found("공개 프로필")
+    projects = session.scalars(
+        sa.select(Project).where(Project.user_id == user.id, Project.is_public.is_(True), Project.status != ProjectStatus.ARCHIVED)
+        .order_by(Project.start_date.desc().nulls_last(), Project.updated_at.desc())
+    ).all()
+    items = session.scalars(
+        sa.select(ProfileItem).where(ProfileItem.user_id == user.id, ProfileItem.is_public.is_(True))
+        .order_by(ProfileItem.acquired_on.desc().nulls_last())
+    ).all()
+    out_projects: list[PublicProject] = []
+    stamps = [profile.updated_at]
+    for p in projects:
+        texts = section_texts(p)
+        links = session.scalars(sa.select(ProjectLink).where(ProjectLink.project_id == p.id).order_by(ProjectLink.position)).all()
+        out_projects.append(PublicProject(
+            title=p.title, kind_label=template_for(p).name, status=str(p.status), start_date=p.start_date, end_date=p.end_date,
+            role=p.role, summary=p.summary,
+            sections=[PublicSection(title=s.title, body=texts[s.key]) for s in template_for(p).sections
+                      if s.source == "text" and texts.get(s.key, "").strip()],
+            links=[LinkOut(label=lk.label, url=lk.url) for lk in links],
+        ))
+        stamps.append(p.updated_at)
+    out_items = [
+        PublicItem(kind=str(i.kind), kind_label=_KIND_LABEL[ProfileItemKind(i.kind)], title=i.title, issuer=i.issuer,
+                   acquired_on=i.acquired_on, expires_on=i.expires_on, score=i.score)
+        for i in items
+    ]
+    stamps += [i.updated_at for i in items]
+    # 방문자가 연 것이라 주인의 활동으로 남기지 않는다(M4 '그 달 활동 사용자'에 섞이지 않게, 11/16 검토)
+    log_event(session, "portfolio.public_view", user_id=None, props={"profile_id": str(profile.id)})
+    session.commit()
+    return PublicProfileOut(
+        name=profile.public_name or user.display_name, affiliation=profile.affiliation, headline=profile.headline,
+        projects=out_projects, items=out_items, updated_at=max(s for s in stamps if s is not None),
+    )
+

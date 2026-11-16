@@ -1,0 +1,691 @@
+// 포트폴리오(C안, 11/16). 프로젝트·대외활동 / 수상·자격·어학 / 공개 프로필 세 탭.
+// 공개 프로필에는 '공개'로 표시한 프로젝트·항목만 나온다(11/16 결정). 과목·점수·파일·이메일은 나오지 않는다.
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState, type FormEvent } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import {
+  createProfileItem,
+  createProject,
+  deleteProfileItem,
+  getConfig,
+  getProfileItems,
+  getProjects,
+  getPublicSettings,
+  getTemplates,
+  getTerms,
+  patchProfileItem,
+  patchProject,
+  savePublicSettings,
+  unlinkEvidence,
+  uploadEvidence,
+  fileContentUrl,
+  type Me,
+  type ProfileItem,
+  type ProfileItemInput,
+  type ProfileItemKind,
+  type ProjectSummary,
+} from '../api/client.ts'
+import ExpiryAlerts from '../components/ExpiryAlerts.tsx'
+import SourceBadge from '../components/SourceBadge.tsx'
+
+const STATUS_LABEL: Record<string, string> = { PLANNED: '계획', IN_PROGRESS: '진행 중', COMPLETED: '완료', ARCHIVED: '보관' }
+
+function dateRange(start: string | null, end: string | null): string {
+  const f = (d: string) => d.replaceAll('-', '.')
+  if (start && end) return `${f(start)} ~ ${f(end)}`
+  if (start) return `${f(start)} ~`
+  if (end) return `~ ${f(end)}`
+  return '기간 미정'
+}
+
+// ---------------- 프로젝트 ----------------
+
+function NewProject({ onClose }: { onClose: () => void }) {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const templates = useQuery({ queryKey: ['templates'], queryFn: getTemplates })
+  const terms = useQuery({ queryKey: ['terms'], queryFn: getTerms })
+  const [picked, setPicked] = useState<string | null>(null)
+  const [title, setTitle] = useState('')
+  const [courseId, setCourseId] = useState('')
+  const create = useMutation({
+    mutationFn: () => createProject({ template_key: picked ?? '', title, related_course_id: courseId || null }),
+    onSuccess: async (p) => {
+      await queryClient.invalidateQueries({ queryKey: ['projects'] })
+      navigate(`/portfolio/projects/${p.id}`)
+    },
+  })
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (picked && title.trim()) create.mutate()
+  }
+  return (
+    <section className="card" aria-label="새 프로젝트">
+      <div className="pf-head">
+        <h2>
+          새 프로젝트 <SourceBadge kind="damoa" />
+        </h2>
+        <button type="button" className="link-button" onClick={onClose}>
+          닫기
+        </button>
+      </div>
+      <p className="muted">템플릿을 고르면 쓸 항목이 정해집니다. 과목을 연결하면 그 과목에 낸 과제 파일을 산출물로 가져올 수 있습니다.</p>
+      <div className="pf-templates" role="radiogroup" aria-label="템플릿">
+        {templates.data?.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="radio"
+            aria-checked={picked === t.key}
+            className={`pf-template${picked === t.key ? ' active' : ''}`}
+            onClick={() => setPicked(t.key)}
+          >
+            <strong>{t.name}</strong>
+            <span className="muted">{t.description}</span>
+            <span className="pf-template-secs">{t.sections.join(' · ')}</span>
+          </button>
+        ))}
+      </div>
+      {picked && (
+        <form className="form pf-new-form" onSubmit={submit}>
+          <label>
+            제목
+            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={255} required placeholder="예: 캡스톤 다모아" />
+          </label>
+          <label>
+            연결할 과목(선택)
+            <select value={courseId} onChange={(e) => setCourseId(e.target.value)}>
+              <option value="">연결하지 않음</option>
+              {terms.data?.terms.map((t) => (
+                <optgroup key={t.id ?? 'none'} label={t.name}>
+                  {t.courses.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          {create.error && <p className="status status-error">{create.error.message}</p>}
+          <button type="submit" className="primary" disabled={create.isPending || !title.trim()}>
+            이 템플릿으로 만들기
+          </button>
+        </form>
+      )}
+    </section>
+  )
+}
+
+function ProjectCard({ p }: { p: ProjectSummary }) {
+  const pct = p.progress_total ? Math.round((p.progress_done / p.progress_total) * 100) : 0
+  return (
+    <li className="pf-card">
+      <div className="pf-card-top">
+        <span className="pill">{p.kind_label}</span>
+        <span className="muted">{STATUS_LABEL[p.status] ?? p.status}</span>
+        {p.is_public && <span className="badge badge-ok">공개</span>}
+      </div>
+      <Link to={`/portfolio/projects/${p.id}`} className="pf-card-title">
+        {p.title}
+      </Link>
+      <div className="muted pf-card-meta">
+        {p.related_course && (
+          <span>
+            {p.related_course.name} 연결 <SourceBadge kind="eclass" />
+          </span>
+        )}
+        <span>{dateRange(p.start_date, p.end_date)}</span>
+      </div>
+      <div className="pf-progress" aria-label={`템플릿 ${p.progress_total}개 중 ${p.progress_done}개 작성`}>
+        <div className="bar">
+          <i style={{ width: `${pct}%` }} />
+        </div>
+        <span className="muted">
+          템플릿 {p.progress_total}개 중 {p.progress_done}개 작성
+        </span>
+      </div>
+    </li>
+  )
+}
+
+function ProjectsTab() {
+  const projects = useQuery({ queryKey: ['projects'], queryFn: getProjects })
+  const [creating, setCreating] = useState(false)
+  return (
+    <>
+      <div className="pf-head">
+        <p className="muted">
+          수업·동아리·대외활동·공모전을 템플릿으로 정리합니다. <SourceBadge kind="user" />
+        </p>
+        {!creating && (
+          <button type="button" className="primary" onClick={() => setCreating(true)}>
+            새 프로젝트
+          </button>
+        )}
+      </div>
+      {creating && <NewProject onClose={() => setCreating(false)} />}
+      {projects.isPending && <p className="placeholder">불러오는 중…</p>}
+      {projects.error && <p className="status status-error">{projects.error.message}</p>}
+      {projects.data?.length === 0 && !creating && <p className="placeholder">아직 프로젝트가 없습니다. '새 프로젝트'로 시작하세요.</p>}
+      {projects.data && projects.data.length > 0 && (
+        <ul className="pf-grid">
+          {projects.data.map((p) => (
+            <ProjectCard key={p.id} p={p} />
+          ))}
+        </ul>
+      )}
+    </>
+  )
+}
+
+// ---------------- 수상·자격·어학 ----------------
+
+const KIND_OPTIONS: { value: ProfileItemKind; label: string }[] = [
+  { value: 'AWARD', label: '수상' },
+  { value: 'CERTIFICATION', label: '자격증' },
+  { value: 'LANGUAGE_SCORE', label: '어학' },
+]
+
+const EVIDENCE_MAX = 20 * 1024 * 1024
+
+function plusTwoYears(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  const day = m === 2 && d === 29 ? 28 : d
+  return `${y + 2}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+function dday(item: Pick<ProfileItem, 'days_left' | 'expiry_state' | 'kind'>): { text: string; tone: string } {
+  if (item.expiry_state === 'none') return { text: item.kind === 'AWARD' ? '만료 없음' : '유효기간 없음', tone: 'muted' }
+  if (item.expiry_state === 'expired') return { text: '만료됨', tone: 'expired' }
+  const left = item.days_left ?? 0
+  return { text: left === 0 ? 'D-DAY' : `D-${left}`, tone: item.expiry_state === 'ok' ? 'ok' : 'soon' }
+}
+
+function ItemForm({ me, onDone }: { me: Me; onDone: () => void }) {
+  const queryClient = useQueryClient()
+  const empty: ProfileItemInput = { kind: 'CERTIFICATION', title: '', issuer: null, acquired_on: null, expires_on: null, score: null, notify: true, is_public: false }
+  const [v, setV] = useState<ProfileItemInput>(empty)
+  const [autoExpiry, setAutoExpiry] = useState(true)
+  const [file, setFile] = useState<File | null>(null)
+  const set = (patch: Partial<ProfileItemInput>) => setV((old) => ({ ...old, ...patch }))
+  // 어학 성적은 응시일 + 2년을 만료일로 채운다(고치면 자동 채우기를 멈춤)
+  const setAcquired = (d: string) => {
+    set({ acquired_on: d || null, ...(v.kind === 'LANGUAGE_SCORE' && autoExpiry ? { expires_on: d ? plusTwoYears(d) : null } : {}) })
+  }
+  const save = useMutation({
+    mutationFn: async () => {
+      if (file && file.size > EVIDENCE_MAX) throw new Error('증빙 파일은 20MB까지 올릴 수 있습니다')
+      const item = await createProfileItem({ ...v, title: v.title.trim() })
+      if (file) {
+        if (file.size > EVIDENCE_MAX) throw new Error('증빙 파일은 20MB까지 올릴 수 있습니다')
+        // 서버 설정을 꼭 받은 뒤 방식을 정한다(11/15 업로드 버그와 같은 실수를 피함)
+        const config = await queryClient.ensureQueryData({ queryKey: ['config'], queryFn: getConfig, staleTime: Infinity })
+        await uploadEvidence(item.id, file, config.upload_mode === 'blob' ? 'blob' : 'direct', me.id)
+      }
+      return item
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['profile-items'] })
+      await queryClient.invalidateQueries({ queryKey: ['public-settings'] })
+      setV(empty)
+      setFile(null)
+      onDone()
+    },
+  })
+  return (
+    <form
+      className="card form pf-item-form"
+      aria-label="수상·자격 등록"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (v.title.trim()) save.mutate()
+      }}
+    >
+      <div className="pf-form-row">
+        <label>
+          종류
+          <select
+            value={v.kind}
+            onChange={(e) => {
+              const kind = e.target.value as ProfileItemKind
+              const wasAuto = v.kind === 'LANGUAGE_SCORE' && autoExpiry
+              let expires = v.expires_on
+              if (kind === 'AWARD') expires = null
+              else if (kind === 'LANGUAGE_SCORE') expires = autoExpiry || !v.expires_on ? (v.acquired_on ? plusTwoYears(v.acquired_on) : null) : v.expires_on
+              else if (wasAuto) expires = null
+              set({ kind, score: kind === 'LANGUAGE_SCORE' ? v.score : null, expires_on: expires })
+              if (kind === 'LANGUAGE_SCORE' && !v.expires_on) setAutoExpiry(true)
+            }}
+          >
+            {KIND_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          이름
+          <input value={v.title} onChange={(e) => set({ title: e.target.value })} required maxLength={255} placeholder="예: 정보처리기사, TOEIC" />
+        </label>
+        <label>
+          발급·주최 기관
+          <input value={v.issuer ?? ''} onChange={(e) => set({ issuer: e.target.value || null })} maxLength={255} />
+        </label>
+      </div>
+      <div className="pf-form-row">
+        <label>
+          {v.kind === 'AWARD' ? '수상일' : v.kind === 'LANGUAGE_SCORE' ? '응시일' : '취득일'}
+          <input type="date" value={v.acquired_on ?? ''} onChange={(e) => setAcquired(e.target.value)} />
+        </label>
+        {v.kind === 'LANGUAGE_SCORE' && (
+          <label>
+            점수·등급
+            <input value={v.score ?? ''} onChange={(e) => set({ score: e.target.value || null })} maxLength={50} placeholder="예: 900, IH" />
+          </label>
+        )}
+        {v.kind !== 'AWARD' && (
+          <label>
+            만료일
+            <input
+              type="date"
+              value={v.expires_on ?? ''}
+              onChange={(e) => {
+                setAutoExpiry(false)
+                set({ expires_on: e.target.value || null })
+              }}
+            />
+            {v.kind === 'LANGUAGE_SCORE' && autoExpiry && v.expires_on && (
+              <span className="hint">
+                어학 성적 유효기간 2년으로 채웠습니다(고칠 수 있음) <SourceBadge kind="damoa" />
+              </span>
+            )}
+          </label>
+        )}
+      </div>
+      <div className="pf-form-row pf-checks">
+        {v.kind !== 'AWARD' && (
+          <label className="check">
+            <input type="checkbox" checked={v.notify} onChange={(e) => set({ notify: e.target.checked })} /> 만료 30일 전부터 다모아 화면에 알림
+          </label>
+        )}
+        <label className="check">
+          <input type="checkbox" checked={v.is_public} onChange={(e) => set({ is_public: e.target.checked })} /> 공개 프로필에 보이기
+        </label>
+        <label>
+          증빙 파일(선택, 공개되지 않음)
+          <input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+        </label>
+      </div>
+      {save.error && <p className="status status-error">{save.error.message}</p>}
+      <div className="pf-form-actions">
+        <button type="submit" className="primary" disabled={save.isPending || !v.title.trim()}>
+          {save.isPending ? '저장 중…' : '저장'}
+        </button>
+        <button type="button" onClick={onDone}>
+          취소
+        </button>
+      </div>
+    </form>
+  )
+}
+
+function ItemRow({ item, me }: { item: ProfileItem; me: Me }) {
+  const queryClient = useQueryClient()
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['profile-items'] }),
+      queryClient.invalidateQueries({ queryKey: ['public-settings'] }),
+    ])
+  const toggle = useMutation({ mutationFn: (pub: boolean) => patchProfileItem(item.id, { is_public: pub }), onSuccess: refresh })
+  const remove = useMutation({ mutationFn: () => deleteProfileItem(item.id), onSuccess: refresh })
+  const unlink = useMutation({ mutationFn: () => unlinkEvidence(item.id), onSuccess: refresh })
+  const notify = useMutation({ mutationFn: (on: boolean) => patchProfileItem(item.id, { notify: on }), onSuccess: refresh })
+  const attach = useMutation({
+    mutationFn: async (file: File) => {
+      if (file.size > EVIDENCE_MAX) throw new Error('증빙 파일은 20MB까지 올릴 수 있습니다')
+      const config = await queryClient.ensureQueryData({ queryKey: ['config'], queryFn: getConfig, staleTime: Infinity })
+      return uploadEvidence(item.id, file, config.upload_mode === 'blob' ? 'blob' : 'direct', me.id)
+    },
+    onSuccess: refresh,
+  })
+  const d = dday(item)
+  return (
+    <li className="pf-item">
+      <div className="pf-item-main">
+        <span className="pill">{item.kind_label}</span>
+        <strong>
+          {item.title}
+          {item.score && ` ${item.score}`}
+        </strong>
+        <span className="muted">
+          {[item.issuer, item.acquired_on?.replaceAll('-', '.')].filter(Boolean).join(' · ')}
+        </span>
+        {item.evidence && (
+          <span className="muted">
+            증빙{' '}
+            {item.evidence.has_content ? (
+              <a href={fileContentUrl(item.evidence.id)} target="_blank" rel="noreferrer">
+                {item.evidence.filename}
+              </a>
+            ) : (
+              item.evidence.filename
+            )}{' '}
+            <button
+              type="button"
+              className="link-button"
+              aria-label={`${item.title} 증빙 빼기`}
+              disabled={unlink.isPending}
+              onClick={() => unlink.mutate()}
+            >
+              빼기
+            </button>
+          </span>
+        )}
+        {!item.evidence && (
+          <label className="link-button pf-attach">
+            {attach.isPending ? '올리는 중…' : '증빙 올리기'}
+            <input
+              type="file"
+              className="sr-only"
+              aria-label={`${item.title} 증빙 올리기`}
+              disabled={attach.isPending}
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                if (f) attach.mutate(f)
+                e.target.value = ''
+              }}
+            />
+          </label>
+        )}
+        {attach.error && <span className="status status-error">{attach.error.message}</span>}
+      </div>
+      <div className="pf-item-side">
+        {item.expires_on && <span className="muted">{item.expires_on.replaceAll('-', '.')} 만료</span>}
+        <span className={`dday dday-${d.tone}`}>{d.text}</span>
+        {item.expires_on && (
+          <label className="check">
+            <input
+              type="checkbox"
+              aria-label={`${item.title} 만료 알림`}
+              checked={notify.isPending ? notify.variables : item.notify}
+              disabled={notify.isPending}
+              onChange={(e) => notify.mutate(e.target.checked)}
+            />{' '}
+            알림
+          </label>
+        )}
+        <label className="check">
+          <input
+            type="checkbox"
+            aria-label={`${item.title} 공개`}
+            checked={toggle.isPending ? toggle.variables : item.is_public}
+            disabled={toggle.isPending}
+            onChange={(e) => toggle.mutate(e.target.checked)}
+          />{' '}
+          공개
+        </label>
+        <button
+          type="button"
+          className="link-button"
+          aria-label={`${item.title} 지우기`}
+          disabled={remove.isPending}
+          onClick={() => {
+            if (window.confirm(`'${item.title}'을(를) 지울까요? 증빙 파일은 남습니다.`)) remove.mutate()
+          }}
+        >
+          지우기
+        </button>
+      </div>
+    </li>
+  )
+}
+
+function AwardsTab({ me }: { me: Me }) {
+  const items = useQuery({ queryKey: ['profile-items'], queryFn: getProfileItems })
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      {items.data && <ExpiryAlerts items={items.data} />}
+      <div className="pf-head">
+        <p className="muted">
+          수상 {items.data?.filter((i) => i.kind === 'AWARD').length ?? 0} · 자격·어학{' '}
+          {items.data?.filter((i) => i.kind !== 'AWARD').length ?? 0} <SourceBadge kind="user" />
+        </p>
+        {!open && (
+          <button type="button" className="primary" onClick={() => setOpen(true)}>
+            등록
+          </button>
+        )}
+      </div>
+      {open && <ItemForm me={me} onDone={() => setOpen(false)} />}
+      {items.isPending && <p className="placeholder">불러오는 중…</p>}
+      {items.error && <p className="status status-error">{items.error.message}</p>}
+      {items.data?.length === 0 && !open && <p className="placeholder">아직 등록한 수상·자격·어학 성적이 없습니다.</p>}
+      {items.data && items.data.length > 0 && (
+        <ul className="card pf-items">
+          {items.data.map((i) => (
+            <ItemRow key={i.id} item={i} me={me} />
+          ))}
+        </ul>
+      )}
+    </>
+  )
+}
+
+// ---------------- 공개 프로필 ----------------
+
+function ProfileTab() {
+  const queryClient = useQueryClient()
+  const settings = useQuery({ queryKey: ['public-settings'], queryFn: getPublicSettings })
+  const projects = useQuery({ queryKey: ['projects'], queryFn: getProjects })
+  const items = useQuery({ queryKey: ['profile-items'], queryFn: getProfileItems })
+  const [draft, setDraft] = useState<{ slug: string; headline: string; public_name: string; affiliation: string } | null>(null)
+  const [copied, setCopied] = useState(false)
+  const [suggestion, setSuggestion] = useState<string | null>(null)
+  const s = settings.data
+  if (s && !s.slug && suggestion === null) setSuggestion(s.suggested_slug)
+  const form = draft ?? {
+    slug: s?.slug ?? suggestion ?? s?.suggested_slug ?? '',
+    headline: s?.headline ?? '',
+    public_name: s?.public_name ?? '',
+    affiliation: s?.affiliation ?? '',
+  }
+  type Values = { slug: string; headline: string; public_name: string; affiliation: string }
+  const save = useMutation({
+    mutationFn: (p: { enabled: boolean; values: Values; fromForm: boolean }) =>
+      savePublicSettings({
+        slug: p.values.slug,
+        is_enabled: p.enabled,
+        headline: p.values.headline || null,
+        public_name: p.values.public_name || null,
+        affiliation: p.values.affiliation || null,
+      }),
+    onSuccess: (data, p) => {
+      queryClient.setQueryData(['public-settings'], data)
+      if (p.fromForm) setDraft(null)
+    },
+  })
+  // 스위치는 저장된 값으로만 켜고 끈다(처음 켤 때만 주소 칸의 값을 씀)
+  const savedValues = (): Values =>
+    s?.slug
+      ? { slug: s.slug, headline: s.headline ?? '', public_name: s.public_name ?? '', affiliation: s.affiliation ?? '' }
+      : form
+  const toggleProject = useMutation({
+    mutationFn: (p: { id: string; pub: boolean }) => patchProject(p.id, { is_public: p.pub }),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['projects'] }),
+        queryClient.invalidateQueries({ queryKey: ['public-settings'] }),
+      ]),
+  })
+  const toggleItem = useMutation({
+    mutationFn: (p: { id: string; pub: boolean }) => patchProfileItem(p.id, { is_public: p.pub }),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['profile-items'] }),
+        queryClient.invalidateQueries({ queryKey: ['public-settings'] }),
+      ]),
+  })
+  if (settings.isPending) return <p className="placeholder">불러오는 중…</p>
+  if (settings.error || !s) return <p className="status status-error">{settings.error?.message}</p>
+  const url = s.slug ? `${window.location.origin}/p/${s.slug}` : null
+  const edit = (patch: Partial<typeof form>) => setDraft({ ...form, ...patch })
+
+  return (
+    <>
+      <p className="muted">
+        '공개'로 표시한 프로젝트와 수상·자격만 공개 화면에 나옵니다. 과목·점수·제출 파일·이메일은 나오지 않습니다.{' '}
+        <SourceBadge kind="damoa" />
+      </p>
+      <section className="card" aria-label="공개 링크">
+        <div className="pf-head">
+          <h2>공개 링크</h2>
+          <label className="switch">
+            <input
+              type="checkbox"
+              role="switch"
+              aria-label="공개 링크"
+              checked={save.isPending ? save.variables.enabled : s.is_enabled}
+              disabled={save.isPending}
+              onChange={(e) => save.mutate({ enabled: e.target.checked, values: savedValues(), fromForm: !s.slug })}
+            />{' '}
+            {s.is_enabled ? '켜짐' : '꺼짐'}
+          </label>
+        </div>
+        {s.is_enabled && url ? (
+          <p className="pf-url">
+            <a href={url} target="_blank" rel="noreferrer">
+              {url}
+            </a>{' '}
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard?.writeText(url).then(() => setCopied(true))
+              }}
+            >
+              {copied ? '복사됨' : '복사'}
+            </button>
+          </p>
+        ) : (
+          <p className="muted">링크가 꺼져 있습니다. 켜기 전에는 아무도 이 프로필을 볼 수 없습니다.</p>
+        )}
+        <p className="muted">
+          공개 프로젝트 {s.public_projects}개 · 공개 수상·자격 {s.public_items}개 · 비공개 {s.hidden}개는 나오지 않습니다
+        </p>
+        <form
+          className="form pf-settings"
+          onSubmit={(e) => {
+            e.preventDefault()
+            save.mutate({ enabled: s.is_enabled, values: form, fromForm: true })
+          }}
+        >
+          <label>
+            주소
+            <span className="pf-slug">
+              <span className="muted">/p/</span>
+              <input value={form.slug} onChange={(e) => edit({ slug: e.target.value.toLowerCase() })} maxLength={30} required />
+            </span>
+            <span className="hint">영문 소문자·숫자·하이픈 3~30자. 실명을 넣을지는 직접 고르세요.</span>
+          </label>
+          <label>
+            공개 이름
+            <input value={form.public_name} onChange={(e) => edit({ public_name: e.target.value })} maxLength={100} placeholder={s.default_name} />
+          </label>
+          <label>
+            학교·학과
+            <input value={form.affiliation} onChange={(e) => edit({ affiliation: e.target.value })} maxLength={255} placeholder="예: 중앙대학교 소프트웨어학부" />
+          </label>
+          <label>
+            한 줄 소개
+            <input value={form.headline} onChange={(e) => edit({ headline: e.target.value })} maxLength={255} />
+          </label>
+          {save.error && <p className="status status-error">{save.error.message}</p>}
+          <button type="submit" className="primary" disabled={save.isPending}>
+            저장
+          </button>
+        </form>
+      </section>
+
+      <section className="card" aria-label="공개할 항목">
+        <h2>공개할 항목</h2>
+        <h3>프로젝트</h3>
+        {projects.data?.length === 0 && <p className="placeholder">아직 없습니다.</p>}
+        <ul className="pf-toggles">
+          {projects.data?.map((p) => (
+            <li key={p.id}>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={toggleProject.isPending && toggleProject.variables.id === p.id ? toggleProject.variables.pub : p.is_public}
+                  disabled={toggleProject.isPending}
+                  onChange={(e) => toggleProject.mutate({ id: p.id, pub: e.target.checked })}
+                />{' '}
+                {p.title} <span className="muted">{p.kind_label}</span>
+                {p.status === 'ARCHIVED' && p.is_public && <span className="muted"> (보관 중이라 공개 화면에 나오지 않음)</span>}
+              </label>
+            </li>
+          ))}
+        </ul>
+        <h3>수상·자격·어학</h3>
+        {items.data?.length === 0 && <p className="placeholder">아직 없습니다.</p>}
+        <ul className="pf-toggles">
+          {items.data?.map((i) => (
+            <li key={i.id}>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={toggleItem.isPending && toggleItem.variables.id === i.id ? toggleItem.variables.pub : i.is_public}
+                  disabled={toggleItem.isPending}
+                  onChange={(e) => toggleItem.mutate({ id: i.id, pub: e.target.checked })}
+                />{' '}
+                {i.title}
+                {i.score && ` ${i.score}`} <span className="muted">{i.kind_label}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </>
+  )
+}
+
+type Tab = 'projects' | 'awards' | 'profile'
+const TABS: { key: Tab; label: string }[] = [
+  { key: 'projects', label: '프로젝트' },
+  { key: 'awards', label: '수상·자격' },
+  { key: 'profile', label: '공개 프로필' },
+]
+
+function PortfolioPage({ me }: { me: Me }) {
+  const [params, setParams] = useSearchParams()
+  const tab = (TABS.find((t) => t.key === params.get('tab'))?.key ?? 'projects') as Tab
+  return (
+    <div className="page">
+      <h1>포트폴리오</h1>
+      <p className="lead">프로젝트·수상·자격을 모아 두고, 고른 것만 공개 프로필로 보여 줍니다.</p>
+      <div className="tabs" role="tablist" aria-label="포트폴리오">
+        {TABS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.key}
+            className={tab === t.key ? 'active' : ''}
+            onClick={() => setParams(t.key === 'projects' ? {} : { tab: t.key }, { replace: true })}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" aria-label={TABS.find((t) => t.key === tab)?.label}>
+        {tab === 'projects' && <ProjectsTab />}
+        {tab === 'awards' && <AwardsTab me={me} />}
+        {tab === 'profile' && <ProfileTab />}
+      </div>
+    </div>
+  )
+}
+
+export default PortfolioPage
