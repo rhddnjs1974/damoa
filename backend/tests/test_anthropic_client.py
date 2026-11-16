@@ -74,6 +74,18 @@ def test_refusal_and_truncation_raise_with_tokens(stop: str, error: type[Excepti
     assert exc.value.input_tokens == 100 and exc.value.request_id == "req_1"  # type: ignore[attr-defined]
 
 
+def test_request_id_comes_from_the_stream_when_the_message_has_none() -> None:
+    class WithId(_Stream):
+        request_id = "req_stream"
+
+    msg = _msg()
+    msg._request_id = None
+    sdk = _Sdk(msg)
+    sdk.beta.messages.stream = lambda **kw: WithId(sdk.message)
+    result = AnthropicLlmClient("key", "claude-opus-5-5", client=sdk).complete("p")
+    assert result.request_id == "req_stream"
+
+
 def test_overall_deadline_stops_a_slow_stream_and_marks_usage_unknown() -> None:
     from app.integrations.llm.base import LlmError
 

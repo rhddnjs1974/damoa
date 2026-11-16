@@ -89,7 +89,7 @@
 | pypdf | 7.1.0 | BSD-3-Clause | 가능 | 업로드한 PDF의 본문 추출(자동 분류). 하위 의존성 없음 | 런타임 |
 | cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | 가능 | 사용자별 eClass 토큰 암호화(Fernet, 11/15 추가). 하위 의존성 cffi, pycparser | 런타임 |
 | vercel-blob | 0.6.0 | MIT | 가능 | 배포 서버에서 올린 파일(Vercel Blob) 읽기(11/15 추가). 묶음 패키지 `vercel`(하위 20개)이 아니라 Blob만 설치 | 런타임 |
-| anthropic | 2.3.0 | Apache-2.0 | 가능 | AI 학습 도구의 Claude API 호출(11/16 추가, 2026-10-23 배포본. 2주 규칙으로 2.4.0 이후는 쓰지 않음). 하위 의존성 docstring_parser·jiter·sniffio | 런타임 |
+| anthropic | 2.3.0 | Apache-2.0 | 가능 | AI 학습 도구의 Claude API 호출(11/16 추가, 2026-10-23 배포본. 2주 규칙으로 2.4.0 이후는 쓰지 않음). 하위 의존성 docstring_parser·jiter·sniffio(새로 추가), httpx2·opentelemetry-api(이미 있음) | 런타임 |
 | pytest | 9.2.0 | MIT | 가능 | 테스트 | 개발 |
 | pip-licenses | 5.5.5 | MIT | 가능 | 라이선스 보고서 생성 | 개발 |
 
@@ -146,7 +146,7 @@ Python 런타임 간접 의존성 (어디서 들어오는지는 `python-scopes.j
 | asn1crypto | 1.5.1 | MIT | scramp |
 | cffi | 2.1.1 | MIT-0 | cryptography (11/15) |
 | httpcore2 | 2.16.0 | BSD-3-Clause | httpx2 (11/15) |
-| httpx2 | 2.16.0 | BSD-3-Clause | vercel-blob (11/15) |
+| httpx2 | 2.16.0 | BSD-3-Clause | vercel-blob (11/15), anthropic (11/16) |
 | **certifi** | 2026.10.23 | **MPL-2.0** | httpx, httpcore (3.1절) |
 | click | 8.5.0 | BSD-3-Clause | uvicorn |
 | docstring_parser | 0.18.0 | MIT | anthropic (11/16) |
@@ -156,7 +156,7 @@ Python 런타임 간접 의존성 (어디서 들어오는지는 `python-scopes.j
 | jiter | 0.18.0 | MIT | anthropic (11/16. 0.19.0은 11/06 배포라 2주 규칙으로 0.18.0) |
 | Mako | 1.4.3 | MIT | alembic |
 | MarkupSafe | 3.0.4 | BSD-3-Clause | Mako |
-| opentelemetry-api | 1.45.1 | Apache-2.0 | fastapi (메타데이터에 extras 조건 없이 `opentelemetry-api>=1.44.0`) |
+| opentelemetry-api | 1.45.1 | Apache-2.0 | fastapi (메타데이터에 extras 조건 없이 `opentelemetry-api>=1.44.0`), anthropic (11/16) |
 | pydantic | 2.14.1 | MIT | fastapi, pydantic-settings |
 | pycparser | 3.12 | BSD-3-Clause | cffi (11/15) |
 | pydantic_core | 2.50.1 | MIT | pydantic |

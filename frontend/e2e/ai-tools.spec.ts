@@ -100,19 +100,25 @@ test('AI 도구 6가지를 만들고 풀고 고친다(가짜 LLM)', async ({ pag
   await expect(page.getByRole('link', { name: '행렬 요약' }).first()).toBeVisible()
 })
 
-test('실제 Claude API로 단어장 한 번(스테이징)', async ({ page }) => {
+test('실제 Claude API로 단어장 한 번', async ({ page }) => {
+  // 스테이징 또는 내 PC(LLM_PROVIDER=anthropic, 합성 데이터). 과목·자료는 E2E_REAL_COURSE·E2E_REAL_SOURCE로 고를 수 있다
   test.skip(!process.env.E2E_REAL_AI, '실제 API 호출은 E2E_REAL_AI=1일 때만(비용 발생)')
+  test.setTimeout(300_000)
   await signIn(page)
   const before = await (await page.request.get('/api/ai/status')).json()
   expect(before.enabled).toBe(true)
   await page.goto('/tools/vocab')
   const maker = page.getByRole('region', { name: '만들기' })
-  await maker.getByLabel('과목').selectOption({ index: 1 })
-  await maker.getByRole('checkbox').first().check()
+  const course = process.env.E2E_REAL_COURSE
+  await maker.getByLabel('과목').selectOption(course ? { label: course } : { index: 1 })
+  const source = process.env.E2E_REAL_SOURCE
+  await (source ? maker.getByLabel(new RegExp(source)) : maker.getByRole('checkbox').first()).check()
   await maker.getByLabel('카드 수(안팎)').fill('5')
-  const made = page.waitForResponse((r) => r.url().endsWith('/api/ai/generate'), { timeout: 240_000 })
+  const made = page.waitForResponse((r) => r.url().endsWith('/api/ai/generate'), { timeout: 280_000 })
+  const started = Date.now()
   await maker.getByRole('button', { name: '만들기' }).click()
   const res = await made
+  console.log(`만들기 응답까지 ${((Date.now() - started) / 1000).toFixed(1)}초`)
   expect(res.status(), await res.text()).toBe(201)
   await expect(page.locator('.vocab-card').first()).toBeVisible()
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/ai-real-vocab.png`, fullPage: true })

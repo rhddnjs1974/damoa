@@ -64,11 +64,15 @@ class AnthropicLlmClient:
         if system:
             kwargs["system"] = system
         deadline = time.monotonic() + self.deadline_seconds
+        stream_request_id: str | None = None
         try:
             with self._client.beta.messages.stream(**kwargs) as stream:
+                # 스트리밍에서는 요청 ID가 최종 메시지가 아니라 응답 헤더에 있다(11/16 실제 호출에서 비어 있던 것)
+                stream_request_id = getattr(stream, "request_id", None)
                 for _event in stream:
                     if time.monotonic() > deadline:
-                        raise LlmError("Claude API 응답이 너무 오래 걸려 끊었습니다", usage_known=False)
+                        raise LlmError("Claude API 응답이 너무 오래 걸려 끊었습니다", request_id=stream_request_id,
+                                       usage_known=False)
                 message = stream.get_final_message()
         except anthropic.APIStatusError as exc:
             # 스트림 중간 오류도 여기로 온다. 제공사가 센 토큰을 모르므로 비용은 NULL
@@ -80,7 +84,7 @@ class AnthropicLlmClient:
         attempts = self._attempts(message)
         input_tokens = sum(a.input_tokens for a in attempts)
         output_tokens = sum(a.output_tokens for a in attempts)
-        request_id = getattr(message, "_request_id", None)
+        request_id = getattr(message, "_request_id", None) or stream_request_id
         if message.stop_reason == "refusal":
             raise LlmRefusedError("모델이 요청을 거절했습니다", input_tokens=input_tokens,
                                   output_tokens=output_tokens, request_id=request_id, attempts=attempts)
