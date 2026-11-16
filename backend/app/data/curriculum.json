@@ -1,7 +1,51 @@
 {
   "version": 1,
   "about": "학과 교육과정의 과목 간 관계(선수과목 등). 사람이 학과 자료를 보고 옮겨 적는다(크롤링하지 않음). 형식과 규칙은 docs/timeline.md '교육과정표'. 고친 뒤 backend 폴더에서 python -m app.domain.curriculum 으로 검사한다.",
-  "sources": [],
-  "aliases": {},
-  "links": []
+  "sources": [
+    {
+      "id": "sw-flow-2026",
+      "title": "소프트웨어학부 이수체계도",
+      "where": "중앙대 소프트웨어학부 홈페이지 '학부교과과정'의 이수체계도(최재원이 11/16 PDF로 전달). 화살표만 옮김. 점선 화살표는 범례상 'OR(하나 이상 수강)'이라 같은 과목으로 들어가는 점선은 note에 함께 적음",
+      "entered_by": "Claude(최재원 제공 자료)",
+      "entered_at": "2026-11-16"
+    }
+  ],
+  "aliases": {
+    "데이터베이스": ["데이타베이스"],
+    "데이터베이스시스템": ["데이타베이스시스템"],
+    "내장형시스템설계": ["임베디드시스템설계"],
+    "확률및통계": ["확률과통계"]
+  },
+  "links": [
+    {"from": "선형대수학", "to": "수치해석", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "선형대수학·이산수학 중 하나 이상"},
+    {"from": "이산수학", "to": "수치해석", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "선형대수학·이산수학 중 하나 이상"},
+
+    {"from": "기초컴퓨터프로그래밍", "to": "자료구조", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "기초컴퓨터프로그래밍·프로그래밍 중 하나 이상"},
+    {"from": "프로그래밍", "to": "자료구조", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "기초컴퓨터프로그래밍·프로그래밍 중 하나 이상"},
+
+    {"from": "자료구조", "to": "알고리즘", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "자료구조·수치해석·확률및통계 중 하나 이상"},
+    {"from": "수치해석", "to": "알고리즘", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "자료구조·수치해석·확률및통계 중 하나 이상"},
+    {"from": "확률및통계", "to": "알고리즘", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "자료구조·수치해석·확률및통계 중 하나 이상"},
+
+    {"from": "자료구조", "to": "생성AI개론", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "자료구조·알고리즘 중 하나 이상"},
+    {"from": "알고리즘", "to": "생성AI개론", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "자료구조·알고리즘 중 하나 이상"},
+
+    {"from": "알고리즘", "to": "거대언어모델", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "알고리즘·인공지능 중 하나 이상"},
+    {"from": "인공지능", "to": "거대언어모델", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "알고리즘·인공지능 중 하나 이상"},
+
+    {"from": "알고리즘", "to": "데이터베이스시스템", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "알고리즘·데이터베이스 중 하나 이상"},
+    {"from": "데이터베이스", "to": "데이터베이스시스템", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "알고리즘·데이터베이스 중 하나 이상"},
+
+    {"from": "객체지향프로그래밍", "to": "설계패턴", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "객체지향프로그래밍·소프트웨어공학 중 하나 이상"},
+    {"from": "소프트웨어공학", "to": "설계패턴", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "객체지향프로그래밍·소프트웨어공학 중 하나 이상"},
+
+    {"from": "컴퓨터구조", "to": "내장형시스템설계", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "컴퓨터구조·운영체제 중 하나 이상. 이수체계도 이름은 '임베디드 시스템설계'"},
+    {"from": "운영체제", "to": "내장형시스템설계", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "컴퓨터구조·운영체제 중 하나 이상. 이수체계도 이름은 '임베디드 시스템설계'"},
+
+    {"from": "운영체제", "to": "네트워크응용설계", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "운영체제·컴퓨터통신 중 하나 이상"},
+    {"from": "컴퓨터통신", "to": "네트워크응용설계", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "운영체제·컴퓨터통신 중 하나 이상"},
+
+    {"from": "창의적설계", "to": "캡스톤디자인(1)", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "설계 과목 흐름"},
+    {"from": "창의적설계", "to": "캡스톤디자인(2)", "type": "PREREQUISITE", "source": "sw-flow-2026", "note": "설계 과목 흐름"}
+  ]
 }

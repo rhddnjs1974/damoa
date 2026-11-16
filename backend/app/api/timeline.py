@@ -323,7 +323,11 @@ def related_courses(
     # 상대 과목 열쇠 → [(관계, 근거 글, 방향)]. 선수과목은 표의 방향(from이 먼저), 방향 없는 관계는 None
     hits_by_key: dict[str, list[tuple[str, str, str | None]]] = {}
     for link in curriculum.links:
-        evidence = f"{_RELATION_WORD[str(link.type)]} · {link.source.title}" + (f" ({link.note})" if link.note else "")
+        # 근거 글에 표의 방향을 그대로 적는다("선수과목: 이산수학 → 수치해석"). 화면의 앞뒤는 실제로 들은 순서라 다를 수 있음
+        arrow = "→" if link.type == RelationType.PREREQUISITE else "·"
+        evidence = f"{_RELATION_WORD[str(link.type)]}: {link.from_name} {arrow} {link.to_name} · {link.source.title}" + (
+            f" ({link.note})" if link.note else ""
+        )
         directed = link.type == RelationType.PREREQUISITE
         if link.to_key == key:
             hits_by_key.setdefault(link.from_key, []).append((str(link.type), evidence, "earlier" if directed else None))
@@ -357,14 +361,13 @@ def related_courses(
             is_current=t is not None and t.id == current, relation=hits[0][0], evidence=[e for _, e, _ in hits],
             assignments=_submitted_assignments(session, user, other.id),
         )
-        # 선수과목은 표의 방향을, 방향 없는 관계는 실제로 들은 순서를 따른다(같은 학기·순서 모름은 따로)
-        direction = hits[0][2]
-        if direction is None:
-            other_sort = order_key(t)
-            if this_sort is None or other_sort is None or other_sort == this_sort:
-                direction = "same"
-            else:
-                direction = "later" if other_sort > this_sort else "earlier"
+        # 실제로 들은 순서를 알면 그것을 따른다(선수과목을 나중에 들은 경우도 있음, 11/16 실제 데이터에서 확인).
+        # 순서를 모르면 선수과목은 표의 방향, 방향 없는 관계는 '같은 학기·순서 모름'으로
+        other_sort = order_key(t)
+        if this_sort is not None and other_sort is not None:
+            direction = "same" if other_sort == this_sort else "later" if other_sort > this_sort else "earlier"
+        else:
+            direction = hits[0][2] or "same"
         {"earlier": earlier, "later": later, "same": same}[direction].append(out)
 
     def order(rows: list[RelatedCourse]) -> list[RelatedCourse]:

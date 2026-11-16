@@ -77,7 +77,7 @@ test('지난 학기 과목을 꺼내 본다(합성 데이터)', async ({ page })
   await page.getByRole('link', { name: '머신러닝 01분반' }).first().click()
   const rel = page.getByRole('region', { name: '연관된 지난 과목' })
   await expect(rel.getByRole('link', { name: '선형대수학 03분반' })).toBeVisible()
-  await expect(rel.getByText('선수과목 · 시험용 교육과정(합성) (선수과목)')).toBeVisible()
+  await expect(rel.getByText('선수과목: 선형대수학 → 머신러닝 · 시험용 교육과정(합성) (선수과목)')).toBeVisible()
   await expect(rel.getByText('18 / 20')).toBeVisible()
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/related.png`, fullPage: true })
 

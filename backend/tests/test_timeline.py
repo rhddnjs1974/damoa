@@ -426,7 +426,7 @@ def test_related_courses_follow_catalog_direction_and_show_past_work(
     # 선수과목(표의 방향) + 방향 없는 '연관'은 실제로 먼저 들은 운영체제(2025-1)도 '앞'
     assert [r["name"] for r in body["earlier"]] == ["운영체제 01분반", "선형대수학 03분반"]
     linalg = body["earlier"][1]
-    assert linalg["evidence"] == ["선수과목 · 합성 교육과정 (선수과목)"] and linalg["term_label"] == "2021년 1학기"
+    assert linalg["evidence"] == ["선수과목: 선형대수 → 머신러닝 · 합성 교육과정 (선수과목)"] and linalg["term_label"] == "2021년 1학기"
     assert [(a["title"], a["score"]) for a in linalg["assignments"]] == [("고유값 과제", None), ("행렬 곱 과제", 18)]
     back = client.get(f"/api/courses/{c['linalg'].id}/related").json()
     assert [(r["name"], r["is_current"]) for r in back["later"]] == [("머신러닝 01분반", True)]
@@ -605,3 +605,16 @@ def test_utf16_text_is_decoded() -> None:
     from app.domain.services.submission_files import decode_text
 
     assert decode_text("안녕 hello".encode("utf-16"))[0] == "안녕 hello"
+
+
+def test_prerequisite_taken_later_is_placed_by_actual_order(client: TestClient, world: dict[str, Any]) -> None:
+    """표에서는 선수과목이어도 실제로 나중에 들었으면 '뒤'에 둔다(근거 글에는 표의 방향이 남음). 11/16 실제 데이터에서 찾음."""
+    catalog = dict(CATALOG, aliases={}, links=[{"from": "머신러닝", "to": "운영체제", "type": "PREREQUISITE", "source": "sw"}])
+    fastapi_app.dependency_overrides[get_curriculum] = lambda: parse_curriculum(catalog)
+    try:
+        body = client.get(f"/api/courses/{world['courses']['os'].id}/related").json()  # 운영체제(2025-1)
+    finally:
+        fastapi_app.dependency_overrides.pop(get_curriculum, None)
+    assert body["earlier"] == []
+    assert [r["name"] for r in body["later"]] == ["머신러닝 01분반"]  # 2026-2에 들음
+    assert body["later"][0]["evidence"][0].startswith("선수과목: 머신러닝 → 운영체제")
