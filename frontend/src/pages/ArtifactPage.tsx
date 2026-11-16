@@ -186,9 +186,18 @@ function FlowView({ data, editing, save }: { data: FlowData; editing: boolean; s
             </select>
             <input aria-label={`단계 ${i + 1}`} value={s.text} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))} />
             <button type="button" className="link-button" onClick={() => setRows(rows.filter((_, j) => j !== i))}>빼기</button>
+            {s.kind === 'decision' && (
+              <input
+                className="flow-no-input"
+                aria-label={`단계 ${i + 1} 아니오일 때`}
+                placeholder="아니오일 때 할 일(예: 2단계로 돌아간다). 다음 단계는 '예'일 때"
+                value={s.no ?? ''}
+                onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, no: e.target.value } : x)))}
+              />
+            )}
           </div>
         ))}
-        <button type="button" onClick={() => setRows([...rows, { text: '', kind: 'process' }])}>단계 추가</button>{' '}
+        <button type="button" onClick={() => setRows([...rows, { text: '', kind: 'process', no: '' }])}>단계 추가</button>{' '}
         <button type="button" className="primary" disabled={rows.length < 2 || rows.some((r) => !r.text.trim())} onClick={() => save({ ...data, steps: rows })}>
           저장
         </button>
@@ -200,9 +209,12 @@ function FlowView({ data, editing, save }: { data: FlowData; editing: boolean; s
       {data.steps.map((s, i) => (
         <li key={i} className={`flow-step flow-${s.kind}`}>
           <span className="flow-box">
+            {/* '아니오 → 5단계로 돌아간다'처럼 번호로 가리키므로 번호를 보인다(목록 번호는 꾸밈으로 꺼 둠) */}
+            <span className="flow-num">{i + 1}</span>
             <span className="sr-only">{STEP_KIND[s.kind]}: </span>
             {s.text}
           </span>
+          {s.kind === 'decision' && s.no?.trim() && <span className="flow-no">아니오 → {s.no}</span>}
           {i < data.steps.length - 1 && (
             <span className="flow-arrow" aria-hidden="true">
               {s.kind === 'decision' ? '↓ 예' : '↓'}

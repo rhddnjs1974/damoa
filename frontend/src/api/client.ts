@@ -775,7 +775,12 @@ export type AiStatus = {
 export type AiSource = { key: string; kind: 'upload' | 'submission' | 'assignment'; title: string; week_no: number | null; chars: number; detail: string }
 
 export type VocabData = { cards: { term: string; definition: string; example: string }[]; note: string }
-export type FlowData = { title: string; steps: { text: string; kind: 'start' | 'process' | 'decision' | 'end' }[]; note: string }
+// no: 판단 단계에서 '아니오'일 때 할 일(다음 단계는 늘 '예' 쪽). 11/16 이전 저장분에는 없다
+export type FlowData = {
+  title: string
+  steps: { text: string; kind: 'start' | 'process' | 'decision' | 'end'; no?: string }[]
+  note: string
+}
 export type MindData = { title: string; nodes: { id: number; parent: number; text: string }[]; note: string }
 export type SummaryData = { title: string; sections: { heading: string; points: string[] }[]; key_terms: string[]; note: string }
 export type QuizData = {

@@ -246,6 +246,9 @@ class VocabOut(BaseModel):
 class FlowStep(BaseModel):
     text: str = Field(min_length=1, max_length=500)
     kind: Literal["start", "process", "decision", "end"]
+    # 판단 단계에서 '아니오'일 때 할 일. 다음 단계는 늘 '예' 쪽이다(11/16 실제 호출에서 '아니오인 경우' 단계가
+    # 판단 바로 뒤에 와 화면의 '↓ 예'와 어긋나던 것, 최재원 결정: 칸 추가). 판단이 아니면 빈 글자. 예전 저장분은 없음 → ""
+    no: str = Field(default="", max_length=300)
 
 
 class FlowOut(BaseModel):
@@ -388,7 +391,10 @@ TOOLS: dict[str, Tool] = {
                   "example은 자료에서 그 용어가 쓰인 짧은 예(없으면 빈 글자). 같은 용어를 두 번 넣지 않는다."),
     "flowchart": Tool("flowchart", ArtifactKind.FLOWCHART, "순서도", FlowOut,
                       "자료에서 가장 중요한 절차·알고리즘·흐름 하나를 골라 순서도 단계로 만든다. 첫 단계는 start, 마지막은 end, "
-                      "판단(예/아니오)이 필요한 단계는 decision으로 하고 글 끝을 물음표로 쓴다. 단계는 {count}개 이하."),
+                      "판단(예/아니오)이 필요한 단계는 decision으로 하고 글 끝을 물음표로 쓴다. 단계는 한 줄로 이어지며, "
+                      "decision 바로 다음 단계는 언제나 '예'일 때 이어지는 단계다. '아니오'일 때 할 일(어느 단계로 돌아가는지, "
+                      "끝나는지 등)은 그 decision의 no에 짧게 쓰고, '아니오인 경우'를 따로 단계로 만들지 않는다. "
+                      "decision이 아닌 단계의 no는 빈 글자. 단계는 {count}개 이하."),
     "mindmap": Tool("mindmap", ArtifactKind.MINDMAP, "마인드맵", MindOut,
                     "자료의 주제를 가운데 두고 개념 관계를 마인드맵 노드로 만든다. title은 가운데 주제, nodes의 id는 1부터, "
                     "parent는 0(가운데 바로 아래) 또는 다른 노드의 id. 깊이는 3단계까지, 노드는 {count}개 이하."),
@@ -468,6 +474,11 @@ def _reachable(nodes: list[dict[str, Any]]) -> set[int]:
                 seen.add(k)
                 stack.append(k)
     return seen
+
+
+def clean_flow(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """순서도 정리(만들 때와 고쳐 저장할 때): 판단이 아닌 단계의 '아니오' 글은 보이지 않으므로 지운다."""
+    return [{**s, "no": (s.get("no") or "").strip() if s["kind"] == "decision" else ""} for s in steps]
 
 
 def _clean_mind(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -633,6 +644,8 @@ def generate(
             raise AiToolError("AI가 만든 문제 중 쓸 수 있는 것이 없었습니다. 다시 시도해 주세요", 502)
     if tool_key == "mindmap":
         payload["nodes"] = _clean_mind(payload["nodes"])
+    if tool_key == "flowchart":
+        payload["steps"] = clean_flow(payload["steps"])
 
     title = payload.get("title") or f"{tool.label} · {course.name}"
     artifact = Artifact(

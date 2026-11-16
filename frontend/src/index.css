@@ -2663,6 +2663,29 @@ button.danger {
   font-size: 13px;
 }
 
+.flow-num {
+  margin-right: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* 판단에서 '아니오'일 때 할 일. 아래 화살표('↓ 예')와 구분되게 상자 바로 밑에 작게 */
+.flow-no {
+  max-width: 460px;
+  margin-top: 4px;
+  padding: 2px 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.flow-no-input {
+  grid-column: 2 / -1;
+}
+
 .mind {
   padding: 8px 0;
 }

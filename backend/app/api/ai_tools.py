@@ -28,6 +28,7 @@ from app.domain.services.ai_tools import (
     MAX_INPUT_CHARS,
     TOOLS,
     AiToolError,
+    clean_flow,
     generate,
     list_sources,
     mind_problems,
@@ -219,6 +220,8 @@ def patch_artifact(artifact_id: uuid.UUID, body: ArtifactPatch, session: Session
             raise HTTPException(status_code=400, detail={"message": "고친 내용의 형식이 맞지 않습니다"}) from None
         if tool.key == "mindmap" and (problems := mind_problems(data["nodes"])):
             raise HTTPException(status_code=400, detail={"message": "마인드맵을 저장할 수 없습니다: " + ", ".join(problems)})
+        if tool.key == "flowchart":
+            data["steps"] = clean_flow(data["steps"])
         content["data"] = data
         content["edited"] = True
         a.content = content

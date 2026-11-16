@@ -59,10 +59,10 @@ _SCRIPTED: dict[str, dict[str, Any]] = {
         {"term": "전치행렬", "definition": "행과 열을 바꾼 행렬", "example": "Aᵀ"},
     ], "note": "시험용 예시 결과"},
     "steps": {"title": "행렬 곱 계산 순서", "steps": [
-        {"text": "두 행렬을 받는다", "kind": "start"},
-        {"text": "앞 행렬의 열 수와 뒤 행렬의 행 수가 같은가?", "kind": "decision"},
-        {"text": "각 칸을 행·열 곱의 합으로 채운다", "kind": "process"},
-        {"text": "결과 행렬을 돌려준다", "kind": "end"},
+        {"text": "두 행렬을 받는다", "kind": "start", "no": ""},
+        {"text": "앞 행렬의 열 수와 뒤 행렬의 행 수가 같은가?", "kind": "decision", "no": "곱할 수 없다고 알리고 끝낸다"},
+        {"text": "각 칸을 행·열 곱의 합으로 채운다", "kind": "process", "no": ""},
+        {"text": "결과 행렬을 돌려준다", "kind": "end", "no": ""},
     ], "note": "시험용 예시 결과"},
     "nodes": {"title": "행렬", "nodes": [
         {"id": 1, "parent": 0, "text": "연산"}, {"id": 2, "parent": 1, "text": "곱"}, {"id": 3, "parent": 1, "text": "전치"},

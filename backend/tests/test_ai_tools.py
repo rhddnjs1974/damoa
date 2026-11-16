@@ -302,6 +302,27 @@ def test_mindmap_cycles_are_fixed_on_generation_and_refused_on_edit(
     assert res.status_code == 400 and "고리" in res.json()["detail"]["message"]
 
 
+def test_flowchart_decision_keeps_its_no_branch_and_other_steps_drop_it(
+    client: TestClient, course: dict[str, Any], llm: FakeLlmClient
+) -> None:
+    from app.domain.services.ai_tools import TOOLS, _schema
+
+    step = _schema(TOOLS["flowchart"].out)["properties"]["steps"]["items"]
+    assert step["required"] == ["text", "kind", "no"]  # 구조화 출력에서 '아니오' 칸을 늘 받는다
+    llm.reply = json.dumps({"title": "곱셈", "steps": [
+        {"text": "시작", "kind": "start", "no": "무시될 글"},
+        {"text": "크기가 맞는가?", "kind": "decision", "no": "  곱할 수 없다고 하고 끝  "},
+        {"text": "끝", "kind": "end", "no": ""},
+    ], "note": ""}, ensure_ascii=False)
+    art = client.post("/api/ai/generate", json={"tool": "flowchart", "course_id": str(course["course"].id),
+                                                "source_keys": [f"file:{course['note'].id}"]}).json()
+    assert [s["no"] for s in art["content"]["data"]["steps"]] == ["", "곱할 수 없다고 하고 끝", ""]
+    # 예전 저장분(no 칸 없음)도 고쳐 저장할 수 있고, 판단이 아닌 단계의 no는 지워진다
+    old = {"title": "곱셈", "steps": [{"text": "시작", "kind": "start"}, {"text": "끝", "kind": "end", "no": "x"}], "note": ""}
+    res = client.patch(f"/api/artifacts/{art['id']}", json={"data": old})
+    assert res.status_code == 200 and [s["no"] for s in res.json()["content"]["data"]["steps"]] == ["", ""]
+
+
 def test_quiz_blank_markers_are_normalized(client: TestClient, course: dict[str, Any], llm: FakeLlmClient) -> None:
     llm.reply = json.dumps({"blanks": [{"sentence": "스택은 ___ 구조", "answer": "LIFO", "explanation": ""},
                                        {"sentence": "큐는 ＿＿＿ 구조", "answer": "FIFO", "explanation": ""}],

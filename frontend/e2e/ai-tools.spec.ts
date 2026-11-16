@@ -78,6 +78,15 @@ test('AI 도구 6가지를 만들고 풀고 고친다(가짜 LLM)', async ({ pag
   // 순서도·마인드맵·요약본·교차분석: 만들어지고 보인다
   await make(page, 'visual', { mode: 'flowchart' })
   await expect(page.getByRole('list', { name: '순서도' })).toContainText('앞 행렬의 열 수와 뒤 행렬의 행 수가 같은가?')
+  // 판단의 '아니오' 갈래는 판단 상자 밑에, 고치기에서는 판단 단계에만 칸이 있다
+  await expect(page.getByText('아니오 → 곱할 수 없다고 알리고 끝낸다')).toBeVisible()
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/ai-flow-no.png`, fullPage: true })
+  await page.getByRole('button', { name: '고치기' }).click()
+  await expect(page.getByLabel('단계 2 아니오일 때')).toHaveValue('곱할 수 없다고 알리고 끝낸다')
+  await expect(page.getByLabel('단계 3 아니오일 때')).toHaveCount(0)
+  await page.getByLabel('단계 2 아니오일 때').fill('크기가 맞지 않는다고 알리고 끝낸다')
+  await page.getByRole('button', { name: '저장' }).click()
+  await expect(page.getByText('아니오 → 크기가 맞지 않는다고 알리고 끝낸다')).toBeVisible()
   await make(page, 'visual', { mode: 'mindmap' })
   await expect(page.getByLabel('마인드맵')).toContainText('결합법칙')
   await make(page, 'summary')
