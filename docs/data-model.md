@@ -339,7 +339,7 @@ erDiagram
 | `supersede_kind` | enum `SupersedeKind`? | `backup`(백업함에서 되살림) / `version`(남은 파일의 이전 버전) |
 | `superseded_at` | TIMESTAMPTZ? | 빠진 시각 |
 
-**similar_pairs** (11/16 추가) — 유사 파일 정리함의 한 쌍. 유니크 `(file_a_id, file_b_id)`(a < b, 같은 쌍 한 번만), 인덱스 `(user_id, status)`. `kind`(same / similar / name), `score`(0~1), `status`(open / resolved), `resolution`(overwrite / keep_both / merge), `resolved_at`. 두 파일 중 하나라도 백업본·이전 버전이면 정리함에 보이지 않는다. 판별 기준과 실측은 `docs/similar-files.md`.
+**similar_pairs** (11/16 추가): 유사 파일 정리함의 한 쌍. 유니크 `(file_a_id, file_b_id)`(a < b, 같은 쌍 한 번만), 인덱스 `(user_id, status)`. `kind`(same / similar / name), `score`(0~1), `status`(open / resolved), `resolution`(overwrite / keep_both / merge), `resolved_at`. 두 파일 중 하나라도 백업본·이전 버전이면 정리함에 보이지 않는다. 판별 기준과 실측은 `docs/similar-files.md`.
 
 **submission_files** — 제출물과 첨부 파일의 연결(다대다). 유니크 `(submission_id, file_id)`. 보통은 `Submission.files` 관계로 다룹니다.
 
