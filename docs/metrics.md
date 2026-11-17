@@ -94,6 +94,7 @@
 
 - 11/17 운영 배포(커밋 fb15a04, 배포 dpl_AJBXgShVbMCejmopv4hnxoyD3kpb, 지표·로컬 폴더 함께, 마이그레이션 f6a7b8c9d0e1 포함): 배포 직후 상태 확인 6번 연속 200, 로그인 없이 새 API(`/api/metrics/reuse`, `/api/local/preview`, `PUT /api/auth/analytics`)와 `/api/auth/me` 모두 401, 틀린 비밀번호 로그인 401(동의 칸이 추가된 사용자 표를 읽는 질의가 오류 없이 돎), `/local`·`/metrics` 화면 200, 화면 번들이 스테이징과 같음, pdf.js 작업용 파일이 JavaScript 형식으로 내려감, 배포 뒤 오류 로그 없음. 운영에 로그인해 보는 확인은 하지 않았다.
 - 운영에 `AMPLITUDE_API_KEY`·`ADMIN_EMAILS`를 넣기 전까지 사용 통계는 보내지 않고 지표 화면은 아무도 볼 수 없다.
+- 11/17 최재원이 Amplitude(EU) 프로젝트를 만들어 `AMPLITUDE_API_KEY`를 넣고(개인 메일로는 가입이 막혀 학교 메일 등 다른 메일 필요), 팀원 세 명의 로그인 이메일을 `ADMIN_EMAILS`에 넣어(숨김 값, 이름·환경만 확인) 다시 배포했다(같은 커밋, 배포 dpl_Ci2WXx7ng4hqr4pAeySpGdRi6Y6t). 배포 직후 상태 확인 6번 연속 200, 로그인 없이 `/api/auth/me`·`/api/metrics/reuse` 401, 오류 로그 없음. 동의 안내·지표 메뉴·Amplitude에 기록이 들어오는지는 운영에 로그인해야 볼 수 있어 확인하지 않았다.
 
 ## 한계
 
