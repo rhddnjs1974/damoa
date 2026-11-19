@@ -3,6 +3,7 @@
 
 11/16 결정
 - 모델 Claude Opus 5.5, 사용자당 하루 20회 + 서비스 전체 한 달 $20(넘으면 호출하지 않음).
+  11/19 결정 11: 그중 $5는 시연 몫. 관리자와 시연 계정이 아닌 사용자는 '예산 - 시연 몫'에서 멈춘다(reserve_usd).
 - 넣을 자료: 과목과 주차 범위를 정하고 그 안의 자료(내가 올린 파일·eClass 제출물의 본문, 과제 설명) 중 고른 것.
   강의 자료 원본은 가져오지 않는다(11/14 결정). 자료 원문은 Claude API로만 보내고 저장·로그하지 않는다.
 - 메뉴 5개, 기능 6가지: 플래시 단어장, 순서도·마인드맵(시각화), 단권화 요약본, 빈칸·예상문제(+ 그 자리에서 풀기·채점 =
@@ -84,6 +85,13 @@ class QuotaState:
     monthly_budget_usd: float
     spent_month_usd: float  # 이번 달(한국 시간) 서비스 전체. 단가를 모르는 호출은 가장 비싼 단가로 어림
     unknown_cost_calls: int
+    # 이 사용자가 쓸 수 없는 시연 몫(11/19 결정 11). 관리자·시연 계정은 0(예산 끝까지), 다른 사용자는 설정값
+    reserve_usd: float = 0.0
+
+    @property
+    def budget_for_user_usd(self) -> float:
+        """이 사용자가 멈추는 서비스 전체 비용(예산 - 시연 몫, 0 아래로 내려가지 않음)."""
+        return max(0.0, self.monthly_budget_usd - max(0.0, self.reserve_usd))
 
     @property
     def blocked_reason(self) -> str | None:
@@ -91,6 +99,9 @@ class QuotaState:
             return f"오늘 AI 호출 {self.daily_limit}회를 다 썼습니다. 내일 다시 쓸 수 있습니다"
         if self.spent_month_usd >= self.monthly_budget_usd:
             return "이번 달 AI 사용 예산을 다 썼습니다. 다음 달에 다시 쓸 수 있습니다"
+        if self.spent_month_usd >= self.budget_for_user_usd:
+            return (f"이번 달 AI 사용 예산을 다 썼습니다(남은 ${self.reserve_usd:g}는 시연 몫입니다). "
+                    "다음 달에 다시 쓸 수 있습니다")
         return None
 
 
@@ -105,7 +116,8 @@ def _kst_month_start(now: datetime) -> datetime:
 
 
 def quota_state(session: Session, user: User, *, daily_limit: int, monthly_budget_usd: float,
-                now: datetime | None = None) -> QuotaState:
+                now: datetime | None = None, reserve_usd: float = 0.0) -> QuotaState:
+    """reserve_usd: 이 사용자가 쓸 수 없는 시연 몫(관리자·시연 계정은 0). API가 사용자를 보고 정한다."""
     now = now or datetime.now(UTC)
     used = session.scalar(
         sa.select(sa.func.count()).select_from(AiUsageLog).where(
@@ -128,7 +140,7 @@ def quota_state(session: Session, user: User, *, daily_limit: int, monthly_budge
             unknown += 1
             by_tokens = (Decimal(i or 0) * worst_in + Decimal(o or 0) * worst_out) / Decimal(1_000_000)
             spent += by_tokens if (i or o) else unknown_call
-    return QuotaState(daily_limit, int(used), monthly_budget_usd, float(spent), unknown)
+    return QuotaState(daily_limit, int(used), monthly_budget_usd, float(spent), unknown, reserve_usd)
 
 
 def typical_seconds(session: Session, *, now: datetime | None = None, days: int = 90, per_tool: int = 50) -> dict[str, int]:
@@ -541,7 +553,7 @@ class GenerateResult:
 
 
 def _reserve(session: Session, user: User, client: LlmClient, tool_key: str, prompt_chars: int, max_output: int,
-             *, daily_limit: int, monthly_budget_usd: float) -> AiUsageLog:
+             *, daily_limit: int, monthly_budget_usd: float, reserve_usd: float = 0.0) -> AiUsageLog:
     """상한을 다시 확인하고, 호출이 끝나기 전에 자리를 잡는다(검토: 동시에 여러 번 보내면 상한을 넘던 문제).
 
     PostgreSQL에서는 잠금으로 확인·예약을 하나씩 한다. 예약 행은 이번 호출이 쓸 수 있는 최대 비용으로 적어
@@ -549,7 +561,8 @@ def _reserve(session: Session, user: User, client: LlmClient, tool_key: str, pro
     """
     if session.get_bind().dialect.name == "postgresql":
         session.execute(sa.text("SELECT pg_advisory_xact_lock(:k)"), {"k": _RESERVE_LOCK})
-    quota = quota_state(session, user, daily_limit=daily_limit, monthly_budget_usd=monthly_budget_usd)
+    quota = quota_state(session, user, daily_limit=daily_limit, monthly_budget_usd=monthly_budget_usd,
+                        reserve_usd=reserve_usd)
     if quota.blocked_reason:
         session.rollback()
         raise AiToolError(quota.blocked_reason, 429)
@@ -598,13 +611,15 @@ def generate(
     count: int | None = None,
     daily_limit: int,
     monthly_budget_usd: float,
+    reserve_usd: float = 0.0,
 ) -> GenerateResult:
     tool = TOOLS.get(tool_key)
     if tool is None:
         raise AiToolError("없는 도구입니다")
     if course.user_id != user.id:
         raise AiToolError("과목이 없습니다", 404)
-    quota = quota_state(session, user, daily_limit=daily_limit, monthly_budget_usd=monthly_budget_usd)
+    quota = quota_state(session, user, daily_limit=daily_limit, monthly_budget_usd=monthly_budget_usd,
+                        reserve_usd=reserve_usd)
     if quota.blocked_reason:
         raise AiToolError(quota.blocked_reason, 429)
 
@@ -645,7 +660,7 @@ def generate(
         + "할 일: " + tool.instruction.format(count=n)
     )
     reservation = _reserve(session, user, client, tool_key, len(prompt), tool.max_output,
-                           daily_limit=daily_limit, monthly_budget_usd=monthly_budget_usd)
+                           daily_limit=daily_limit, monthly_budget_usd=monthly_budget_usd, reserve_usd=reserve_usd)
     try:
         result = call_llm(
             session, client, feature=f"tool.{tool_key}", user_id=user.id, prompt=prompt, system=_COMMON_SYSTEM,

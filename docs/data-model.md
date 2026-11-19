@@ -360,6 +360,23 @@ erDiagram
 
 ### 4.3 파일
 
+**1인 저장 상한과 내 파일 지우기** (11/19 결정 11, 마이그레이션 없음, `backend/app/domain/services/my_files.py`):
+
+- 내가 쓴 용량 = 내 `files` 행 중 `storage_key`가 있는 것의 `size_bytes` 합(내가 올린 자료, 옛 판·백업본, 증빙 파일). eClass 제출물은
+  본문만 받아 `storage_key`가 비어 있으므로 0이다. 내 PC 저장은 같은 내용을 실물 하나로 두지만 행마다 센다. 상한은 `STORAGE_LIMIT_BYTES`
+  (기본 200MB). 넘으면 올리기를 거절한다("저장 공간 200MB 중 N MB를 쓰고 있어 이 파일을 올릴 수 없습니다. 설정에서 안 쓰는 파일을 지워 주세요").
+- `DELETE /api/files/{id}`: 내 파일만(남의 파일은 404), eClass 제출 파일(`origin=LMS_SUBMISSION`)은 400. 인수인계 9절 '삭제하지 않고
+  백업본으로 둠'은 유사 파일 정리(덮어쓰기·버전 묶기)에 대한 결정이고, 사용자가 직접 지우는 것은 결정 11(내 파일 지우기)로 허용한다.
+- 대표 파일을 지우면 `superseded_by_id`로 그 파일을 가리키는 옛 판(버전으로 묶은 판, 덮어써 밀려난 백업본)을 함께 지운다. 따로 묻지 않고
+  확인 창이 "이전 판 N개도 함께 지웁니다"라고 알린다(대표 없이 옛 판만 남으면 목록에 다시 나타나기 때문). 옛 판 하나만 지우면 대표는 남는다.
+- 연결 정리: `classification_events`는 `file_id`만 비우고 `user_id`와 제안·확정값을 남긴다(이 표의 설계 그대로, M2 기록 유지).
+  `file_texts`·`similar_pairs`(그 파일이 낀 쌍)·`assignment_files`(과제 연결)·`project_files`(프로젝트 산출물)·`submission_files`는 지운다.
+  `profile_items.evidence_file_id`는 비운다. 필기 연결(`files.module_item_id`)은 파일 행과 함께 사라진다. 산출물 `content`의
+  `sources`·`note_sources`(넣은 자료)는 이름을 남기고 `key`를 `deleted:<무작위>`로 바꾸고 `deleted: true`를 붙인다(출처 끊기).
+- 실물: DB를 저장한 뒤 지운다. 다른 행이 같은 `storage_key`를 쓰면(내 PC 저장의 같은 내용) 남긴다. Blob 실물은 `delete_blob`으로 지우고,
+  실패해도 행은 지운 채로 두고 `event_logs`에 `file.deleted`(`files`, `old_versions`, `bytes`, `blob_failed`, `local_failed`)를 남긴다.
+- `GET /api/storage`: 내가 쓴 용량, 상한, 실물 있는 내 파일 큰 순 20개(과목, 올린 날, 옛 판인지, 함께 지워질 옛 판 수). 설정 화면 '내가 쓴 용량'이 쓴다.
+
 **file_texts** (11/14 추가): 파일에서 뽑은 본문 글자. 파일당 한 행(`file_id` 유니크, 파일을 지우면 같이 지움). `method`(pdf, pptx, docx, hwpx, hwp, text, none. hwp는 11/19부터), `text`(최대 20만 자), `char_count`, `truncated`, `error`(예외 종류만). files 목록을 읽을 때 큰 본문이 함께 읽히지 않도록 files와 나눴다. 자동 분류의 내용 유사도가 쓰고, 나중에 검색(M3)과 산출물 도구가 쓴다. 11/15부터 eClass 제출물(`origin=LMS_SUBMISSION`) 중 글자를 뽑을 수 있는 파일도 동기화가 본문만 받아 여기에 둔다(실물은 저장하지 않으므로 `storage_key`는 비어 있다). 11/16 `sketch`(JSON, 정수 목록): 유사 파일 찾기용 bottom-k 스케치. NULL은 아직 비교하지 않음, 빈 목록은 본문이 짧아 쓰지 않음(`docs/similar-files.md`).
 
 **files** — 업로드·동기화된 파일 한 개. 유니크 `(user_id, source, external_id)`, 인덱스 `(user_id, sha256)`, `course_id`, `term_id`, `project_id`.
@@ -379,7 +396,7 @@ erDiagram
 | `week_no` | INTEGER? | 확정된 주차 |
 | `project_id` | → projects (SET NULL)? | 프로젝트 자료 |
 | `modified_at` | TIMESTAMPTZ? | 11/16. 브라우저가 알려 준 파일 수정 시각(유사 파일 정리함에서 어느 쪽이 최신인지). 그 전에 올린 파일은 비어 있다 |
-| `superseded_by_id` | → files (SET NULL)? | 11/16. 덮어쓰기(백업본)나 버전 묶기로 목록에서 빠졌으면 대신 남은 파일. 지우지 않는다 |
+| `superseded_by_id` | → files (SET NULL)? | 11/16. 덮어쓰기(백업본)나 버전 묶기로 목록에서 빠졌으면 대신 남은 파일. 유사 파일 정리는 지우지 않는다(사용자가 직접 지우는 것은 아래 '내 파일 지우기') |
 | `supersede_kind` | enum `SupersedeKind`? | `backup`(백업함에서 되살림) / `version`(남은 파일의 이전 버전). 11/19부터 둘 다 남은 파일 아래 "옛 판"으로도 보인다 |
 | `superseded_at` | TIMESTAMPTZ? | 빠진 시각 |
 | `module_item_id` | → module_items (SET NULL)? | 11/19(4번 묶음, 팀원 피드백 6-3). 이 파일이 내 필기인 eClass 강의안 항목. 그 사용자 과목의 항목만 붙인다(`PUT /api/files/{id}/module-item`). 붙이면 파일을 그 항목의 과목·주차로 옮기고(`correct_file`, 자동 분류 기록이 있으면 확정·고침으로 M2에 남음), 다른 과목으로 옮기면 연결을 푼다(`release_item_if_moved`). 같은 과목 안에서 주차만 바꾸면 연결을 둔다. 항목이 지워지면 연결만 풀리고 파일은 남는다. 과목 화면은 이 파일을 주차 칸 대신 그 항목 바로 아래 '내 필기'로 보인다. 마이그레이션 `b8c9d0e1f2a3` |

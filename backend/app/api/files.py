@@ -5,14 +5,21 @@
 - POST  /api/files/{id}/confirm    지금 자리 그대로 확정("맞아요")
 - GET   /api/files                 목록(과목별 / 분류 안 된 것)
 - GET   /api/files/{id}/content    원본 열기
+- DELETE /api/files/{id}           내 파일 지우기(옛 판도 함께, 11/19 결정 11)
+- GET   /api/storage               내가 쓴 용량과 큰 파일 20개(설정 화면, 11/19 결정 11)
 - GET   /api/metrics/classification  자동 분류 수정률
 
 올릴 때 자리 정하기(11/19 4번 묶음): course_id(과목 카드), course_id + week_no(과목 화면 주차 칸),
 drop_date(달력 날짜 칸: 과목은 자동, 주차는 날짜로). Blob 등록(/api/files/register)도 같은 칸을 받는다.
+
+1인 저장 상한(11/19 결정 11, STORAGE_LIMIT_BYTES 기본 200MB): 바로 올리기(/api/files)는 받은 크기로, Blob 경로는
+업로드 토큰을 줄 때(남은 칸이 없으면 거절, 토큰의 최대 크기를 남은 칸으로 줄임) 미리 막고 등록 때 다시 확인한다.
+등록 때 넘으면 이미 올라간 실물을 지우고 거절한다.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import uuid
 from datetime import date, datetime
@@ -27,16 +34,27 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_lms, get_storage_dir
+from app.config import settings
 from app.db import get_session
 from app.domain.models import Course, File, FileOrigin, LmsConnection, Term, User
-from app.domain.services.metrics import classification_summary
+from app.domain.services.metrics import classification_summary, log_event
 from app.integrations.blob_store import (
     BLOB_KEY_PREFIX,
     BlobReadError,
     blob_enabled,
     blob_size,
+    delete_blob,
     make_client_token,
     read_blob,
+)
+from app.domain.services.my_files import (
+    MyFileError,
+    big_files,
+    check_room,
+    delete_my_file,
+    files_to_delete,
+    full_message,
+    storage_used,
 )
 from app.domain.services.local_folder import millis
 from app.domain.services.uploads import (
@@ -51,6 +69,19 @@ from app.domain.services.uploads import (
 )
 
 router = APIRouter(tags=["files"])
+logger = logging.getLogger(__name__)
+
+
+def get_storage_limit() -> int:
+    """1인 저장 상한(바이트). 시험은 바꿔 끼운다."""
+    return int(settings.STORAGE_LIMIT_BYTES)
+
+
+def _room_or_413(session: Session, user: User, incoming: int, limit: int) -> None:
+    try:
+        check_room(session, user.id, incoming, limit)
+    except MyFileError as exc:
+        raise HTTPException(status_code=exc.status, detail={"message": exc.message}) from None
 
 
 class FileOut(BaseModel):
@@ -234,10 +265,16 @@ class BlobTokenIn(BaseModel):
 
 
 @router.post("/blob-upload")
-def blob_upload_token(body: BlobTokenIn, lms: tuple[User, LmsConnection] = Depends(get_lms)) -> dict[str, str]:
+def blob_upload_token(
+    body: BlobTokenIn,
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
+    session: Session = Depends(get_session),
+    limit: int = Depends(get_storage_limit),
+) -> dict[str, str]:
     """배포 서버: 브라우저의 @vercel/blob upload()가 부르는 업로드 토큰 발급(handleUpload와 같은 요청·응답 형식).
 
-    로그인한 사용자만, 자기 경로(u/<내 id>/) 아래 파일 하나만, 50MB까지.
+    로그인한 사용자만, 자기 경로(u/<내 id>/) 아래 파일 하나만, 50MB와 남은 저장 칸 중 작은 크기까지.
+    저장 칸이 다 찼으면 토큰을 주지 않는다(결정 11).
     """
     user, _ = lms
     if not blob_enabled():
@@ -246,7 +283,10 @@ def blob_upload_token(body: BlobTokenIn, lms: tuple[User, LmsConnection] = Depen
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "지원하지 않는 요청입니다"})
     if not _own_blob_path(user, body.payload.pathname):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"message": "내 폴더에만 올릴 수 있습니다"})
-    token = make_client_token(body.payload.pathname, max_bytes=MAX_UPLOAD_BYTES)
+    used = storage_used(session, user.id)
+    if used >= limit:
+        raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail={"message": full_message(used, limit)})
+    token = make_client_token(body.payload.pathname, max_bytes=min(MAX_UPLOAD_BYTES, limit - used))
     return {"type": body.type, "clientToken": token}
 
 
@@ -256,10 +296,12 @@ def register_blob_files(
     session: Session = Depends(get_session),
     lms: tuple[User, LmsConnection] = Depends(get_lms),
     storage_dir: Path = Depends(get_storage_dir),
+    limit: int = Depends(get_storage_limit),
 ) -> UploadResponse:
     """배포 서버: 브라우저가 Vercel Blob에 올린 파일을 등록한다(본문 추출·분류·저장은 /api/files와 같다).
 
     다른 사람 경로의 파일은 받지 않는다(경로가 u/<내 id>/로 시작해야 함).
+    저장 상한을 넘으면 이번에 올라간 실물을 지우고 거절한다(결정 11).
     """
     user, _ = lms
     if not blob_enabled():
@@ -285,6 +327,11 @@ def register_blob_files(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail={"message": f"한 번에 {MAX_REGISTER_BYTES // (1024 * 1024)}MB까지 등록할 수 있습니다. 나눠서 올려 주세요"},
         )
+    used = storage_used(session, user.id)
+    if used + total > limit:
+        # 토큰을 줄 때 막았어도 여러 파일을 동시에 올리면 넘을 수 있다. 등록하지 않을 실물은 남기지 않는다
+        _remove_blobs([item.pathname for item in body.items], reason="over_limit")
+        raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail={"message": full_message(used, limit)})
     inputs: list[UploadInput] = []
     keys: list[str] = []
     for item in body.items:
@@ -316,6 +363,7 @@ def upload_files(
     session: Session = Depends(get_session),
     lms: tuple[User, LmsConnection] = Depends(get_lms),
     storage_dir: Path = Depends(get_storage_dir),
+    limit: int = Depends(get_storage_limit),
 ) -> UploadResponse:
     """modified_at: 파일마다 브라우저의 File.lastModified(밀리초). files와 같은 순서.
 
@@ -361,6 +409,7 @@ def upload_files(
         except ValueError:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "승인한 자리의 꼴이 맞지 않습니다"}) from None
         inputs.append(UploadInput(upload.filename or "", upload.content_type, data, when, path or None, place))
+    _room_or_413(session, user, sum(len(item.data) for item in inputs), limit)
 
     try:
         results = store_uploads(session, user, inputs, storage_dir, course_id=course_id, week_no=week_no, drop_date=drop_date)
@@ -476,3 +525,119 @@ def classification_metric(
 ) -> ClassificationMetricOut:
     user, _ = lms
     return ClassificationMetricOut(**classification_summary(session, user.id))
+
+
+# ---------------------------------------------------------------------------
+# 1인 저장 상한과 내 파일 지우기(11/19 결정 11)
+# ---------------------------------------------------------------------------
+
+
+def _remove_blobs(pathnames: list[str], *, reason: str) -> bool:
+    """Blob 실물을 지운다. 실패해도 멈추지 않고 기록만 남긴다(경로·비밀값은 로그에 넣지 않음)."""
+    if not pathnames:
+        return True
+    try:
+        delete_blob(pathnames)
+    except Exception as exc:  # noqa: BLE001  저장소 오류 종류와 상관없이 DB 쪽 일은 끝낸다
+        logger.warning("Blob 실물 %d개를 지우지 못함(%s, %s)", len(pathnames), reason, type(exc).__name__)
+        return False
+    return True
+
+
+def _remove_local(storage_dir: Path, keys: list[str]) -> int:
+    """내 PC 저장 실물을 지운다. 지우지 못한 개수를 돌려준다."""
+    root = storage_dir.resolve()
+    failed = 0
+    for key in keys:
+        path = (root / key).resolve()
+        if root not in path.parents:
+            failed += 1
+            continue
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning("저장 실물을 지우지 못함(%s)", type(exc).__name__)
+            failed += 1
+    return failed
+
+
+class StorageFileOut(BaseModel):
+    id: uuid.UUID
+    filename: str
+    size_bytes: int
+    origin: str
+    course_id: uuid.UUID | None
+    course_name: str | None
+    created_at: datetime
+    old_version: bool  # 옛 판·백업본(목록에서 빠진 파일)
+    version_count: int  # 지우면 함께 지워지는 옛 판 수
+
+
+class StorageOut(BaseModel):
+    used_bytes: int
+    limit_bytes: int
+    files: list[StorageFileOut]  # 실물이 있는 내 파일 큰 순 20개
+
+
+@router.get("/storage", response_model=StorageOut)
+def my_storage(
+    session: Session = Depends(get_session),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
+    limit: int = Depends(get_storage_limit),
+) -> StorageOut:
+    user, _ = lms
+    files = big_files(session, user.id, 20)
+    out: list[StorageFileOut] = []
+    for f in files:
+        course = session.get(Course, f.course_id) if f.course_id is not None else None
+        out.append(StorageFileOut(
+            id=f.id, filename=f.filename, size_bytes=int(f.size_bytes or 0), origin=str(f.origin), course_id=f.course_id,
+            course_name=course.name if course is not None else None, created_at=f.created_at,
+            old_version=f.superseded_by_id is not None,
+            version_count=len(files_to_delete(session, f)) - 1,
+        ))
+    return StorageOut(used_bytes=storage_used(session, user.id), limit_bytes=limit, files=out)
+
+
+class DeleteOut(BaseModel):
+    deleted: int  # 지운 파일 수(옛 판 포함)
+    old_versions: int  # 함께 지운 옛 판 수
+    freed_bytes: int
+    used_bytes: int  # 지운 뒤 내가 쓴 용량
+
+
+@router.delete("/files/{file_id}", response_model=DeleteOut)
+def delete_file(
+    file_id: uuid.UUID,
+    session: Session = Depends(get_session),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
+    storage_dir: Path = Depends(get_storage_dir),
+) -> DeleteOut:
+    """내가 올린 파일을 지운다(eClass 제출 파일은 400). 대표 파일이면 그 옛 판도 함께 지운다.
+
+    DB를 먼저 저장하고 실물을 지운다. 실물을 지우지 못해도 행은 지운 채로 두고 기록만 남긴다
+    (실물만 남는 쪽이 행만 남아 열리지 않는 파일보다 낫다).
+    """
+    user, _ = lms
+    file = _own_file(session, user, file_id)
+    try:
+        result = delete_my_file(session, user.id, file)
+    except MyFileError as exc:
+        session.rollback()
+        raise HTTPException(status_code=exc.status, detail={"message": exc.message}) from None
+    session.commit()
+    blob_keys = [k[len(BLOB_KEY_PREFIX):] for k in result.storage_keys if k.startswith(BLOB_KEY_PREFIX)]
+    local_keys = [k for k in result.storage_keys if not k.startswith(BLOB_KEY_PREFIX)]
+    blob_ok = _remove_blobs(blob_keys, reason="user_delete")
+    local_failed = _remove_local(storage_dir, local_keys)
+    try:
+        log_event(session, "file.deleted", user_id=user.id, props={
+            "files": len(result.deleted_ids), "old_versions": result.old_versions, "bytes": result.freed_bytes,
+            "blob_failed": 0 if blob_ok else len(blob_keys), "local_failed": local_failed,
+        })
+        session.commit()
+    except Exception:  # noqa: BLE001  기록 실패로 지우기 응답을 망치지 않는다
+        session.rollback()
+        logger.warning("파일 지우기 기록을 남기지 못함")
+    return DeleteOut(deleted=len(result.deleted_ids), old_versions=result.old_versions, freed_bytes=result.freed_bytes,
+                     used_bytes=storage_used(session, user.id))

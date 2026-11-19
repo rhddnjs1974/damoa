@@ -663,6 +663,7 @@ export async function uploadViaBlob(
   userId: string,
   target?: string | UploadTarget,
 ): Promise<{ results: UploadResult[] }> {
+  await checkStorageRoom(files.map(({ file }) => file.size)) // 1인 저장 상한(11/19 결정 11)
   const items = []
   for (const { file, path, placement } of files) {
     const safe = file.name.replace(/[^\w.\-가-힣]/g, '_').slice(-120) || 'file'
@@ -887,6 +888,8 @@ export type AiStatus = {
   used_today: number
   monthly_budget_usd: number
   spent_month_usd: number
+  budget_for_user_usd: number // 내가 멈추는 서비스 전체 비용(예산 - 시연 몫, 11/19 결정 11)
+  demo_reserve_usd: number // 나에게 적용한 시연 몫(관리자·시연 계정은 0)
   blocked_reason: string | null
   max_input_chars: number
   typical_seconds: Partial<Record<ToolKey, number>> // 도구별 보통 걸리는 시간(초). 기록이 없으면 빠짐
@@ -1256,4 +1259,54 @@ export function updateCalendarEvent(id: string, body: Partial<CalendarEventInput
 
 export function deleteCalendarEvent(id: string): Promise<void> {
   return fetchJson(`/api/calendar/events/${id}`, { method: 'DELETE' })
+}
+
+// ---- 내가 쓴 용량과 내 파일 지우기(11/19 결정 11, 1인 저장 상한 200MB) -------------------------
+
+export type StorageFile = {
+  id: string
+  filename: string
+  size_bytes: number
+  origin: string
+  course_id: string | null
+  course_name: string | null
+  created_at: string
+  old_version: boolean // 옛 판·백업본(목록에서 빠진 파일)
+  version_count: number // 지우면 함께 지워지는 옛 판 수
+}
+
+export type StorageUsage = {
+  used_bytes: number
+  limit_bytes: number
+  files: StorageFile[] // 실물이 있는 내 파일 큰 순 20개
+}
+
+export type DeleteFileResult = { deleted: number; old_versions: number; freed_bytes: number; used_bytes: number }
+
+export function getStorage(): Promise<StorageUsage> {
+  return fetchJson('/api/storage')
+}
+
+export function deleteMyFile(id: string): Promise<DeleteFileResult> {
+  return fetchJson(`/api/files/${id}`, { method: 'DELETE' })
+}
+
+// 바이트를 MB 숫자로(소수 한 자리, .0은 뺌). 서버 안내 문구(my_files.mb_text)와 같은 꼴
+export function mbText(bytes: number): string {
+  const value = Math.round((bytes / (1024 * 1024)) * 10) / 10
+  return Number.isInteger(value) ? value.toFixed(0) : value.toFixed(1)
+}
+
+export function storageFullMessage(used: number, limit: number): string {
+  return `저장 공간 ${mbText(limit)}MB 중 ${mbText(used)} MB를 쓰고 있어 이 파일을 올릴 수 없습니다. 설정에서 안 쓰는 파일을 지워 주세요`
+}
+
+// 배포 서버(Blob 올리기) 전용 미리 확인: 업로드 토큰을 거절당하면 라이브러리가 영어 오류로 바꿔 버리므로,
+// 올리기 전에 남은 칸을 보고 서버와 같은 한국어 안내를 낸다. 서버도 토큰을 줄 때와 등록할 때 다시 확인한다
+async function checkStorageRoom(sizes: number[]): Promise<void> {
+  const usage = await getStorage()
+  const incoming = sizes.reduce((sum, size) => sum + size, 0)
+  if (usage.used_bytes + incoming > usage.limit_bytes) {
+    throw new ApiError(413, storageFullMessage(usage.used_bytes, usage.limit_bytes), '/api/storage')
+  }
 }

@@ -49,7 +49,20 @@
 - 단가(`backend/app/integrations/llm/usage.py`): 공식 가격표(https://platform.claude.com/docs/en/about-claude/pricing, 2026-11-16 확인)에서 옮김. Opus 5.5 입력 $4·출력 $20(100만 토큰당), 대체 대상 Opus 5·Opus 4.8 $5·$25. 표에 없는 모델의 비용은 NULL(0이나 어림값으로 채우지 않음).
 - 상한: 사용자당 하루(한국 날짜) 20회, 서비스 전체 이번 달(한국 날짜 기준 달) $20. 넘으면 호출하지 않고 화면에 이유를 보인다. 비용이 NULL인 호출(시간 초과·연결 실패처럼 제공사가 센 토큰을 모르는 경우)은 상한 계산에서만 한 번 호출의 최대치(가장 비싼 단가로 입력 60,000자를 토큰처럼 세고, 출력 20,000토큰)로 어림한다(상한을 넘기지 않으려는 쪽으로).
 - 동시에 여러 번 눌러도 상한을 넘지 않게, 호출 전에 잠금(PostgreSQL advisory lock) 안에서 상한을 확인하고 "예약" 한 줄(비용은 그 호출의 최대치)을 먼저 넣는다. 호출이 끝나면 예약을 지우고 실제 기록을 남긴다.
-- 설정: `AI_DAILY_CALLS`, `AI_MONTHLY_BUDGET_USD`(배포 설정에서 바꿀 수 있음).
+- 설정: `AI_DAILY_CALLS`, `AI_MONTHLY_BUDGET_USD`, `AI_DEMO_RESERVE_USD`(배포 설정에서 바꿀 수 있음).
+
+### 시연 몫 (11/19 결정 11, 파일럿 운영)
+
+- 한 달 예산(`AI_MONTHLY_BUDGET_USD`, 기본 $20) 중 `AI_DEMO_RESERVE_USD`(기본 $5)는 시연 몫으로 남긴다. 관리자(`ADMIN_EMAILS`)와
+  시연 계정(표시 이름 '시연(합성 데이터)', `backend/app/api/metrics.py`의 `SEED_DEMO_DISPLAY_NAME`)이 아닌 사용자는 서비스 전체
+  이번 달 비용이 '예산 - 시연 몫'(기본 $15)에 닿으면 막고, 그 둘은 예산 끝($20)까지 쓴다.
+- 누구에게 시연 몫을 적용할지는 API(`backend/app/api/ai_tools.py`의 `demo_reserve_for`)가 정해 `quota_state(..., reserve_usd=)`로
+  넘긴다(domain은 설정을 읽지 않음). 확인은 지금처럼 호출 전과 예약할 때 두 번 한다(`generate`, `_reserve`).
+- 막힐 때 문구: "이번 달 AI 사용 예산을 다 썼습니다(남은 $5는 시연 몫입니다). 다음 달에 다시 쓸 수 있습니다". 예산 끝에 닿으면
+  모두에게 기존 문구("이번 달 AI 사용 예산을 다 썼습니다. 다음 달에 다시 쓸 수 있습니다")가 나온다.
+- `GET /api/ai/status`에 `budget_for_user_usd`(내가 멈추는 비용)와 `demo_reserve_usd`(나에게 적용한 시연 몫)를 더했다. 도구 화면의
+  비용 줄은 시연 몫이 있으면 "(그중 $5는 시연 몫이라 $15까지 씁니다)"를 덧붙인다.
+- `AI_DEMO_RESERVE_USD=0`이면 모두 예산 끝까지 쓴다. 시험: `backend/tests/test_ai_demo_reserve.py`.
 
 ## 켜는 법
 
@@ -57,7 +70,7 @@
 
 - `LLM_PROVIDER=anthropic`
 - `ANTHROPIC_API_KEY=(콘솔에서 만든 키)`
-- (선택) `LLM_MODEL`, `AI_DAILY_CALLS`, `AI_MONTHLY_BUDGET_USD`
+- (선택) `LLM_MODEL`, `AI_DAILY_CALLS`, `AI_MONTHLY_BUDGET_USD`, `AI_DEMO_RESERVE_USD`
 
 키가 없으면 도구 화면에 "AI가 아직 연결되지 않았습니다"가 보이고 만들기 버튼이 꺼진다.
 

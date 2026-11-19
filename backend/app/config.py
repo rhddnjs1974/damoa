@@ -54,6 +54,12 @@ class Settings(BaseSettings):
     # AI 호출 상한(11/16 결정): 사용자당 하루 횟수, 서비스 전체 한 달 비용(USD). 넘으면 호출하지 않는다
     AI_DAILY_CALLS: int = 20
     AI_MONTHLY_BUDGET_USD: float = 20.0
+    # 11/19 결정 11(파일럿 운영): 한 달 예산 중 시연 몫(USD). 관리자(ADMIN_EMAILS)와 시연 계정이 아닌 사용자는
+    # '예산 - 이 값'에 닿으면 막고, 그 둘은 예산 끝까지 쓴다. 0이면 모두 예산 끝까지
+    AI_DEMO_RESERVE_USD: float = 5.0
+
+    # 11/19 결정 11: 1인 저장 상한(바이트). 내가 올린 실물 파일(옛 판·백업본 포함) 크기 합. 넘으면 올리기를 거절한다
+    STORAGE_LIMIT_BYTES: int = 200 * 1024 * 1024
 
     # 지표 화면을 볼 수 있는 사람(쉼표로 구분한 이메일). 11/16 결정: 지표 화면은 관리자만
     ADMIN_EMAILS: str = ""

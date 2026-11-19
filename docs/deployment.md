@@ -133,6 +133,19 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
 - `AMPLITUDE_API_KEY`: Amplitude 프로젝트(EU 데이터 센터)의 브라우저 키. 공개 키라 화면에 내려 주지만 저장소에는 적지 않는다. 운영 프로젝트에만 넣고 스테이징에는 넣지 않는다(시험 계정의 기록이 섞이지 않게)
 - 새 마이그레이션 `f6a7b8c9d0e1`(사용자 표에 동의 칸 2개)은 배포 서버가 뜰 때 자동으로 올라간다
 
+## 파일럿 운영 설정값(11/19 결정 11)
+
+배포 설정(Vercel 환경 변수)에서 바꿀 수 있다. 넣지 않으면 아래 기본값을 쓴다. 마이그레이션은 없다.
+
+- `STORAGE_LIMIT_BYTES`(기본 `209715200` = 200MB): 1인 저장 상한. 한 사용자의 실물 있는 파일(내가 올린 자료, 옛 판·백업본, 증빙
+  파일) 크기 합. eClass 제출물은 본문만 받으므로 0으로 센다. 바로 올리기(`POST /api/files`)는 받은 크기로, Blob 경로는 업로드 토큰을
+  줄 때(남은 칸이 없으면 거절하고, 토큰이 올릴 수 있는 최대 크기를 남은 칸으로 줄임) 미리 막고 등록(`/api/files/register`) 때 다시
+  확인한다. 등록 때 넘으면 방금 올라간 실물을 Blob에서 지우고 거절한다. 사용자는 설정 화면 '내가 쓴 용량'에서 큰 파일을 지울 수 있다
+- `AI_DEMO_RESERVE_USD`(기본 `5`): 한 달 AI 예산 중 시연 몫. 관리자(`ADMIN_EMAILS`)와 시연 계정만 쓴다(`docs/ai-tools.md`)
+- 내 파일 지우기(`DELETE /api/files/{id}`)는 Blob 실물을 `vercel` 라이브러리(이미 쓰는 의존성)의 `delete_blob`으로 지운다.
+  `BLOB_READ_WRITE_TOKEN`이 지우기 권한도 가진다. 실물을 지우지 못해도 DB 행은 지우고 `event_logs`에 `file.deleted`(`blob_failed`)를 남긴다.
+  운영에서 실제로 지워지는지는 아직 확인하지 않았다(스테이징 자동 시험 `frontend/e2e/storage.spec.ts`로 볼 수 있음)
+
 ## 아직 확인하지 못한 것
 
 - GitHub 자동 배포: Vercel 계정에 GitHub 로그인 연결이 없어 연결하지 못함. 지금은 `vercel deploy --prod`로 올린다
