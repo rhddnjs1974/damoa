@@ -1,9 +1,14 @@
-// 과목 화면(A안 ③④⑤, 11/16). 과제(점수·제출 파일) / 주차(eClass 항목) / 내 자료 / 산출물 탭과
-// 연관 과목(교육과정표), 파일 미리보기 패널. 지난 학기 과목을 열면 재사용 기록을 남긴다.
+// 과목 화면(A안 ③④⑤, 11/16 → 11/19 4번 묶음 결정 6: 주차 화면이 첫 화면).
+// 주차 / 과제 / 산출물 탭과 연관 과목(교육과정표), 파일 미리보기 패널. 지난 학기 과목을 열면 재사용 기록을 남긴다.
+// 주차 화면: 왼쪽(좁은 화면은 위) 주차 목록, 오른쪽 고른 주차의 eClass 항목(항목마다 내 필기)·그 주 마감 과제·내 파일·
+// AI 산출물·도구 버튼. 아래에 '주차 미정'과 '옛 판' 칸('내 자료' 탭은 없앰). 주차 목록 항목과 주차 칸에 파일을 놓으면
+// 그 과목·주차로 들어간다. 상태는 주소 ?tab=(assignments|artifacts, 없으면 주차)와 ?week=N에 남는다.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import {
+  attachToAssignment,
+  detachFromAssignment,
   fileContentUrl,
   getArtifacts,
   getCourse,
@@ -13,9 +18,12 @@ import {
   recordReuse,
   restoreFile,
   setCredit,
+  setNoteItem,
+  type ArtifactItem,
   type CourseAssignment,
   type CourseDetail,
   type CourseItem,
+  type CourseWeek,
   type FileItem,
   type ReuseVia,
   type SimilarFile,
@@ -24,7 +32,8 @@ import { CourseSelect, WeekInput } from '../components/CourseSelect.tsx'
 import FilePreview from '../components/FilePreview.tsx'
 import RelatedCourses from '../components/RelatedCourses.tsx'
 import SourceBadge from '../components/SourceBadge.tsx'
-import { refreshAfterDecision, useUpload } from '../upload/state.ts'
+import { refreshAfterDecision, useUpload, type DropTarget } from '../upload/state.ts'
+import { placeHint, useDropZone } from '../upload/zone.ts'
 
 const STATE_LABEL: Record<string, string> = {
   SUBMITTED: '제출 완료',
@@ -37,6 +46,16 @@ const STATE_LABEL: Record<string, string> = {
 function formatDate(iso: string | null): string {
   if (!iso) return '마감 없음'
   return new Date(iso).toLocaleString('ko-KR', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+// 서버가 준 한국 날짜(YYYY-MM-DD)를 '9/1'로. 시간대 변환 없이 글자만 쓴다
+function monthDay(day: string): string {
+  const [, m, d] = day.split('-')
+  return `${Number(m)}/${Number(d)}`
+}
+
+function weekDates(w: CourseWeek): string | null {
+  return w.start_date && w.end_date ? `${monthDay(w.start_date)}~${monthDay(w.end_date)}` : null
 }
 
 // 옛 판의 종류(11/19): 정리함에서 '버전으로 묶기'한 판과 '덮어쓰기'로 밀려난 판
@@ -160,7 +179,7 @@ function FileChip({ file, onOpen, selected }: { file: FileItem; onOpen: Open; se
   )
 }
 
-// 내가 올린 자료(주차·내 자료 탭)
+// 내가 올린 자료(주차 칸·주차 미정 칸)
 function MyFiles({ files, onOpen, selectedId }: { files: FileItem[]; onOpen: Open; selectedId: string | null }) {
   if (files.length === 0) return null
   return (
@@ -175,22 +194,113 @@ function MyFiles({ files, onOpen, selectedId }: { files: FileItem[]; onOpen: Ope
   )
 }
 
+// 이 과목에 있는 내가 올린 파일 전부(주차 칸, 항목에 붙인 필기, 주차 미정). 붙이기에서 고를 목록
+function myCourseFiles(c: CourseDetail): FileItem[] {
+  const items = [...c.weeks.flatMap((w) => w.items), ...c.sections.flatMap((s) => s.items)]
+  const all = [...c.weeks.flatMap((w) => w.files), ...items.flatMap((i) => i.notes), ...c.unweeked_files]
+  return all.filter((f) => f.origin === 'USER_UPLOAD')
+}
+
+function fileLabel(f: FileItem): string {
+  return `${f.filename} (${f.week_no !== null ? `${f.week_no}주차` : '주차 미정'})`
+}
+
+// 파일 고르기 버튼(놓은 자리로 올림). 결과는 판단 창에 뜬다
+function PickButton({ target, label, onPicked }: { target: DropTarget; label: string; onPicked?: () => void }) {
+  const { busy, pick } = useUpload()
+  const input = useRef<HTMLInputElement>(null)
+  const onPick = (e: ChangeEvent<HTMLInputElement>) => {
+    pick(e.target.files, target)
+    e.target.value = ''
+    onPicked?.()
+  }
+  return (
+    <>
+      <button type="button" onClick={() => input.current?.click()} disabled={busy}>
+        {label}
+      </button>
+      <input ref={input} type="file" multiple hidden onChange={onPick} />
+    </>
+  )
+}
+
+// 이미 올린 내 파일 고르기 또는 새로 올리기(강의안 항목에 내 필기, 과제에 내 파일 공용)
+function AttachPicker({
+  label,
+  candidates,
+  onAttach,
+  pending,
+  error,
+  uploadTarget,
+  onClose,
+}: {
+  label: string
+  candidates: FileItem[]
+  onAttach: (fileId: string) => void
+  pending: boolean
+  error: Error | null
+  uploadTarget: DropTarget
+  onClose: () => void
+}) {
+  const [fileId, setFileId] = useState('')
+  return (
+    <span className="result-edit cw-attach" role="group" aria-label={label}>
+      <select value={fileId} onChange={(e) => setFileId(e.target.value)} aria-label="붙일 내 파일">
+        <option value="">{candidates.length > 0 ? '이 과목의 내 파일 고르기' : '이 과목에 올린 파일이 없습니다'}</option>
+        {candidates.map((f) => (
+          <option key={f.id} value={f.id}>
+            {fileLabel(f)}
+          </option>
+        ))}
+      </select>
+      <button type="button" className="primary" disabled={!fileId || pending} onClick={() => onAttach(fileId)}>
+        붙이기
+      </button>
+      <PickButton target={uploadTarget} label="새로 올리기" onPicked={onClose} />
+      <button type="button" onClick={onClose}>
+        닫기
+      </button>
+      {error && <span className="status status-error">{error.message}</span>}
+    </span>
+  )
+}
+
 function scoreText(a: CourseAssignment): string | null {
   if (a.score === null) return a.grade
   return a.points_possible !== null ? `${a.score} / ${a.points_possible}` : String(a.score)
 }
 
-function AssignmentCard({ a, onOpen, selectedId }: { a: CourseAssignment; onOpen: Open; selectedId: string | null }) {
+// 과제 카드: eClass 제출물(점수·제출 파일)과 따로 '내가 붙인 파일'(11/19, 팀원 피드백 6-2). 카드에 파일을 놓아도 붙는다
+function AssignmentCard({ a, c, onOpen, selectedId }: { a: CourseAssignment; c: CourseDetail; onOpen: Open; selectedId: string | null }) {
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
   const score = scoreText(a)
   const done = a.submitted
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['course', c.id] })
+  const attach = useMutation({
+    mutationFn: (fileId: string) => attachToAssignment(a.id, fileId),
+    onSuccess: () => {
+      setOpen(false)
+      return refresh()
+    },
+  })
+  const detach = useMutation({ mutationFn: (fileId: string) => detachFromAssignment(a.id, fileId), onSuccess: refresh })
+  const target: DropTarget = {
+    courseId: c.id,
+    week: a.week_no,
+    after: (files) => Promise.all(files.map((f) => attachToAssignment(a.id, f.id))),
+  }
+  const { over, zone } = useDropZone(target, `놓으면 과제 '${a.title}'에 내 파일로 붙입니다`)
+  const attachedIds = new Set(a.attached.map((f) => f.id))
   return (
-    <li className="as-card">
+    <li className={`as-card${over ? ' drop-on' : ''}`} {...zone}>
       <div className="as-head">
         <span className="as-title">{a.title}</span>
         {score && <span className="as-score">점수 {score}</span>}
       </div>
       <div className="as-meta">
         <span>마감 {formatDate(a.due_at)}</span>
+        {a.week_no !== null && <span className="muted">{a.week_no}주차</span>}
         <span className={done ? 'as-done' : a.missing ? 'as-missed' : 'muted'}>
           {a.state ? STATE_LABEL[a.state] ?? a.state : '제출 정보 없음'}
           {done && a.submitted_at && ` · ${formatDate(a.submitted_at)}`}
@@ -204,10 +314,49 @@ function AssignmentCard({ a, onOpen, selectedId }: { a: CourseAssignment; onOpen
       </div>
       {a.files.length > 0 && (
         <div className="as-files" aria-label="제출 파일">
+          <span className="muted">제출 파일</span> <SourceBadge kind="eclass" />
           {a.files.map((f) => (
             <FileChip key={f.id} file={f} onOpen={onOpen} selected={selectedId === f.id} />
           ))}
         </div>
+      )}
+      {a.attached.length > 0 && (
+        <ul className="as-files as-attached" aria-label="내가 붙인 파일">
+          <li className="muted">
+            내가 붙인 파일 <SourceBadge kind="user" />
+          </li>
+          {a.attached.map((f) => (
+            <li key={f.id}>
+              <FileChip file={f} onOpen={onOpen} selected={selectedId === f.id} />{' '}
+              <button type="button" className="link-button" disabled={detach.isPending} onClick={() => detach.mutate(f.id)}>
+                떼기
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {detach.error && <p className="status status-error">{detach.error.message}</p>}
+      {open ? (
+        <AttachPicker
+          label={`${a.title}에 내 파일 붙이기`}
+          candidates={myCourseFiles(c).filter((f) => !attachedIds.has(f.id))}
+          onAttach={(id) => attach.mutate(id)}
+          pending={attach.isPending}
+          error={attach.error}
+          uploadTarget={target}
+          onClose={() => setOpen(false)}
+        />
+      ) : (
+        <button
+          type="button"
+          className="link-button"
+          onClick={() => {
+            attach.reset()
+            setOpen(true)
+          }}
+        >
+          내 파일 붙이기
+        </button>
       )}
     </li>
   )
@@ -251,58 +400,292 @@ function AssignmentsTab({
       </div>
       <ul className="as-list">
         {list.map((a) => (
-          <AssignmentCard key={a.id} a={a} onOpen={onOpen} selectedId={selectedId} />
+          <AssignmentCard key={a.id} a={a} c={c} onOpen={onOpen} selectedId={selectedId} />
         ))}
       </ul>
     </>
   )
 }
 
-function Items({ items }: { items: CourseItem[] }) {
+// 강의안-필기 교차분석으로: 그 항목의 주차와 이 필기를 '내 필기' 쪽에 미리 고른다(ToolPage가 notes 인자를 읽음)
+function compareUrl(courseId: string, week: number | null, noteId: string): string {
+  const p = new URLSearchParams({ course: courseId, notes: `file:${noteId}` })
+  if (week !== null) p.set('week', String(week))
+  return `/tools/compare?${p.toString()}`
+}
+
+// eClass 강의안 항목 한 줄과 그 아래 내 필기(11/19, 팀원 피드백 6-3). 항목 줄에 파일을 놓으면 그 항목의 내 필기가 된다
+function ItemRow({
+  c,
+  item,
+  week,
+  onOpen,
+  selectedId,
+}: {
+  c: CourseDetail
+  item: CourseItem
+  week: number | null
+  onOpen: Open
+  selectedId: string | null
+}) {
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const itemId = item.id
+  const refresh = () => {
+    refreshAfterDecision(queryClient)
+    return queryClient.invalidateQueries({ queryKey: ['course', c.id] })
+  }
+  const attach = useMutation({
+    mutationFn: (fileId: string) => setNoteItem(fileId, itemId),
+    onSuccess: () => {
+      setOpen(false)
+      return refresh()
+    },
+  })
+  const detach = useMutation({ mutationFn: (fileId: string) => setNoteItem(fileId, null), onSuccess: refresh })
+  const target: DropTarget = {
+    courseId: c.id,
+    week,
+    after: (files) => Promise.all(files.map((f) => setNoteItem(f.id, itemId))),
+  }
+  const { over, zone } = useDropZone(target, `놓으면 '${item.title}'의 내 필기로 넣습니다`)
+  const noteIds = new Set(item.notes.map((n) => n.id))
   return (
-    <ul className="item-list">
-      {items.map((item, i) => (
-        <li key={`${item.title}-${i}`}>
-          {item.title}{' '}
-          {item.html_url ? (
-            <a href={item.html_url} target="_blank" rel="noreferrer" className="muted">
-              eClass에서 열기
-            </a>
-          ) : (
-            <span className="muted">eClass</span>
+    <li className={`cw-item${over ? ' drop-on' : ''}`} {...(itemId ? zone : {})}>
+      <div className="cw-item-head">
+        <span>{item.title}</span>{' '}
+        {item.html_url ? (
+          <a href={item.html_url} target="_blank" rel="noreferrer" className="muted">
+            eClass에서 열기
+          </a>
+        ) : (
+          <span className="muted">eClass</span>
+        )}
+        {itemId && !open && (
+          <>
+            {' '}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                attach.reset()
+                setOpen(true)
+              }}
+            >
+              내 필기 붙이기
+            </button>
+          </>
+        )}
+      </div>
+      {item.notes.length > 0 && (
+        <ul className="cw-notes" aria-label={`${item.title}의 내 필기`}>
+          {item.notes.map((n) => (
+            <li key={n.id}>
+              <span className="pill">내 필기</span> <FileChip file={n} onOpen={onOpen} selected={selectedId === n.id} />{' '}
+              <Link to={compareUrl(c.id, week, n.id)}>강의안-필기 교차분석</Link>{' '}
+              <button type="button" className="link-button" disabled={detach.isPending} onClick={() => detach.mutate(n.id)}>
+                떼기
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {detach.error && <p className="status status-error">{detach.error.message}</p>}
+      {itemId && open && (
+        <AttachPicker
+          label={`${item.title}에 내 필기 붙이기`}
+          candidates={myCourseFiles(c).filter((f) => !noteIds.has(f.id))}
+          onAttach={(id) => attach.mutate(id)}
+          pending={attach.isPending}
+          error={attach.error}
+          uploadTarget={target}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </li>
+  )
+}
+
+const ART_LABEL: Record<string, string> = {
+  vocab: '단어장',
+  flowchart: '순서도',
+  mindmap: '마인드맵',
+  summary: '요약본',
+  quiz: '빈칸·예상문제',
+  compare: '교차분석',
+}
+
+const TOOLS: { key: string; label: string }[] = [
+  { key: 'vocab', label: '단어장' },
+  { key: 'visual', label: '순서도·마인드맵' },
+  { key: 'summary', label: '요약본' },
+  { key: 'quiz', label: '빈칸·예상문제' },
+  { key: 'compare', label: '강의안-필기 교차분석' },
+]
+
+// 아직 낼 수 있는 미제출 과제(마감 전)
+function openTodo(a: CourseAssignment, now: number): boolean {
+  return !a.submitted && a.due_at !== null && Date.parse(a.due_at) > now
+}
+
+function fileCount(w: CourseWeek): number {
+  return w.files.length + w.items.reduce((n, i) => n + i.notes.length, 0)
+}
+
+// 주차 목록 한 줄. 놓으면 그 주차로 들어간다
+function WeekRow({
+  c,
+  w,
+  selected,
+  todo,
+  onPick,
+}: {
+  c: CourseDetail
+  w: CourseWeek
+  selected: boolean
+  todo: number
+  onPick: (week: number) => void
+}) {
+  const { over, zone } = useDropZone({ courseId: c.id, week: w.week_no }, placeHint(c.name, w.week_no))
+  const dates = weekDates(w)
+  const count = fileCount(w)
+  return (
+    <li className={`cw-row${over ? ' drop-on' : ''}`} {...zone} data-week={w.week_no}>
+      <button type="button" aria-current={selected ? 'true' : undefined} className={selected ? 'active' : ''} onClick={() => onPick(w.week_no)}>
+        <span className="cw-row-no">{w.week_no}주차</span>
+        {dates && <span className="cw-row-dates">{dates}</span>}
+        <span className="cw-row-tags">
+          {w.is_current && <span className="badge">이번 주</span>}
+          {w.exam && (
+            <span className="badge badge-warn" title={w.exam_reason ? `이름으로 추정: ${w.exam_reason}` : undefined}>
+              {w.exam}
+            </span>
           )}
-        </li>
-      ))}
-    </ul>
+          {todo > 0 && (
+            <span className="cw-dot" title={`마감 전 미제출 과제 ${todo}개`}>
+              <span className="sr-only">마감 전 미제출 과제 {todo}개</span>
+            </span>
+          )}
+          {count > 0 && <span className="cw-count">자료 {count}</span>}
+        </span>
+      </button>
+    </li>
   )
 }
 
-function WeeksTab({ c, onOpen, selectedId }: { c: CourseDetail; onOpen: Open; selectedId: string | null }) {
+// 고른 주차 칸: eClass 항목(내 필기), 그 주 마감 과제, 내 파일, AI 산출물, 도구 버튼. 칸 어디에 놓아도 이 주차로
+function WeekPanel({
+  c,
+  w,
+  artifacts,
+  onOpen,
+  selectedId,
+}: {
+  c: CourseDetail
+  w: CourseWeek
+  artifacts: ArtifactItem[]
+  onOpen: Open
+  selectedId: string | null
+}) {
+  const target: DropTarget = { courseId: c.id, week: w.week_no }
+  const hint = placeHint(c.name, w.week_no)
+  const { over, zone } = useDropZone(target, hint)
+  const due = c.assignments.filter((a) => a.week_no === w.week_no)
+  const arts = artifacts.filter((a) => a.week_no === w.week_no)
+  const dates = weekDates(w)
   return (
-    <>
-      <p className="muted">
-        교수님 강의 자료 원본은 eClass(LearningX)에 있어 가져오지 않습니다. 항목 이름과 순서만 보이며, 자료는 '내 자료'에
-        올려 주세요. <SourceBadge kind="eclass" />
-      </p>
-      {c.weeks.length === 0 && c.sections.length === 0 && <p className="placeholder">주차 정보가 없습니다.</p>}
-      {c.weeks.map((w) => (
-        <div key={w.week_no} className="week">
-          <h3>{w.week_no}주차</h3>
-          {w.items.length > 0 && <Items items={w.items} />}
-          <MyFiles files={w.files} onOpen={onOpen} selectedId={selectedId} />
-        </div>
-      ))}
-      {c.sections.map((s) => (
-        <div key={s.name} className="week">
-          <h3>{s.name}</h3>
-          <Items items={s.items} />
-        </div>
-      ))}
-    </>
+    <section className={`cw-week${over ? ' drop-on' : ''}`} aria-label={`${w.week_no}주차`} {...zone} data-week={w.week_no}>
+      <div className="cw-week-head">
+        <h3>{w.week_no}주차</h3>
+        {dates && <span className="muted">{dates}</span>}
+        {w.is_current && <span className="badge">이번 주</span>}
+        {w.exam && <span className="badge badge-warn">{w.exam}</span>}
+        {w.module_names.length > 0 && <span className="muted">{w.module_names.join(' · ')}</span>}
+      </div>
+      {w.exam && w.exam_reason && <p className="muted cw-note">시험 주는 이름으로 추정했습니다: {w.exam_reason}</p>}
+      <div className="cw-actions">
+        <PickButton target={target} label="이 주차에 파일 올리기" />
+        <span className="muted">또는 이 칸에 끌어 놓기</span>
+      </div>
+
+      <h4>
+        eClass 항목 <SourceBadge kind="eclass" />
+      </h4>
+      {w.items.length > 0 ? (
+        <ul className="item-list cw-items">
+          {w.items.map((item, i) => (
+            <ItemRow key={item.id ?? `${item.title}-${i}`} c={c} item={item} week={w.week_no} onOpen={onOpen} selectedId={selectedId} />
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">이 주차의 eClass 항목이 없습니다.</p>
+      )}
+
+      {due.length > 0 && (
+        <>
+          <h4>이 주 마감 과제</h4>
+          <ul className="as-list">
+            {due.map((a) => (
+              <AssignmentCard key={a.id} a={a} c={c} onOpen={onOpen} selectedId={selectedId} />
+            ))}
+          </ul>
+        </>
+      )}
+
+      <h4>
+        내 파일 <SourceBadge kind="user" />
+      </h4>
+      {w.files.length > 0 ? (
+        <MyFiles files={w.files} onOpen={onOpen} selectedId={selectedId} />
+      ) : (
+        <p className="muted">이 주차에 넣은 파일이 없습니다. 파일을 이 칸이나 왼쪽 주차 목록에 끌어 놓으면 들어갑니다.</p>
+      )}
+
+      {arts.length > 0 && (
+        <>
+          <h4>
+            AI 산출물 <SourceBadge kind="damoa" />
+          </h4>
+          <ul className="file-list plain">
+            {arts.map((a) => (
+              <li key={a.id}>
+                <span className="pill">{ART_LABEL[a.tool ?? ''] ?? a.kind}</span> <Link to={`/artifacts/${a.id}`}>{a.title}</Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      <div className="cw-tools" role="group" aria-label={`${w.week_no}주차 자료로 만들기`}>
+        <span className="muted">이 주차 자료로 만들기</span>
+        {TOOLS.map((t) => (
+          <Link key={t.key} className="cw-tool" to={`/tools/${t.key}?course=${c.id}&week=${w.week_no}`}>
+            {t.label}
+          </Link>
+        ))}
+      </div>
+    </section>
   )
 }
 
-// '내 자료' 맨 아래 옛 판 칸(11/19, 팀원 피드백 4-3): 이 과목 자료의 묶은 판·덮어쓴 판을 한곳에. 열기·되살리기.
+// '주차 미정' 칸(11/19, 결정 6: '내 자료' 탭 대신). 놓으면 이 과목에 넣고 주차는 이름·날짜로 찾는다
+function UnweekedShelf({ c, onOpen, selectedId }: { c: CourseDetail; onOpen: Open; selectedId: string | null }) {
+  const { over, zone } = useDropZone({ courseId: c.id }, placeHint(c.name, null))
+  return (
+    <section className={`cw-block${over ? ' drop-on' : ''}`} aria-label="주차 미정" {...zone}>
+      <h3>
+        주차 미정 {c.unweeked_files.length}
+      </h3>
+      {c.unweeked_files.length > 0 ? (
+        <MyFiles files={c.unweeked_files} onOpen={onOpen} selectedId={selectedId} />
+      ) : (
+        <p className="muted">주차를 정하지 못한 파일이 없습니다. '옮기기'로 주차를 정하거나 주차 칸에 다시 놓을 수 있습니다.</p>
+      )}
+    </section>
+  )
+}
+
+// 옛 판 칸(11/19, 팀원 피드백 4-3): 이 과목 자료의 묶은 판·덮어쓴 판을 한곳에. 열기·되살리기.
 // 정리함의 백업함 탭은 그대로 둔다(결정 12 기본값). 옛 판이 없으면 칸을 그리지 않는다
 function OldVersionsShelf({ courseId }: { courseId: string }) {
   const queryClient = useQueryClient()
@@ -352,45 +735,81 @@ function OldVersionsShelf({ courseId }: { courseId: string }) {
   )
 }
 
-function UploadsTab({ c, onOpen, selectedId }: { c: CourseDetail; onOpen: Open; selectedId: string | null }) {
-  const files = [...c.weeks.flatMap((w) => w.files.map((f) => ({ f, week: w.week_no }))), ...c.unweeked_files.map((f) => ({ f, week: null }))]
+// 처음 고를 주차: 이번 주 → (지난 과목) 자료가 있는 첫 주 → 첫 주
+function defaultWeek(c: CourseDetail): number | null {
+  const current = c.weeks.find((w) => w.is_current)
+  if (current) return current.week_no
+  const withData = c.weeks.find((w) => w.items.length > 0 || fileCount(w) > 0)
+  return withData?.week_no ?? c.weeks[0]?.week_no ?? null
+}
+
+function WeeksTab({
+  c,
+  artifacts,
+  week,
+  onWeek,
+  onOpen,
+  selectedId,
+}: {
+  c: CourseDetail
+  artifacts: ArtifactItem[]
+  week: number | null
+  onWeek: (week: number) => void
+  onOpen: Open
+  selectedId: string | null
+}) {
+  // 마감 전 미제출 점의 기준 시각(화면을 연 때). 다시 그릴 때마다 바뀌지 않게 한 번만 잰다
+  const [now] = useState(() => Date.now())
+  const selected = c.weeks.find((w) => w.week_no === week) ?? null
   return (
     <>
       <p className="muted">
-        파일을 이 화면 어디에나 끌어 놓으면 올라가고 과목·주차가 자동으로 정해집니다. <SourceBadge kind="user" />
+        교수님 강의 자료 원본은 eClass(LearningX)에 있어 가져오지 않습니다. 항목 이름만 보이고, 항목마다 내 필기를 붙일 수 있습니다.
+        파일을 주차 목록이나 주차 칸에 끌어 놓으면 그 주차로 들어갑니다.
       </p>
-      {files.length === 0 ? (
-        <p className="placeholder">아직 올린 자료가 없습니다.</p>
+      {c.weeks.length === 0 ? (
+        <p className="placeholder">주차 정보가 없습니다.</p>
       ) : (
-        <ul className="file-list plain">
-          {files.map(({ f, week }) => (
-            <li key={f.id}>
-              <FileChip file={f} onOpen={onOpen} selected={selectedId === f.id} />{' '}
-              <span className="muted">{week !== null ? `${week}주차` : '주차 미정'}</span>
-              {f.version_count > 0 && <Versions file={f} />} <MoveFile file={f} />
-            </li>
-          ))}
-        </ul>
+        <div className="cw-layout">
+          <nav className="cw-list" aria-label="주차 목록">
+            <ul>
+              {c.weeks.map((w) => (
+                <WeekRow
+                  key={w.week_no}
+                  c={c}
+                  w={w}
+                  selected={w.week_no === week}
+                  todo={c.assignments.filter((a) => a.week_no === w.week_no && openTodo(a, now)).length}
+                  onPick={onWeek}
+                />
+              ))}
+            </ul>
+          </nav>
+          {selected && <WeekPanel c={c} w={selected} artifacts={artifacts} onOpen={onOpen} selectedId={selectedId} />}
+        </div>
       )}
+      {c.sections.map((s) => (
+        <section key={s.name} className="cw-block" aria-label={s.name}>
+          <h3>
+            {s.name} <SourceBadge kind="eclass" />
+          </h3>
+          <ul className="item-list cw-items">
+            {s.items.map((item, i) => (
+              <ItemRow key={item.id ?? `${item.title}-${i}`} c={c} item={item} week={null} onOpen={onOpen} selectedId={selectedId} />
+            ))}
+          </ul>
+        </section>
+      ))}
+      <UnweekedShelf c={c} onOpen={onOpen} selectedId={selectedId} />
       <OldVersionsShelf courseId={c.id} />
     </>
   )
 }
 
-type Tab = 'assignments' | 'weeks' | 'uploads' | 'artifacts'
-
-const ART_LABEL: Record<string, string> = {
-  vocab: '단어장',
-  flowchart: '순서도',
-  mindmap: '마인드맵',
-  summary: '요약본',
-  quiz: '빈칸·예상문제',
-  compare: '교차분석',
-}
+type Tab = 'weeks' | 'assignments' | 'artifacts'
 
 // 이 과목에 쌓인 AI 산출물(주차별). 만들기는 AI 학습 도구 화면에서 이 과목을 골라 둔 채로
-function ArtifactsTab({ courseId }: { courseId: string }) {
-  const items = useQuery({ queryKey: ['artifacts', courseId], queryFn: () => getArtifacts(courseId) })
+function ArtifactsTab({ courseId, items }: { courseId: string; items: { isPending: boolean; data?: ArtifactItem[] } }) {
   return (
     <>
       <p className="muted">
@@ -452,14 +871,44 @@ function CreditControl({ c }: { c: CourseDetail }) {
   )
 }
 
+const TABS: Tab[] = ['weeks', 'assignments', 'artifacts']
+
 function CourseView({ courseId }: { courseId: string }) {
   const location = useLocation()
   const [params, setParams] = useSearchParams()
   const course = useQuery({ queryKey: ['course', courseId], queryFn: () => getCourse(courseId) })
   const artifacts = useQuery({ queryKey: ['artifacts', courseId], queryFn: () => getArtifacts(courseId) })
-  const [tab, setTab] = useState<Tab>('assignments')
   const [selected, setSelected] = useState<FileItem | null>(null)
   const [onlyMine, setOnlyMine] = useState<boolean | null>(null)
+
+  // 탭과 주차는 주소에(새로고침·공유해도 유지). 주차 화면이 기본이라 ?tab=이 없다. 예전 ?tab=uploads('내 자료')는 주차 화면으로
+  const rawTab = params.get('tab')
+  const tab: Tab = (TABS as (string | null)[]).includes(rawTab) && rawTab !== 'weeks' ? (rawTab as Tab) : 'weeks'
+  useEffect(() => {
+    if (rawTab !== null && (rawTab === 'weeks' || !(TABS as string[]).includes(rawTab))) {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          next.delete('tab')
+          return next
+        },
+        { replace: true },
+      )
+    }
+  }, [rawTab, setParams])
+  const setParam = useCallback(
+    (key: string, value: string | null) =>
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          if (value === null) next.delete(key)
+          else next.set(key, value)
+          return next
+        },
+        { replace: true },
+      ),
+    [setParams],
+  )
 
   // 지난 학기 과목을 열었다는 기록(자료 재사용률). 과목마다 한 번
   const logged = useRef<string | null>(null)
@@ -470,13 +919,9 @@ function CourseView({ courseId }: { courseId: string }) {
     // 어디서 왔는지는 주소(?via=)로 받는다. 새 탭·가운데 버튼으로 열어도 남고, 읽은 뒤 주소에서 지운다(새로고침해도 다시 안 셈)
     const raw = params.get('via') ?? (location.state as { via?: string } | null)?.via ?? 'course'
     const via: ReuseVia = (VIAS as readonly string[]).includes(raw) ? (raw as ReuseVia) : 'course'
-    if (params.has('via')) {
-      const next = new URLSearchParams(params)
-      next.delete('via')
-      setParams(next, { replace: true })
-    }
+    if (params.has('via')) setParam('via', null)
     if (c.is_past) recordReuse(via === 'related' ? 'related' : 'course', c.id, via)
-  }, [c, location.state, params, setParams])
+  }, [c, location.state, params, setParam])
   const selectedId = selected?.id ?? null
   const open = useCallback(
     (file: FileItem) => {
@@ -491,11 +936,12 @@ function CourseView({ courseId }: { courseId: string }) {
   if (course.isPending) return <p className="page placeholder">불러오는 중…</p>
   if (course.error || !c) return <p className="page status status-error">과목을 불러오지 못했습니다. {course.error?.message}</p>
 
+  const weekParam = Number(params.get('week'))
+  const week = c.weeks.some((w) => w.week_no === weekParam) ? weekParam : defaultWeek(c)
   const age = c.is_past && c.term_year !== null && c.current_term_year !== null ? c.current_term_year - c.term_year : null
   const tabs: { key: Tab; label: string }[] = [
-    { key: 'assignments', label: `과제 ${c.assignments.length}` },
     { key: 'weeks', label: `주차 ${c.weeks.length}` },
-    { key: 'uploads', label: `내 자료 ${c.upload_count}` },
+    { key: 'assignments', label: `과제 ${c.assignments.length}` },
     { key: 'artifacts', label: `산출물 ${artifacts.data?.length ?? 0}` },
   ]
 
@@ -512,6 +958,7 @@ function CourseView({ courseId }: { courseId: string }) {
           <span>{c.term_label}</span>
           {c.is_current && <span className="badge">이번 학기</span>}
           {age !== null && <span className="pill">{age <= 0 ? '올해' : `${age}년 전`}</span>}
+          <span className="muted">내가 올린 파일 {c.upload_count}개</span>
           <CreditControl c={c} />
           {c.html_url && (
             <a href={c.html_url} target="_blank" rel="noreferrer">
@@ -542,19 +989,27 @@ function CourseView({ courseId }: { courseId: string }) {
                 aria-selected={tab === t.key}
                 aria-controls={`panel-${t.key}`}
                 className={tab === t.key ? 'active' : ''}
-                onClick={() => setTab(t.key)}
+                onClick={() => setParam('tab', t.key === 'weeks' ? null : t.key)}
               >
                 {t.label}
               </button>
             ))}
           </div>
           <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
+            {tab === 'weeks' && (
+              <WeeksTab
+                c={c}
+                artifacts={artifacts.data ?? []}
+                week={week}
+                onWeek={(n) => setParam('week', String(n))}
+                onOpen={open}
+                selectedId={selectedId}
+              />
+            )}
             {tab === 'assignments' && (
               <AssignmentsTab c={c} onOpen={open} selectedId={selectedId} choice={onlyMine} setChoice={setOnlyMine} />
             )}
-            {tab === 'weeks' && <WeeksTab c={c} onOpen={open} selectedId={selectedId} />}
-            {tab === 'uploads' && <UploadsTab c={c} onOpen={open} selectedId={selectedId} />}
-            {tab === 'artifacts' && <ArtifactsTab courseId={c.id} />}
+            {tab === 'artifacts' && <ArtifactsTab courseId={c.id} items={artifacts} />}
           </div>
         </section>
       </div>

@@ -55,6 +55,9 @@ erDiagram
   users ||--o{ submissions : "제출자"
   submissions ||--o{ submission_files : "첨부"
   files ||--o{ submission_files : "첨부"
+  assignments ||--o{ assignment_files : "내가 붙인 파일"
+  files ||--o{ assignment_files : "붙임"
+  module_items |o--o{ files : "내 필기"
   users ||--o{ files : "소유"
   courses |o--o{ files : "분류"
   terms |o--o{ files : "분류"
@@ -115,6 +118,7 @@ erDiagram
     uuid course_id FK
     int week_no
     uuid project_id FK
+    uuid module_item_id FK "내 필기인 강의안 항목"
   }
   artifacts {
     uuid user_id FK
@@ -200,7 +204,7 @@ erDiagram
 |---|---|---|
 | `id` | UUID, PK | 파이썬 `uuid4`로 생성 |
 | `created_at` | TIMESTAMPTZ (UTC) | 생성 시각 |
-| `updated_at` | TIMESTAMPTZ (UTC) | 수정 시각. ORM으로 UPDATE할 때 자동 갱신. **로그 테이블(`submission_files`, `quiz_attempts`, `sync_runs`, `classification_events`, `search_events`, `ai_usage_logs`, `event_logs`)에는 없음** |
+| `updated_at` | TIMESTAMPTZ (UTC) | 수정 시각. ORM으로 UPDATE할 때 자동 갱신. **로그 테이블(`submission_files`, `assignment_files`, `quiz_attempts`, `sync_runs`, `classification_events`, `search_events`, `ai_usage_logs`, `event_logs`)에는 없음** |
 
 표기: `?` = NULL 허용, `→ 테이블` = 외래키(괄호 안은 ON DELETE), `enum` = VARCHAR(32)에 열거형 값 저장.
 
@@ -338,6 +342,7 @@ erDiagram
 | `superseded_by_id` | → files (SET NULL)? | 11/16. 덮어쓰기(백업본)나 버전 묶기로 목록에서 빠졌으면 대신 남은 파일. 지우지 않는다 |
 | `supersede_kind` | enum `SupersedeKind`? | `backup`(백업함에서 되살림) / `version`(남은 파일의 이전 버전). 11/19부터 둘 다 남은 파일 아래 "옛 판"으로도 보인다 |
 | `superseded_at` | TIMESTAMPTZ? | 빠진 시각 |
+| `module_item_id` | → module_items (SET NULL)? | 11/19(4번 묶음, 팀원 피드백 6-3). 이 파일이 내 필기인 eClass 강의안 항목. 그 사용자 과목의 항목만 붙인다(`PUT /api/files/{id}/module-item`). 붙이면 파일을 그 항목의 과목·주차로 옮기고(`correct_file`, 자동 분류 기록이 있으면 확정·고침으로 M2에 남음), 다른 과목으로 옮기면 연결을 푼다(`release_item_if_moved`). 같은 과목 안에서 주차만 바꾸면 연결을 둔다. 항목이 지워지면 연결만 풀리고 파일은 남는다. 과목 화면은 이 파일을 주차 칸 대신 그 항목 바로 아래 '내 필기'로 보인다. 마이그레이션 `b8c9d0e1f2a3` |
 
 **similar_pairs** (11/16 추가): 유사 파일 정리함의 한 쌍. 유니크 `(file_a_id, file_b_id)`(a < b, 같은 쌍 한 번만), 인덱스 `(user_id, status)`. `kind`(same / similar / name), `score`(0~1), `status`(open / resolved), `resolution`(overwrite / keep_both / merge / not_similar, 11/19에 not_similar 추가. 값만 더해 마이그레이션 없음), `resolved_at`. not_similar는 파일을 건드리지 않고 쌍만 처리됨으로 두며, 되돌리면 status가 open, resolution·resolved_at이 비게 된다. 두 파일 중 하나라도 백업본·이전 버전이면 정리함에 보이지 않는다. 판별 기준과 실측은 `docs/similar-files.md`.
 
@@ -347,6 +352,15 @@ erDiagram
 |---|---|---|
 | `submission_id` | → submissions (CASCADE) | |
 | `file_id` | → files (CASCADE) | |
+
+**assignment_files** (11/19 추가, 4번 묶음, 팀원 피드백 6-2): 과제에 내가 붙인 파일. eClass 제출물(`submission_files`, 동기화가 채움)과 따로 둔다. 유니크 `(assignment_id, file_id)`, 인덱스 `user_id`, `file_id`. 사용자 본인 과목의 과제와 본인이 올린 파일(`origin=USER_UPLOAD`, 옛 판 아님)만 잇는다(`POST /api/assignments/{id}/files`, 떼기 `DELETE /api/assignments/{id}/files/{file_id}`). 붙여도 파일의 과목·주차는 바꾸지 않는다. 붙인 뒤 파일이 옛 판이 되면 연결은 남기고 화면에서만 거른다. 마이그레이션 `b8c9d0e1f2a3`.
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `user_id` | → users (CASCADE) | 붙인 사람(과제·파일의 주인과 같다) |
+| `assignment_id` | → assignments (CASCADE) | 과제가 지워지면 연결만 지운다 |
+| `file_id` | → files (CASCADE) | 파일이 지워지면 연결만 지운다 |
+| `created_at` | TIMESTAMPTZ | 붙인 시각 |
 
 ### 4.4 산출물
 

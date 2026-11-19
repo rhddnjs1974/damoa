@@ -6,13 +6,16 @@
 - GET   /api/files                 목록(과목별 / 분류 안 된 것)
 - GET   /api/files/{id}/content    원본 열기
 - GET   /api/metrics/classification  자동 분류 수정률
+
+올릴 때 자리 정하기(11/19 4번 묶음): course_id(과목 카드), course_id + week_no(과목 화면 주차 칸),
+drop_date(달력 날짜 칸: 과목은 자동, 주차는 날짜로). Blob 등록(/api/files/register)도 같은 칸을 받는다.
 """
 
 from __future__ import annotations
 
 import os
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from urllib.parse import quote
 from pathlib import Path
 from typing import Annotated
@@ -63,6 +66,7 @@ class FileOut(BaseModel):
     created_at: datetime
     has_content: bool  # 실물이 저장돼 있는지(eClass 제출물은 메타데이터만)
     version_count: int = 0  # 버전으로 묶인 이전 판 수(유사 파일 정리함 '합치기')
+    module_item_id: uuid.UUID | None = None  # 이 파일을 내 필기로 붙인 강의안 항목(11/19 4번 묶음)
 
 
 class RankedOut(BaseModel):
@@ -130,6 +134,7 @@ def file_out(session: Session, file: File) -> FileOut:
         created_at=file.created_at,
         has_content=file.storage_key is not None,
         version_count=_version_count(session, file),
+        module_item_id=file.module_item_id,
     )
 
 
@@ -193,6 +198,8 @@ class BlobItemIn(BaseModel):
 class BlobRegisterIn(BaseModel):
     items: list[BlobItemIn]
     course_id: uuid.UUID | None = None
+    week_no: int | None = None  # course_id와 함께: 과목 화면 주차 칸에 놓음(11/19)
+    drop_date: date | None = None  # 달력 날짜 칸에 놓음: 과목은 자동, 주차는 이 날짜로(11/19)
 
 
 def blob_prefix(user: User) -> str:
@@ -286,7 +293,8 @@ def register_blob_files(
                                   item.placement.to_domain() if item.placement is not None else None))
         keys.append(BLOB_KEY_PREFIX + item.pathname)
     try:
-        results = store_uploads(session, user, inputs, storage_dir, course_id=body.course_id, stored_keys=keys)
+        results = store_uploads(session, user, inputs, storage_dir, course_id=body.course_id, stored_keys=keys,
+                                week_no=body.week_no, drop_date=body.drop_date)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": str(exc)}) from None
     return UploadResponse(results=[_result_out(session, r) for r in results])
@@ -299,6 +307,8 @@ def upload_files(
     relative_path: Annotated[list[str] | None, Form()] = None,
     course_id: Annotated[uuid.UUID | None, Form()] = None,
     placement: Annotated[list[str] | None, Form()] = None,
+    week_no: Annotated[int | None, Form()] = None,
+    drop_date: Annotated[date | None, Form()] = None,
     session: Session = Depends(get_session),
     lms: tuple[User, LmsConnection] = Depends(get_lms),
     storage_dir: Path = Depends(get_storage_dir),
@@ -309,6 +319,8 @@ def upload_files(
     폴더 이름을 분류 근거로만 쓰고 저장하지 않는다.
     course_id: 홈의 과목 카드에 놓았을 때. 그 과목에 넣고 주차만 찾는다(자동 분류 기록 안 함).
     placement: 로컬 폴더 후보에서 승인한 자리(파일마다 JSON 한 줄, 없으면 빈 문자열). files와 같은 순서.
+    week_no: course_id와 함께 주면 과목 화면 주차 칸에 놓은 것. 그 과목·주차로 고정(자동 분류 기록 안 함).
+    drop_date: 달력 날짜 칸에 놓은 날짜(YYYY-MM-DD). 과목은 자동 분류, 주차는 그 날짜의 학기 주차(기록 남김, M2).
     """
     user, _ = lms
     if os.environ.get("VERCEL"):
@@ -347,7 +359,7 @@ def upload_files(
         inputs.append(UploadInput(upload.filename or "", upload.content_type, data, when, path or None, place))
 
     try:
-        results = store_uploads(session, user, inputs, storage_dir, course_id=course_id)
+        results = store_uploads(session, user, inputs, storage_dir, course_id=course_id, week_no=week_no, drop_date=drop_date)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": str(exc)}) from None
 

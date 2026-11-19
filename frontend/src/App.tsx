@@ -312,18 +312,21 @@ function Topbar({
 
 // 화면 어디에 파일·폴더를 놓아도 자동 분류로 올린다(과목 카드·올리기 상자는 각자 먼저 받는다)
 function PageDrop({ children }: { children: ReactNode }) {
-  const { dropFrom } = useUpload()
+  const { dropFrom, dropHint, setDropHint } = useUpload()
   const [over, setOver] = useState(0)
   // 어디에 놓든, 끌기를 취소하든 막을 걷는다(놓은 뒤에는 dragleave가 오지 않는다)
   useEffect(() => {
-    const reset = () => setOver(0)
+    const reset = () => {
+      setOver(0)
+      setDropHint(null)
+    }
     window.addEventListener('drop', reset, true)
     window.addEventListener('dragend', reset, true)
     return () => {
       window.removeEventListener('drop', reset, true)
       window.removeEventListener('dragend', reset, true)
     }
-  }, [])
+  }, [setDropHint])
   return (
     <div
       onDragEnter={(e) => {
@@ -345,7 +348,8 @@ function PageDrop({ children }: { children: ReactNode }) {
       {children}
       {over > 0 && (
         <div className="drop-overlay">
-          <div>놓으면 과목과 주차를 찾아 넣습니다</div>
+          {/* 과목 화면 주차 칸·달력 날짜 칸처럼 자리가 정해진 칸 위면 그 칸의 안내(11/19) */}
+          <div>{dropHint ?? '놓으면 과목과 주차를 찾아 넣습니다'}</div>
         </div>
       )}
     </div>

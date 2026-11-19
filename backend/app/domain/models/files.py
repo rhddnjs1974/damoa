@@ -66,6 +66,11 @@ class File(IdMixin, TimestampMixin, Base):
     )
     supersede_kind: Mapped[SupersedeKind | None] = mapped_column(enum_type(SupersedeKind))
     superseded_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    # 11/19 4번 묶음(팀원 피드백 6-3): 이 파일이 내 필기인 강의안 항목(eClass 주차 항목). 그 사용자 과목의 항목만.
+    # 항목이 지워지면 연결만 풀리고 파일은 남는다. 파일을 다른 과목으로 옮기면 연결을 푼다(services/attachments.py)
+    module_item_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("module_items.id", ondelete="SET NULL"), index=True
+    )
 
     course: Mapped["Course | None"] = relationship()
     term: Mapped["Term | None"] = relationship()
@@ -133,3 +138,17 @@ class SimilarPair(IdMixin, CreatedAtMixin, Base):
 
     file_a: Mapped[File] = relationship(foreign_keys=[file_a_id])
     file_b: Mapped[File] = relationship(foreign_keys=[file_b_id])
+
+
+class AssignmentFile(IdMixin, CreatedAtMixin, Base):
+    """과제에 내가 붙인 파일(11/19 4번 묶음, 팀원 피드백 6-2). eClass 제출물(submission_files)과 따로 둔다.
+
+    사용자 본인의 과제(본인 과목의 과제)와 본인 파일만 잇는다. 과제·파일·사용자가 지워지면 연결도 지운다.
+    """
+
+    __tablename__ = "assignment_files"
+    __table_args__ = (sa.UniqueConstraint("assignment_id", "file_id"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    assignment_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("assignments.id", ondelete="CASCADE"))
+    file_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("files.id", ondelete="CASCADE"), index=True)

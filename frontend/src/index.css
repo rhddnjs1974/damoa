@@ -3410,3 +3410,213 @@ button.danger {
   margin: 0 0 8px;
   font-size: 12.5px;
 }
+
+/* ---- 과목 화면 주차 중심(11/19 4번 묶음, 결정 6) ---- */
+.cw-layout {
+  display: grid;
+  grid-template-columns: minmax(180px, 220px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  margin-top: 8px;
+}
+
+.cw-list ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cw-row button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  text-align: left;
+}
+
+.cw-row button:hover {
+  background: var(--surface-hover);
+}
+
+.cw-row button.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.cw-row-no {
+  font-weight: 700;
+}
+
+.cw-row-dates {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cw-row-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.cw-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+.cw-count {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.cw-week,
+.cw-block {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.cw-block {
+  margin-top: 14px;
+}
+
+.cw-week h4 {
+  margin: 14px 0 6px;
+  font-size: 13px;
+}
+
+.cw-week-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.cw-week-head h3,
+.cw-block h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.cw-note {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+
+.cw-actions,
+.cw-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 10px;
+}
+
+.cw-tools {
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+
+.cw-tool {
+  padding: 2px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  font-size: 12.5px;
+}
+
+.cw-items {
+  padding-left: 0;
+  list-style: none;
+}
+
+.cw-item {
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+}
+
+.cw-item + .cw-item {
+  border-top: 1px solid var(--border);
+}
+
+.cw-notes {
+  margin: 4px 0 0;
+  padding-left: 14px;
+  list-style: none;
+}
+
+.cw-notes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 2px;
+  font-size: 13px;
+}
+
+.cw-attach {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.cw-attach select {
+  max-width: 100%;
+}
+
+.as-attached {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.as-attached li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* 파일을 끌어 그 칸 위에 있을 때(놓으면 그 과목·주차로) */
+.drop-on {
+  outline: 2px dashed var(--accent);
+  outline-offset: 2px;
+  background: var(--accent-soft);
+}
+
+@media (max-width: 760px) {
+  .cw-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 좁은 화면: 주차 목록을 위에 두고 가로로 넘겨 본다 */
+  .cw-list ul {
+    flex-direction: row;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+
+  .cw-row {
+    flex: none;
+  }
+
+  .cw-row button {
+    width: auto;
+  }
+
+  .cw-row-tags {
+    margin-left: 0;
+  }
+}
