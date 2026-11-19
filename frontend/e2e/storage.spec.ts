@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { signIn } from './auth.ts'
 
-// 1인 저장 상한과 내 파일 지우기(11/19 결정 11). 스테이징에서만 돌린다(운영 사이트 금지는 playwright.config.ts).
+// 1인 저장 상한과 내 파일 지우기(11/19 결정 11). 내 PC 시험 서버와 스테이징에서 돈다(운영 사이트 금지는 playwright.config.ts).
 // 로그인 → 큰 파일 하나 올리기(Blob 경로) → 설정 '내가 쓴 용량'에서 크기순 목록 맨 위에 보이는지 → 지우기(확인 창 문구)
 // → 목록·원본에서 사라지고 용량이 줄었는지. 필요한 환경변수: E2E_EMAIL, E2E_PASSWORD(값은 출력하지 않는다).
 
@@ -23,7 +23,8 @@ test('설정 내가 쓴 용량: 막대, 큰 파일 목록, 지우기', async ({ 
   test.skip(before.used_bytes + body.length > before.limit_bytes, '시험 계정의 저장 공간이 모자랍니다. 설정에서 지운 뒤 다시 돌립니다')
 
   const registered = page.waitForResponse(
-    (r) => r.url().endsWith('/api/files/register') && r.request().method() === 'POST',
+    // 배포 서버는 Blob 등록(/api/files/register), 내 PC 시험 서버는 바로 올리기(/api/files)
+    (r) => /\/api\/files(\/register)?$/.test(r.url()) && r.request().method() === 'POST',
     { timeout: 120_000 },
   )
   await page.getByRole('region', { name: '자료 올리기' }).locator('input[type=file][multiple]').setInputFiles({
