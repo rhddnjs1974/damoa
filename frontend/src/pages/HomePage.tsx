@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState, type CSSProperties, type DragEvent, type FormEvent } from 'react'
+import { useEffect, useState, type CSSProperties, type DragEvent, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   createCalendarEvent,
@@ -21,11 +21,12 @@ import ExpiryAlerts from '../components/ExpiryAlerts.tsx'
 import UploadDrop from '../components/UploadDrop.tsx'
 import { colorOf, courseColors, dday, isoDate, kstDate, monthRange, pad, shortDate, shortName } from '../ui/format.ts'
 import { isFileDrag, useUpload } from '../upload/state.ts'
+import { useDropZone } from '../upload/zone.ts'
 
 // 홈(11/15 팀원 목업, 11/19 4번 묶음): 자료 올리기 + 달력(월/주) + 고른 날 목록·이번 주·다가오는 7일 + 이번 학기 과목 줄.
 // 달력에는 eClass 과제 마감, 직접 넣은 일정(개인·팀플·시험·수업, 수업은 매주 반복), eClass 일정·공지(제목과 링크만)가 나온다.
 // eClass에서 사라진 과목·과제는 서버가 홈 응답에서 뺀다(행은 지우지 않음).
-// 날짜 칸과 주 보기 열에는 data-date="YYYY-MM-DD"를 달아 둔다(날짜 칸에 파일 놓기는 합칠 때 따로).
+// 날짜 칸(월 보기)과 주 보기 종일 칸에 파일을 놓으면 그 날짜의 주차로 넣는다(DayDrop, upload/zone.ts).
 
 const STATE_TAG: Record<DueState, { label: string; cls: string }> = {
   done: { label: '✓ 제출', cls: 'tag-done' },
@@ -229,6 +230,27 @@ function ItemChip({ item }: { item: Item }) {
   )
 }
 
+// 달력 날짜 칸: 파일을 놓으면 그 날짜가 든 주차로 넣는다(과목은 내용으로 찾음, 11/19 후보 8). 결과는 판단 창에 뜬다
+function DayDrop({
+  date,
+  className,
+  onSelect,
+  children,
+}: {
+  date: string
+  className: string
+  onSelect: (day: string) => void
+  children?: ReactNode
+}) {
+  const [, m, d] = date.split('-').map(Number)
+  const { over, zone } = useDropZone({ date }, `놓으면 ${m}/${d}이(가) 든 주차로 넣습니다(과목은 파일 내용으로 찾습니다)`)
+  return (
+    <div className={`${className} ${over ? 'drop-on' : ''}`} data-date={date} onClick={() => onSelect(date)} {...zone}>
+      {children}
+    </div>
+  )
+}
+
 function MonthGrid({
   anchor,
   items,
@@ -262,7 +284,7 @@ function MonthGrid({
           key === selected ? 'picked' : '',
         ]
         return (
-          <div key={key} className={cls.join(' ')} data-date={key} onClick={() => onSelect(key)}>
+          <DayDrop key={key} className={cls.join(' ')} date={key} onSelect={onSelect}>
             <button
               type="button"
               className="cal-date"
@@ -279,7 +301,7 @@ function MonthGrid({
               <ItemChip key={item.key} item={item} />
             ))}
             {list.length > 3 && <span className="cal-more">+{list.length - 3}</span>}
-          </div>
+          </DayDrop>
         )
       })}
     </div>
@@ -354,13 +376,13 @@ function WeekGrid({
       <div className="wk-row wk-allday">
         <div className="wk-corner">종일·마감</div>
         {days.map((day) => (
-          <div key={day} className="wk-cell" data-date={day} onClick={() => onSelect(day)}>
+          <DayDrop key={day} className="wk-cell" date={day} onSelect={onSelect}>
             {(items.get(day) ?? [])
               .filter((i) => !i.event || i.event.all_day || i.event.kind === 'lms_announcement' || i.day !== kstDate(i.event.start_at))
               .map((item) => (
                 <ItemChip key={item.key} item={item} />
               ))}
-          </div>
+          </DayDrop>
         ))}
       </div>
       <div className="wk-row wk-body" style={{ height: (HOUR_TO - HOUR_FROM) * HOUR_PX }}>

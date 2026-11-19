@@ -110,3 +110,30 @@ test('이번 학기 과목은 한 줄씩이고 놓기 자리가 있다', async (
   // 예전 과목 카드(진도 막대·카드 격자)는 없다
   await expect(page.locator('.course-grid')).toHaveCount(0)
 })
+
+test('달력 날짜 칸에 파일을 놓으면 그 날짜로 주차를 정해 올리고 판단 창에 뜬다', async ({ page }) => {
+  await signIn(page)
+  const cell = page.locator('.cal-day.today')
+  await expect(cell).toBeVisible()
+  const date = await cell.getAttribute('data-date')
+  const name = `날짜칸_${Date.now()}.txt`
+  // 파일 묶음 요청 본문은 브라우저가 내주지 않으므로 응답으로 확인한다(과목에 들어가면 주차 근거에 놓은 날짜가 남음)
+  const answered = page.waitForResponse((r) => /\/api\/files(\/register)?$/.test(r.url()) && r.request().method() === 'POST')
+  const dataTransfer = await page.evaluateHandle(
+    ({ name }) => {
+      const dt = new DataTransfer()
+      dt.items.add(new File([`${name} 머신러닝 경사하강법 학습률 손실 함수 정리`], name, { type: 'text/plain' }))
+      return dt
+    },
+    { name },
+  )
+  await cell.dispatchEvent('dragover', { dataTransfer })
+  await expect(cell).toHaveClass(/drop-on/)
+  await cell.dispatchEvent('drop', { dataTransfer })
+  const res = await answered
+  expect(res.status()).toBe(201)
+  const body = (await res.json()) as { results: { suggestion: { course_id: string | null; week_reason: string | null } }[] }
+  const s = body.results[0].suggestion
+  if (s.course_id) expect(s.week_reason ?? '').toContain(date!)
+  await expect(page.getByRole('region', { name: '올린 파일 확인' }).locator('.decision-card .result-name')).toHaveText(name)
+})
