@@ -11,6 +11,8 @@ test('학기 타임라인 화면이 뜬다', async ({ page }) => {
   await page.getByRole('link', { name: '학기 타임라인' }).first().click()
   await expect(page.getByRole('heading', { name: '학기 타임라인', level: 1 })).toBeVisible()
   await expect(page.getByRole('group', { name: '과목 보기 방식' })).toBeVisible()
+  // 기본은 최신순(11/19)
+  await expect(page.getByRole('group', { name: '학기 순서' }).getByRole('button', { name: '최신순' })).toHaveAttribute('aria-pressed', 'true')
   await expect(
     page.getByText('아직 가져온 과목이 없습니다').or(page.getByRole('region', { name: '학기 목록' }).locator('.tl')),
   ).toBeVisible()
@@ -30,9 +32,29 @@ test('지난 학기 과목을 꺼내 본다(합성 데이터)', async ({ page })
   await expect(list.getByText('기간이 지나 eClass가 과목 번호만 주는 과목입니다')).toBeVisible()
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/timeline.png`, fullPage: true })
 
-  // 학점 과목만: 비교과와 학기 없는 과목이 숨는다
+  // 순서: 기본은 최신 학기가 위, 빈 기간은 뒤집어도 두 학기 사이에 있다
+  const rows = () => list.locator('.tl-term-head h3, .tl-gap').allTextContents()
+  const at = (all: string[], text: string) => all.findIndex((r) => r.includes(text))
+  const gap = '2022년 2학기 ~ 2024년 2학기'
+  let all = await rows()
+  expect(at(all, '2025년 1학기')).toBeLessThan(at(all, gap))
+  expect(at(all, gap)).toBeLessThan(at(all, '2022년 여름 계절학기'))
+  expect(at(all, '2022년 여름 계절학기')).toBeLessThan(at(all, '2021년 1학기'))
+  await expect(list.locator('.tl-year-head').last()).toHaveText('학기 없음') // 학기 없는 과목은 순서와 상관없이 맨 아래
+
+  await page.getByRole('button', { name: '오래된순' }).click()
+  await expect(page).toHaveURL(/order=old/)
+  await expect(list.locator('.tl-term-head h3').first()).toHaveText('2021년 1학기')
+  all = await rows()
+  expect(at(all, '2022년 여름 계절학기')).toBeLessThan(at(all, gap))
+  expect(at(all, gap)).toBeLessThan(at(all, '2025년 1학기'))
+  await expect(list.locator('.tl-year-head').last()).toHaveText('학기 없음')
+
+  // 학점 과목만: 비교과와 학기 없는 과목이 숨는다(순서 선택은 그대로)
   await page.getByRole('button', { name: '학점 과목만' }).click()
   await expect(page).toHaveURL(/view=credit/)
+  await expect(page).toHaveURL(/order=old/)
+  await expect(list.locator('.tl-term-head h3').first()).toHaveText('2021년 1학기')
   await expect(list.getByRole('link', { name: /2021 온라인 안전교육/ })).toHaveCount(0)
   await expect(list.getByText('비교과 등 1개 숨김').first()).toBeVisible()
   await expect(list.getByText(/학기 없는 과목 \d+개를 숨깁니다/)).toBeVisible()

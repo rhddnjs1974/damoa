@@ -182,11 +182,32 @@ function ProjectsTab() {
 
 // ---------------- 수상·자격·어학 ----------------
 
-const KIND_OPTIONS: { value: ProfileItemKind; label: string }[] = [
-  { value: 'AWARD', label: '수상' },
+// 수상과 자격·어학을 나눠 보인다(공개 프로필과 같은 구분, 11/19). 자격·어학 칸의 등록 창에서만 종류를 고른다
+type ItemGroup = 'award' | 'cert'
+const GROUPS: { key: ItemGroup; title: string; empty: string }[] = [
+  { key: 'award', title: '수상', empty: '아직 등록한 수상이 없습니다.' },
+  { key: 'cert', title: '자격·어학', empty: '아직 등록한 자격증·어학 성적이 없습니다.' },
+]
+
+const CERT_KIND_OPTIONS: { value: ProfileItemKind; label: string }[] = [
   { value: 'CERTIFICATION', label: '자격증' },
   { value: 'LANGUAGE_SCORE', label: '어학' },
 ]
+
+function groupOf(item: Pick<ProfileItem, 'kind'>): ItemGroup {
+  return item.kind === 'AWARD' ? 'award' : 'cert'
+}
+
+// 자격·어학 순서: 아직 유효한 것은 만료가 가까운 순, 그다음 이미 만료된 것(최근에 만료된 순), 만료일이 없는 것은 맨 뒤.
+// 수상은 서버 순서(수상일 최근 순) 그대로.
+function byExpiry(a: ProfileItem, b: ProfileItem): number {
+  const rank = (i: ProfileItem) => (!i.expires_on ? 2 : i.expiry_state === 'expired' ? 1 : 0)
+  const ra = rank(a)
+  const rb = rank(b)
+  if (ra !== rb) return ra - rb
+  if (ra === 2 || !a.expires_on || !b.expires_on) return 0
+  return ra === 0 ? a.expires_on.localeCompare(b.expires_on) : b.expires_on.localeCompare(a.expires_on)
+}
 
 const EVIDENCE_MAX = 20 * 1024 * 1024
 
@@ -203,9 +224,18 @@ function dday(item: Pick<ProfileItem, 'days_left' | 'expiry_state' | 'kind'>): {
   return { text: left === 0 ? 'D-DAY' : `D-${left}`, tone: item.expiry_state === 'ok' ? 'ok' : 'soon' }
 }
 
-function ItemForm({ me, onDone }: { me: Me; onDone: () => void }) {
+function ItemForm({ me, group, label, onDone }: { me: Me; group: ItemGroup; label: string; onDone: () => void }) {
   const queryClient = useQueryClient()
-  const empty: ProfileItemInput = { kind: 'CERTIFICATION', title: '', issuer: null, acquired_on: null, expires_on: null, score: null, notify: true, is_public: false }
+  const empty: ProfileItemInput = {
+    kind: group === 'award' ? 'AWARD' : 'CERTIFICATION',
+    title: '',
+    issuer: null,
+    acquired_on: null,
+    expires_on: null,
+    score: null,
+    notify: true,
+    is_public: false,
+  }
   const [v, setV] = useState<ProfileItemInput>(empty)
   const [autoExpiry, setAutoExpiry] = useState(true)
   const [file, setFile] = useState<File | null>(null)
@@ -237,38 +267,45 @@ function ItemForm({ me, onDone }: { me: Me; onDone: () => void }) {
   return (
     <form
       className="card form pf-item-form"
-      aria-label="수상·자격 등록"
+      aria-label={label}
       onSubmit={(e) => {
         e.preventDefault()
         if (v.title.trim()) save.mutate()
       }}
     >
       <div className="pf-form-row">
-        <label>
-          종류
-          <select
-            value={v.kind}
-            onChange={(e) => {
-              const kind = e.target.value as ProfileItemKind
-              const wasAuto = v.kind === 'LANGUAGE_SCORE' && autoExpiry
-              let expires = v.expires_on
-              if (kind === 'AWARD') expires = null
-              else if (kind === 'LANGUAGE_SCORE') expires = autoExpiry || !v.expires_on ? (v.acquired_on ? plusTwoYears(v.acquired_on) : null) : v.expires_on
-              else if (wasAuto) expires = null
-              set({ kind, score: kind === 'LANGUAGE_SCORE' ? v.score : null, expires_on: expires })
-              if (kind === 'LANGUAGE_SCORE' && !v.expires_on) setAutoExpiry(true)
-            }}
-          >
-            {KIND_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        {group === 'cert' && (
+          <label>
+            종류
+            <select
+              value={v.kind}
+              onChange={(e) => {
+                const kind = e.target.value as ProfileItemKind
+                const wasAuto = v.kind === 'LANGUAGE_SCORE' && autoExpiry
+                let expires = v.expires_on
+                if (kind === 'LANGUAGE_SCORE') expires = autoExpiry || !v.expires_on ? (v.acquired_on ? plusTwoYears(v.acquired_on) : null) : v.expires_on
+                else if (wasAuto) expires = null
+                set({ kind, score: kind === 'LANGUAGE_SCORE' ? v.score : null, expires_on: expires })
+                if (kind === 'LANGUAGE_SCORE' && !v.expires_on) setAutoExpiry(true)
+              }}
+            >
+              {CERT_KIND_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>
           이름
-          <input value={v.title} onChange={(e) => set({ title: e.target.value })} required maxLength={255} placeholder="예: 정보처리기사, TOEIC" />
+          <input
+            value={v.title}
+            onChange={(e) => set({ title: e.target.value })}
+            required
+            maxLength={255}
+            placeholder={group === 'award' ? '예: 캡스톤디자인 경진대회 우수상' : '예: 정보처리기사, TOEIC'}
+          />
         </label>
         <label>
           발급·주최 기관
@@ -460,32 +497,45 @@ function ItemRow({ item, me }: { item: ProfileItem; me: Me }) {
 
 function AwardsTab({ me }: { me: Me }) {
   const items = useQuery({ queryKey: ['profile-items'], queryFn: getProfileItems })
-  const [open, setOpen] = useState(false)
+  // 등록 창은 한 번에 하나만 연다
+  const [open, setOpen] = useState<ItemGroup | null>(null)
   return (
     <>
       {items.data && <ExpiryAlerts items={items.data} />}
-      <div className="pf-head">
-        <p className="muted">
-          수상 {items.data?.filter((i) => i.kind === 'AWARD').length ?? 0} · 자격·어학{' '}
-          {items.data?.filter((i) => i.kind !== 'AWARD').length ?? 0} <SourceBadge kind="user" />
-        </p>
-        {!open && (
-          <button type="button" className="primary" onClick={() => setOpen(true)}>
-            등록
-          </button>
-        )}
-      </div>
-      {open && <ItemForm me={me} onDone={() => setOpen(false)} />}
       {items.isPending && <p className="placeholder">불러오는 중…</p>}
       {items.error && <p className="status status-error">{items.error.message}</p>}
-      {items.data?.length === 0 && !open && <p className="placeholder">아직 등록한 수상·자격·어학 성적이 없습니다.</p>}
-      {items.data && items.data.length > 0 && (
-        <ul className="card pf-items">
-          {items.data.map((i) => (
-            <ItemRow key={i.id} item={i} me={me} />
-          ))}
-        </ul>
-      )}
+      {items.data &&
+        GROUPS.map((g) => {
+          const rows = items.data.filter((i) => groupOf(i) === g.key)
+          if (g.key === 'cert') rows.sort(byExpiry)
+          const label = `${g.title} 등록`
+          return (
+            <section key={g.key} className="pf-group" aria-label={g.title}>
+              <div className="pf-head">
+                <h2>
+                  {g.title} <span className="muted">{rows.length}</span> <SourceBadge kind="user" />
+                </h2>
+                {open !== g.key && (
+                  <button type="button" className="primary" aria-label={label} onClick={() => setOpen(g.key)}>
+                    등록
+                  </button>
+                )}
+              </div>
+              {g.key === 'cert' && rows.length > 1 && (
+                <p className="muted pf-group-hint">만료가 가까운 것부터, 이미 만료된 것, 만료일이 없는 것 순입니다.</p>
+              )}
+              {open === g.key && <ItemForm me={me} group={g.key} label={label} onDone={() => setOpen(null)} />}
+              {rows.length === 0 && open !== g.key && <p className="placeholder">{g.empty}</p>}
+              {rows.length > 0 && (
+                <ul className="card pf-items">
+                  {rows.map((i) => (
+                    <ItemRow key={i.id} item={i} me={me} />
+                  ))}
+                </ul>
+              )}
+            </section>
+          )
+        })}
     </>
   )
 }

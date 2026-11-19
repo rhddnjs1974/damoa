@@ -2,7 +2,8 @@
 
 GET /api/dashboard?start=YYYY-MM-DD&end=YYYY-MM-DD
 - current_term: 이번 학기 이름과 지금이 몇 주차인지(1학기 3/2, 2학기 9/1이 든 주의 월요일 기준, 16주)
-- courses: 이번 학기 과목 카드(저장된 파일 수, 이번 주 할 일, 다음 마감, 최근 분류한 파일)
+- courses: 이번 학기 과목 카드(내가 올린 파일 수, 이번 주 할 일, 다음 마감, 최근 분류한 파일)
+  파일 수(file_count)는 과목 화면의 '내 자료'(upload_count)와 같은 정의다. eClass 제출 파일은 세지 않는다(11/19)
 - assignments: [start, end) 안에 마감인 과제(모든 학기). 달력과 "다가오는 7일"이 쓴다
 - week: 이번 주(월~일) 마감 과제 수와 그중 제출한 수
 
@@ -27,6 +28,7 @@ from app.domain.models import (
     Assignment,
     Course,
     File,
+    FileOrigin,
     LmsConnection,
     Season,
     Submission,
@@ -194,7 +196,13 @@ def dashboard(
         file_counts = dict(
             session.execute(
                 sa.select(File.course_id, sa.func.count())
-                .where(File.course_id.in_(ids), File.superseded_by_id.is_(None))
+                .where(
+                    File.course_id.in_(ids),
+                    File.user_id == user.id,
+                    File.superseded_by_id.is_(None),
+                    # eClass 제출 파일은 과목 화면에서도 과제 아래에만 있고 '내 자료' 수에 들지 않는다(courses.py와 같게)
+                    File.origin != FileOrigin.LMS_SUBMISSION,
+                )
                 .group_by(File.course_id)
             ).all()
         ) if ids else {}

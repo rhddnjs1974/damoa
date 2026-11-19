@@ -3311,3 +3311,19 @@ button.danger {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* 11/19 3번 묶음: 타임라인 보기·순서 버튼 묶음, 포트폴리오의 수상과 자격·어학 칸 */
+.tl-switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pf-group + .pf-group {
+  margin-top: 24px;
+}
+
+.pf-group-hint {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+}

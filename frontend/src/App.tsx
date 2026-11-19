@@ -188,7 +188,13 @@ function Sidebar({ me, open, onClose }: { me: Me; open: boolean; onClose: () => 
         <NavLink key={c.id} to={`/courses/${c.id}`} className="nav-link" style={{ '--cc': colorOf(colors, c.id) } as CSSProperties}>
           <span className="dot" />
           {c.base_name}
-          <span className="nav-count">{c.file_count}</span>
+          {/* 이번 주(월~일) 마감인데 아직 안 낸 과제 수. 홈 과목 카드의 '이번 주 할 일'과 같은 값이고 0이면 숨긴다 */}
+          {c.todo_this_week > 0 && (
+            <span className="nav-count" title={`이번 주 미제출 과제 ${c.todo_this_week}개`}>
+              <span aria-hidden="true">{c.todo_this_week}</span>
+              <span className="sr-only">이번 주 미제출 과제 {c.todo_this_week}개</span>
+            </span>
+          )}
         </NavLink>
       ))}
       <div className="sidebar-bottom">

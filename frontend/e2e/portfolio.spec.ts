@@ -38,10 +38,13 @@ test('포트폴리오: 프로젝트·어학 성적을 만들고 공개 링크로
   await page.getByLabel('공개 프로필에 보이기').check()
   expect((await wait).status()).toBe(200)
 
-  // 수상·자격: 어학 성적은 응시일 + 2년이 만료일로 채워진다
+  // 수상·자격: 수상과 자격·어학이 따로 있고 칸마다 등록한다. 어학 성적은 응시일 + 2년이 만료일로 채워진다
   await page.goto('/portfolio?tab=awards')
-  await page.getByRole('button', { name: '등록' }).click()
-  const form = page.getByRole('form', { name: '수상·자격 등록' })
+  await expect(page.getByRole('heading', { name: /^수상/, level: 2 })).toBeVisible()
+  await expect(page.getByRole('button', { name: '수상 등록' })).toBeVisible()
+  const certs = page.getByRole('region', { name: '자격·어학' })
+  await certs.getByRole('button', { name: '자격·어학 등록' }).click()
+  const form = certs.getByRole('form', { name: '자격·어학 등록' })
   await form.getByLabel('종류').selectOption('LANGUAGE_SCORE')
   await form.getByLabel('이름').fill(score)
   await form.getByLabel('응시일').fill('2025-03-09')
@@ -50,8 +53,9 @@ test('포트폴리오: 프로젝트·어학 성적을 만들고 공개 링크로
   await form.getByLabel('공개 프로필에 보이기').check()
   await form.getByLabel(/증빙 파일/).setInputFiles({ name: `증빙-${stamp}.txt`, mimeType: 'text/plain', buffer: Buffer.from('evidence') })
   await form.getByRole('button', { name: '저장' }).click()
-  const row = page.locator('.pf-item').filter({ hasText: score })
+  const row = certs.locator('.pf-item').filter({ hasText: score })
   await expect(row).toBeVisible()
+  await expect(page.getByRole('region', { name: '수상' }).locator('.pf-item').filter({ hasText: score })).toHaveCount(0)
   await expect(row.getByText(/^D-\d+$/)).toBeVisible()
   await expect(row.getByRole('link', { name: `증빙-${stamp}.txt` })).toBeVisible()
 
