@@ -3336,4 +3336,59 @@ button.danger {
 
 .version-list .pill {
   margin-left: 4px;
+
+/* AI 결과 정확도 검증(11/19): 항목마다 근거 확인 결과와 '틀림' 표시(ArtifactPage) */
+.item-check {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: normal;
+}
+
+.ground {
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  line-height: 18px;
+}
+
+.ground-yes {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.ground-no {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.flag-btn {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.flag-btn.flagged {
+  color: var(--error);
+  font-weight: 600;
+}
+
+.vocab-grid .item-check {
+  margin-top: 4px;
+}
+
+.flow-step .item-check {
+  margin-top: 2px;
+}
+
+.ground-summary {
+  margin: 0 0 10px;
+}
+
+.ground-summary summary {
+  cursor: pointer;
+}
+
+.ground-summary p {
+  margin: 6px 0 0;
 }

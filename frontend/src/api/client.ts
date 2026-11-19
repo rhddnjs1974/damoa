@@ -1083,3 +1083,20 @@ export function getDismissedPairs(): Promise<SimilarPair[]> {
 export async function reopenPair(id: string): Promise<void> {
   await fetchJson<unknown>(`/api/similar/${id}/reopen`, { method: 'POST' })
 }
+
+// AI 결과 정확도 검증(11/19): 근거 확인(1층), 사용자 수정·틀림 표시(2층). docs/ai-tools.md
+// 항목 키(cards.0, nodes.12 등)는 늘 처음 만든 결과 기준이다
+// ---------------------------------------------------------------------------
+
+export type ArtifactGrounding = { rule: number; items: Record<string, boolean>; checked: number; found: number; rate: number | null }
+export type ArtifactQuality = {
+  grounding?: ArtifactGrounding // 11/19 이전에 만든 산출물에는 없다
+  flags?: Record<string, string> // 틀림 표시한 항목 키 → 표시한 시각
+  original?: { data: unknown; saved_at: string } // 처음 고쳐 저장할 때 한 번 보관한 AI 결과
+}
+export type ArtifactReview = {
+  origin?: Record<string, string> | null // 지금 항목 키 → 그대로 남은 처음 항목 키(고친 적이 없으면 null)
+  edit?: { items: number; changed: number; removed: number; added: number; edit_rate: number | null; known: boolean }
+}
+export const flagArtifactItem = (id: string, key: string, wrong: boolean): Promise<ArtifactItem> =>
+  fetchJson(`/api/artifacts/${id}/flags`, jsonInit('POST', { key, wrong }))

@@ -40,6 +40,7 @@ from app.domain.models import (
     Term,
     User,
 )
+from app.domain.services.ai_quality import ground
 from app.domain.services.ai_usage import call_llm
 from app.domain.services.search import clean_html
 from app.integrations.llm.base import LlmClient, LlmError
@@ -678,6 +679,9 @@ def generate(
     if tool_key == "flowchart":
         payload["steps"] = clean_flow(payload["steps"])
 
+    # 1층 근거 확인(11/19): 항목마다 핵심 글이 고른 자료 본문에 있는지 규칙으로(LLM 호출 없음). 자료 원문은 저장하지 않는다
+    grounding = ground(tool_key, payload, "\n\n".join(s.text for s in chosen), "\n\n".join(s.text for s in notes))
+
     title = payload.get("title") or f"{tool.label} · {course.name}"
     artifact = Artifact(
         user_id=user.id, kind=tool.kind, course_id=course.id, week_no=week_to or week_from,
@@ -687,7 +691,7 @@ def generate(
             "week_from": week_from, "week_to": week_to,
             "sources": [{"key": s.key, "title": s.title} for s in chosen],
             "note_sources": [{"key": s.key, "title": s.title} for s in notes],
-            "data": payload, "edited": False,
+            "data": payload, "edited": False, "grounding": grounding,
         },
     )
     session.add(artifact)

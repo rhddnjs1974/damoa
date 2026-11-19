@@ -6,6 +6,7 @@ POST /api/ai/generate               도구 실행 → 산출물 저장(AI 호출
 GET  /api/artifacts                 내 산출물(과목별로 거를 수 있음)
 GET/PATCH/DELETE /api/artifacts/{id}
 POST /api/artifacts/{id}/attempts   퀴즈·문제를 푼 결과(규칙 채점, AI 호출 없음)
+POST /api/artifacts/{id}/flags      항목 하나에 '틀림' 표시를 하거나 지움(11/19, 정확도 검증 2층)
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from app.api.deps import get_current_user
 from app.config import settings
 from app.db import get_session
 from app.domain.models import Artifact, Course, QuizAttempt, QuizMethod, Term, User, utcnow
+from app.domain.services.ai_quality import align, edit_stats, item_keys, original_data
 from app.domain.services.ai_tools import (
     MAX_INPUT_CHARS,
     TOOLS,
@@ -137,6 +139,20 @@ class ArtifactOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     attempts: list[dict[str, Any]] = []
+    # 정확도 검증(11/19): origin = 지금 항목 키 → 그대로 남은 처음 항목 키(고친 적이 없으면 None, 키가 같음),
+    # edit = 처음 결과와 비교한 수정 정도(ai_quality.edit_stats). 근거 확인·틀림 표시는 처음 항목 키 기준
+    review: dict[str, Any] = {}
+
+
+def _review(a: Artifact) -> dict[str, Any]:
+    content = a.content or {}
+    tool = content.get("tool")
+    if tool not in TOOLS:
+        return {}
+    origin = None
+    if isinstance(content.get("original"), dict):
+        origin = align(tool, original_data(content), content.get("data")).origin
+    return {"origin": origin, "edit": edit_stats(tool, content)}
 
 
 def _artifact_out(session: Session, a: Artifact, *, with_attempts: bool = False) -> ArtifactOut:
@@ -151,6 +167,7 @@ def _artifact_out(session: Session, a: Artifact, *, with_attempts: bool = False)
         id=a.id, kind=str(a.kind), tool=(a.content or {}).get("tool"), title=a.title, course_id=a.course_id,
         course_name=course.name if course else None, term_label=term_label(term) if course else None,
         week_no=a.week_no, content=a.content or {}, created_at=a.created_at, updated_at=a.updated_at, attempts=attempts,
+        review=_review(a),
     )
 
 
@@ -226,6 +243,9 @@ def patch_artifact(artifact_id: uuid.UUID, body: ArtifactPatch, session: Session
             raise HTTPException(status_code=400, detail={"message": "마인드맵을 저장할 수 없습니다: " + ", ".join(problems)})
         if tool.key == "flowchart":
             data["steps"] = clean_flow(data["steps"])
+        if "original" not in content and isinstance(content.get("data"), dict):
+            # 처음 고쳐 저장할 때 AI가 만든 결과를 한 번만 보관(정확도 검증 2층: 항목별로 바뀐·지운 비율)
+            content["original"] = {"data": content["data"], "saved_at": utcnow().isoformat()}
         content["data"] = data
         content["edited"] = True
         a.content = content
@@ -239,6 +259,31 @@ def delete_artifact(artifact_id: uuid.UUID, session: Session = Depends(get_sessi
     session.delete(_own_artifact(session, user, artifact_id))
     session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+class FlagIn(BaseModel):
+    key: str = Field(min_length=1, max_length=40)  # 처음 결과 기준 항목 키(예: cards.3, nodes.12)
+    wrong: bool = True  # False면 표시를 지운다
+
+
+@router.post("/artifacts/{artifact_id}/flags", response_model=ArtifactOut)
+def flag_item(artifact_id: uuid.UUID, body: FlagIn, session: Session = Depends(get_session),
+              user: User = Depends(get_current_user)) -> ArtifactOut:
+    """AI가 만든 항목 하나에 '틀림' 표시(정확도 검증 2층). 내용은 바꾸지 않고 고친 표시(edited)도 남기지 않는다."""
+    a = _own_artifact(session, user, artifact_id)
+    content = dict(a.content or {})
+    tool = content.get("tool")
+    if tool not in TOOLS or body.key not in item_keys(tool, original_data(content)):
+        raise HTTPException(status_code=400, detail={"message": "표시할 항목이 없습니다"})
+    flags = dict(content.get("flags") or {})
+    if body.wrong:
+        flags.setdefault(body.key, utcnow().isoformat())
+    else:
+        flags.pop(body.key, None)
+    content["flags"] = flags
+    a.content = content
+    session.commit()
+    return _artifact_out(session, a, with_attempts=True)
 
 
 class AttemptIn(BaseModel):
