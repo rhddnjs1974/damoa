@@ -36,6 +36,14 @@ test('AI 도구 6가지를 만들고 풀고 고친다(가짜 LLM)', async ({ pag
   await expect(page.getByText('AI 메모: 시험용 예시 결과')).toBeVisible()
   await page.getByRole('button', { name: '행렬 곱' }).click()
   await expect(page.getByText('앞 행렬의 행과 뒤 행렬의 열을 곱해')).toBeVisible()
+  // 정확도 검증(11/19): 근거율과 항목별 '자료에서 찾음/못 찾음', '틀림' 표시는 내용을 바꾸지 않는다
+  await expect(page.locator('.ground-summary')).toContainText(/근거율 \d+% · 항목 4개 중 \d개를 넣은 자료에서 찾음/)
+  await expect(page.locator('.vocab-grid .ground')).toHaveCount(4)
+  const flagged = page.waitForResponse((r) => r.url().includes('/flags'))
+  await page.locator('.vocab-grid li').first().getByRole('button', { name: '틀림' }).click()
+  expect((await flagged).status()).toBe(200)
+  await expect(page.locator('.vocab-grid li').first().getByRole('button', { name: '틀림 표시함 · 취소' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('· 직접 고침')).toHaveCount(0)
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/ai-vocab.png`, fullPage: true })
   await page.getByRole('button', { name: '퀴즈 풀기' }).click()
   for (const term of ['행렬 곱', '결합법칙', '단위행렬', '전치행렬']) {
@@ -59,6 +67,7 @@ test('AI 도구 6가지를 만들고 풀고 고친다(가짜 LLM)', async ({ pag
   await page.getByRole('button', { name: '저장' }).click()
   await expect(page.getByText('· 직접 고침')).toBeVisible()
   await expect(page.getByText('카드 3장')).toBeVisible()
+  await expect(page.getByText('처음 결과와 비교: 항목 4개 중 바뀜 0개, 지움 1개')).toBeVisible()
 
   // 빈칸·예상문제: 문제 수는 20까지(넘으면 만들기 꺼짐), 풀고 채점(맞힌 답)
   await page.goto('/tools/quiz')

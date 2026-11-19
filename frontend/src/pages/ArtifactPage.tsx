@@ -1,15 +1,19 @@
 // 산출물 보기·고치기·풀기(C안, 11/16). AI가 만든 결과는 사용자가 고칠 수 있고(고친 표시가 남음),
 // 단어장 퀴즈와 빈칸·예상문제는 이 화면에서 규칙으로 채점한다(AI를 다시 부르지 않음).
+// 정확도 검증(11/19): 항목마다 '자료에서 찾음/못 찾음'(만들 때 규칙으로 확인한 결과)과 '틀림' 표시 버튼.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   deleteArtifact,
+  flagArtifactItem,
   getArtifact,
   patchArtifact,
   recordAttempt,
   recordReuse,
   type ArtifactItem,
+  type ArtifactQuality,
+  type ArtifactReview,
   type CompareData,
   type FlowData,
   type MindData,
@@ -30,6 +34,42 @@ const TOOL_LABEL: Record<string, string> = {
 const MENU_OF: Record<string, string> = { vocab: 'vocab', flowchart: 'visual', mindmap: 'visual', summary: 'summary', quiz: 'quiz', compare: 'compare' }
 
 type SaveData = (data: unknown) => void
+
+// ---------------- 정확도 검증 표시 ----------------
+
+type ItemReview = {
+  grounding: Record<string, boolean> | null // 처음 항목 키 → 자료에서 찾았는지(예전 산출물은 null)
+  origin: Record<string, string> | null // 지금 항목 키 → 그대로 남은 처음 항목 키(고친 적이 없으면 null)
+  flags: Record<string, string>
+  flag: (key: string, wrong: boolean) => void
+  busy: boolean
+}
+const ReviewContext = createContext<ItemReview | null>(null)
+
+// 항목 하나의 근거 확인 결과와 '틀림' 버튼. 사용자가 직접 고친 항목은 AI 결과가 아니므로 보이지 않는다
+function ItemCheck({ k }: { k: string }) {
+  const r = useContext(ReviewContext)
+  if (!r) return null
+  const orig = r.origin ? r.origin[k] : k
+  if (orig === undefined) return null
+  const found = r.grounding?.[orig]
+  const flagged = orig in r.flags
+  return (
+    <span className="item-check no-print">
+      {found !== undefined && <span className={`ground ${found ? 'ground-yes' : 'ground-no'}`}>{found ? '자료에서 찾음' : '자료에서 못 찾음'}</span>}
+      <button
+        type="button"
+        className={`link-button flag-btn${flagged ? ' flagged' : ''}`}
+        aria-pressed={flagged}
+        disabled={r.busy}
+        title={flagged ? '틀림 표시를 지웁니다' : 'AI가 틀리게 만든 항목이면 눌러 주세요(내용은 바뀌지 않음)'}
+        onClick={() => r.flag(orig, !flagged)}
+      >
+        {flagged ? '틀림 표시함 · 취소' : '틀림'}
+      </button>
+    </span>
+  )
+}
 
 // ---------------- 단어장 ----------------
 
@@ -162,6 +202,7 @@ function VocabView({ data, editing, save, onAttempt }: { data: VocabData; editin
                   <strong>{c.term}</strong>
                 )}
               </button>
+              <ItemCheck k={`cards.${i}`} />
             </li>
           ))}
         </ul>
@@ -216,6 +257,7 @@ function FlowView({ data, editing, save }: { data: FlowData; editing: boolean; s
             <span className="sr-only">{STEP_KIND[s.kind]}: </span>
             {s.text}
           </span>
+          <ItemCheck k={`steps.${i}`} />
           {s.kind === 'decision' && s.no?.trim() && <span className="flow-no">아니오 → {s.no}</span>}
           {i < data.steps.length - 1 && (
             <span className="flow-arrow" aria-hidden="true">
@@ -236,7 +278,7 @@ function MindBranch({ nodes, parent, seen }: { nodes: MindData['nodes']; parent:
     <ul className="mind-branch">
       {kids.map((n, i) => (
         <li key={`${n.id}-${i}`}>
-          <span className="mind-node">{n.text}</span>
+          <span className="mind-node">{n.text}</span> <ItemCheck k={`nodes.${n.id}`} />
           <MindBranch nodes={nodes} parent={n.id} seen={next} />
         </li>
       ))}
@@ -334,7 +376,9 @@ function SummaryView({ data, editing, save }: { data: SummaryData; editing: bool
     <article className="summary">
       {data.sections.map((s, i) => (
         <section key={i}>
-          <h3>{s.heading}</h3>
+          <h3>
+            {s.heading} <ItemCheck k={`sections.${i}`} />
+          </h3>
           <ul>
             {s.points.map((p, j) => (
               <li key={j}>{p}</li>
@@ -344,7 +388,13 @@ function SummaryView({ data, editing, save }: { data: SummaryData; editing: bool
       ))}
       {data.key_terms.length > 0 && (
         <p className="summary-terms">
-          <strong>꼭 외울 용어</strong> {data.key_terms.join(' · ')}
+          <strong>꼭 외울 용어</strong>{' '}
+          {data.key_terms.map((t, i) => (
+            <span key={i} className="summary-term">
+              {i > 0 && ' · '}
+              {t} <ItemCheck k={`key_terms.${i}`} />
+            </span>
+          ))}
         </p>
       )}
       <button type="button" className="no-print" onClick={() => window.print()}>
@@ -402,7 +452,9 @@ function QuizView({ data, editing, save, onAttempt }: { data: QuizData; editing:
               const ok = norm(blankAns[i]) === norm(b.answer)
               return (
                 <li key={i} className="quiz-item">
-                  <p>{b.sentence}</p>
+                  <p>
+                    {b.sentence} <ItemCheck k={`blanks.${i}`} />
+                  </p>
                   <input aria-label={`빈칸 ${i + 1} 답`} value={blankAns[i]} disabled={graded} onChange={(e) => setBlankAns(blankAns.map((x, j) => (j === i ? e.target.value : x)))} />
                   {graded && (
                     <p className={ok ? 'as-done' : 'as-missed'}>
@@ -422,6 +474,7 @@ function QuizView({ data, editing, save, onAttempt }: { data: QuizData; editing:
           <ol className="quiz-list">
             {data.questions.map((q, i) => (
               <li key={i} className="quiz-item">
+                <ItemCheck k={`questions.${i}`} />
                 <fieldset className="quiz-group">
                   <legend>{q.question}</legend>
                   {q.choices.map((c, k) => (
@@ -463,20 +516,20 @@ function CompareView({ data }: { data: CompareData }) {
       <section>
         <h3>필기에 빠진 개념 {data.missing.length}</h3>
         {data.missing.length === 0 ? <p className="placeholder">없음</p> : (
-          <ul>{data.missing.map((m, i) => <li key={i}><strong>{m.concept}</strong>{m.lecture_point && <> · 강의안: {m.lecture_point}</>}{m.why && <span className="muted"> · {m.why}</span>}</li>)}</ul>
+          <ul>{data.missing.map((m, i) => <li key={i}><strong>{m.concept}</strong>{m.lecture_point && <> · 강의안: {m.lecture_point}</>}{m.why && <span className="muted"> · {m.why}</span>} <ItemCheck k={`missing.${i}`} /></li>)}</ul>
         )}
       </section>
       <section>
         <h3>강의안이 강조한 점 {data.emphasis.length}</h3>
-        <ul>{data.emphasis.map((m, i) => <li key={i}><strong>{m.point}</strong>{m.evidence && <span className="muted"> · {m.evidence}</span>}</li>)}</ul>
+        <ul>{data.emphasis.map((m, i) => <li key={i}><strong>{m.point}</strong>{m.evidence && <span className="muted"> · {m.evidence}</span>} <ItemCheck k={`emphasis.${i}`} /></li>)}</ul>
       </section>
       <section>
         <h3>서로 다르게 적은 곳 {data.mismatches.length}</h3>
-        <ul>{data.mismatches.map((m, i) => <li key={i}>강의안: {m.lecture} / 필기: {m.notes}{m.comment && <span className="muted"> · {m.comment}</span>}</li>)}</ul>
+        <ul>{data.mismatches.map((m, i) => <li key={i}>강의안: {m.lecture} / 필기: {m.notes}{m.comment && <span className="muted"> · {m.comment}</span>} <ItemCheck k={`mismatches.${i}`} /></li>)}</ul>
       </section>
       <section>
         <h3>필기에 잘 정리된 개념 {data.covered.length}</h3>
-        <ul>{data.covered.map((m, i) => <li key={i}>{m.concept}{m.note && <span className="muted"> · {m.note}</span>}</li>)}</ul>
+        <ul>{data.covered.map((m, i) => <li key={i}>{m.concept}{m.note && <span className="muted"> · {m.note}</span>} <ItemCheck k={`covered.${i}`} /></li>)}</ul>
       </section>
     </div>
   )
@@ -526,6 +579,22 @@ function ArtifactView({ a }: { a: ArtifactItem }) {
       void queryClient.invalidateQueries({ queryKey: ['artifact', a.id] })
     },
   })
+  const flag = useMutation({
+    mutationFn: (p: { key: string; wrong: boolean }) => flagArtifactItem(a.id, p.key, p.wrong),
+    onSuccess: (next) => queryClient.setQueryData(['artifact', a.id], next),
+  })
+  const quality = a.content as ArtifactItem['content'] & ArtifactQuality
+  const review = (a as ArtifactItem & { review?: ArtifactReview }).review
+  const grounding = quality.grounding
+  const itemReview: ItemReview = {
+    grounding: grounding?.items ?? null,
+    origin: review?.origin ?? null,
+    flags: quality.flags ?? {},
+    flag: (key, wrong) => flag.mutate({ key, wrong }),
+    busy: flag.isPending,
+  }
+  const flagCount = Object.keys(quality.flags ?? {}).length
+  const edit = quality.original ? review?.edit : undefined
   const onAttempt = (total: number, correct: number) => attempt.mutate({ total, correct })
   const data = a.content.data
   const saveData: SaveData = (d) => save.mutate({ data: d })
@@ -581,15 +650,40 @@ function ArtifactView({ a }: { a: ArtifactItem }) {
         </details>
       )}
       {note && <p className="notice">AI 메모: {note}</p>}
-      {(save.error ?? saveTitle.error) && <p className="status status-error">{(save.error ?? saveTitle.error)?.message}</p>}
-      <section className="card art-body">
-        {tool === 'vocab' && <VocabView key={version} data={data as VocabData} editing={editing} save={saveData} onAttempt={onAttempt} />}
-        {tool === 'flowchart' && <FlowView key={version} data={data as FlowData} editing={editing} save={saveData} />}
-        {tool === 'mindmap' && <MindView key={version} data={data as MindData} editing={editing} save={saveData} />}
-        {tool === 'summary' && <SummaryView key={version} data={data as SummaryData} editing={editing} save={saveData} />}
-        {tool === 'quiz' && <QuizView key={version} data={data as QuizData} editing={editing} save={saveData} onAttempt={onAttempt} />}
-        {tool === 'compare' && <CompareView data={data as CompareData} />}
-      </section>
+      {grounding && grounding.rate !== null && (
+        <details className="ground-summary no-print">
+          <summary>
+            근거율 {Math.round(grounding.rate * 100)}% · 항목 {grounding.checked}개 중 {grounding.found}개를 넣은 자료에서 찾음
+            {quality.original ? ' (처음 만든 결과 기준)' : ''}
+            {flagCount > 0 && ` · 틀림 표시 ${flagCount}개`}
+          </summary>
+          <p className="muted">
+            AI를 다시 부르지 않고 규칙으로 맞춰 본 결과입니다. 항목의 핵심 글(용어, 정답, 노드 이름 등)이 넣은 자료 본문에 있는지를
+            띄어쓰기·대소문자·문장부호·조사를 무시하고 찾았습니다. 짧은 말은 통째로 있거나 핵심어가 모두 있어야, 긴 글(뜻, 단계 등)은
+            핵심어의 절반 이상이 있어야 찾음입니다. 찾음이 내용이 맞다는 뜻은 아니고, 못 찾음은 자료의 말을 바꿔 썼거나 자료에 없는
+            내용일 수 있습니다. 틀린 항목은 '틀림'을 눌러 주세요.
+          </p>
+        </details>
+      )}
+      {!grounding && flagCount > 0 && <p className="muted no-print">틀림 표시 {flagCount}개</p>}
+      {edit && edit.items > 0 && (
+        <p className="muted no-print">
+          처음 결과와 비교: 항목 {edit.items}개 중 바뀜 {edit.changed}개, 지움 {edit.removed}개{edit.added > 0 && `, 더함 ${edit.added}개`}
+        </p>
+      )}
+      {(save.error ?? saveTitle.error ?? flag.error) && (
+        <p className="status status-error">{(save.error ?? saveTitle.error ?? flag.error)?.message}</p>
+      )}
+      <ReviewContext.Provider value={itemReview}>
+        <section className="card art-body">
+          {tool === 'vocab' && <VocabView key={version} data={data as VocabData} editing={editing} save={saveData} onAttempt={onAttempt} />}
+          {tool === 'flowchart' && <FlowView key={version} data={data as FlowData} editing={editing} save={saveData} />}
+          {tool === 'mindmap' && <MindView key={version} data={data as MindData} editing={editing} save={saveData} />}
+          {tool === 'summary' && <SummaryView key={version} data={data as SummaryData} editing={editing} save={saveData} />}
+          {tool === 'quiz' && <QuizView key={version} data={data as QuizData} editing={editing} save={saveData} onAttempt={onAttempt} />}
+          {tool === 'compare' && <CompareView data={data as CompareData} />}
+        </section>
+      </ReviewContext.Provider>
       {a.attempts.length > 0 && (
         <p className="muted no-print">
           최근 풀이: {a.attempts.slice(0, 5).map((t) => `${t.correct}/${t.total}`).join(', ')}
