@@ -31,6 +31,7 @@ from app.domain.services.ai_tools import (
     clean_flow,
     generate,
     list_sources,
+    typical_seconds,
     mind_problems,
     quota_state,
 )
@@ -74,6 +75,7 @@ class StatusOut(BaseModel):
     spent_month_usd: float
     blocked_reason: str | None
     max_input_chars: int
+    typical_seconds: dict[str, int]  # 도구별 보통 걸리는 시간(서비스 전체 성공 호출의 중앙값, 기록 없으면 빠짐)
 
 
 @router.get("/ai/status", response_model=StatusOut)
@@ -84,6 +86,7 @@ def ai_status(session: Session = Depends(get_session), user: User = Depends(get_
         enabled=client is not None, model=getattr(client, "model", None), daily_limit=q.daily_limit, used_today=q.used_today,
         monthly_budget_usd=q.monthly_budget_usd, spent_month_usd=round(q.spent_month_usd, 4),
         blocked_reason=None if client is None else q.blocked_reason, max_input_chars=MAX_INPUT_CHARS,
+        typical_seconds=typical_seconds(session),
     )
 
 

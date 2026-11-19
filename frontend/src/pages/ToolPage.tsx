@@ -14,6 +14,7 @@ import {
   type AiSource,
   type ToolKey,
 } from '../api/client.ts'
+import { AI_GENERATE_KEY, elapsedSeconds, useAiJobs, useTicker } from '../ai/jobs.ts'
 import SourceBadge from '../components/SourceBadge.tsx'
 
 type Menu = 'vocab' | 'visual' | 'summary' | 'quiz' | 'compare'
@@ -68,10 +69,16 @@ function Maker({ menu }: { menu: Menu }) {
   const status = useQuery({ queryKey: ['ai-status'], queryFn: getAiStatus })
   const terms = useQuery({ queryKey: ['terms'], queryFn: getTerms })
   const [courseId, setCourseId] = useState(params.get('course') ?? '')
-  const [weekFrom, setWeekFrom] = useState<number | null>(null)
-  const [weekTo, setWeekTo] = useState<number | null>(null)
+  // 올리기 판단 창의 '이 필기로 만들기'(11/19): 주소의 주차와 파일(source=file:<id>)을 미리 고른다
+  const weekParam = Number(params.get('week'))
+  const startWeek = Number.isInteger(weekParam) && weekParam >= 1 && weekParam <= 20 ? weekParam : null
+  const [weekFrom, setWeekFrom] = useState<number | null>(startWeek)
+  const [weekTo, setWeekTo] = useState<number | null>(startWeek)
   const [mode, setMode] = useState<'flowchart' | 'mindmap'>('flowchart')
-  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [picked, setPicked] = useState<Set<string>>(() => {
+    const source = params.get('source')
+    return new Set(source && /^file:[\w-]+$/.test(source) ? [source] : [])
+  })
   const [notes, setNotes] = useState<Set<string>>(new Set())
   const [count, setCount] = useState<number | null>(null)
   const sources = useQuery({
@@ -81,12 +88,19 @@ function Maker({ menu }: { menu: Menu }) {
   })
   const tool: ToolKey = menu === 'visual' ? mode : menu
   // 만드는 중에 다른 도구 탭으로 갔다 와도 '만드는 중'이 유지되고 두 번 누를 수 없다(검토)
-  const busy = useIsMutating({ mutationKey: ['ai-generate'] }) > 0
+  const busy = useIsMutating({ mutationKey: AI_GENERATE_KEY }) > 0
+  // 경과 시간과 이 도구의 보통 소요 시간(서비스 전체 성공 호출의 중앙값, 11/19)
+  const jobs = useAiJobs()
+  const runningJob = jobs.filter((j) => j.status === 'pending').at(-1)
+  const lastJob = jobs.at(-1)
+  const now = useTicker(busy)
+  // 실행 중인 작업의 도구 기준(다른 탭으로 옮겨도 그 작업의 보통 시간)
+  const typical = status.data?.typical_seconds[runningJob?.tool ?? tool]
   const run = useMutation({
-    mutationKey: ['ai-generate'],
-    mutationFn: () =>
+    mutationKey: AI_GENERATE_KEY,
+    mutationFn: (toolKey: ToolKey) =>
       generateArtifact({
-        tool,
+        tool: toolKey,
         course_id: courseId,
         week_from: weekFrom,
         week_to: weekTo,
@@ -219,15 +233,20 @@ function Maker({ menu }: { menu: Menu }) {
         고른 자료의 본문과 자료 이름, 과목 이름, 이 범위의 eClass 주차 항목 이름이 Claude API(Anthropic)로 보내집니다. 다모아에는
         결과만 저장하고, Anthropic은 상용 약관상 이 자료로 모델을 학습하지 않습니다.
       </p>
-      {run.error && <p className="status status-error">{run.error.message}</p>}
+      {/* 이 화면이 다시 그려지면(다른 탭에 갔다 옴) 이전 실패를 모르므로, 마지막 작업이 실패였으면 그 이유를 보인다 */}
+      {(run.error ?? (lastJob?.status === 'error' && !busy ? lastJob.error : null)) && (
+        <p className="status status-error">{(run.error ?? lastJob?.error)?.message}</p>
+      )}
       <div className="pf-form-actions">
         <button
           type="button"
           className="primary"
           disabled={!ready || busy}
-          onClick={() => run.mutate(undefined, { onSuccess: (a) => navigate(`/artifacts/${a.id}`) })}
+          onClick={() => run.mutate(tool, { onSuccess: (a) => navigate(`/artifacts/${a.id}`) })}
         >
-          {busy ? '만드는 중… (보통 수십 초)' : '만들기'}
+          {busy
+            ? `만드는 중… ${elapsedSeconds(runningJob, now)}초${typical ? ` · 보통 ${typical}초` : ''}`
+            : '만들기'}
         </button>
         {st && (
           <span className="muted">
@@ -265,6 +284,7 @@ function Recent({ tools }: { tools: ToolKey[] }) {
 
 function ToolPage() {
   const { tool = 'vocab' } = useParams()
+  const [params] = useSearchParams()
   const menu = (MENUS.find((m) => m.key === tool) ?? MENUS[0]).key
   const info = MENUS.find((m) => m.key === menu)!
   const tools: ToolKey[] = menu === 'visual' ? ['flowchart', 'mindmap'] : [menu]
@@ -285,7 +305,8 @@ function ToolPage() {
         잘 맞는 경우: {info.fits} · 결과: {info.output}
       </p>
       <div className="tool-layout">
-        <Maker key={menu} menu={menu} />
+        {/* 주소의 과목·주차·파일이 바뀌면('이 필기로 만들기') 다시 그려 미리 고른다 */}
+        <Maker key={`${menu}?${params.get('course') ?? ''}|${params.get('week') ?? ''}|${params.get('source') ?? ''}`} menu={menu} />
         <Recent tools={tools} />
       </div>
     </div>

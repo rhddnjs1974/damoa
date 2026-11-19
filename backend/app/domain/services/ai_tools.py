@@ -130,6 +130,37 @@ def quota_state(session: Session, user: User, *, daily_limit: int, monthly_budge
     return QuotaState(daily_limit, int(used), monthly_budget_usd, float(spent), unknown)
 
 
+def typical_seconds(session: Session, *, now: datetime | None = None, days: int = 90, per_tool: int = 50) -> dict[str, int]:
+    """도구별 보통 걸리는 시간(초, 성공한 최근 호출의 중앙값). 만드는 중 화면에 '보통 N초'로 보인다(11/19).
+
+    서비스 전체 기록을 합친 값이라 사람별로 드러나지 않는다. 기록이 없는 도구는 빠진다.
+    """
+    now = now or datetime.now(UTC)
+    by_tool: dict[str, list[int]] = {}
+    # 도구마다 따로 최근 per_tool건(많이 쓰는 도구가 드문 도구의 기록을 밀어내지 않게)
+    for tool in TOOLS:
+        values = session.scalars(
+            sa.select(AiUsageLog.latency_ms)
+            .where(
+                AiUsageLog.feature == f"tool.{tool}",
+                AiUsageLog.success.is_(True),
+                AiUsageLog.latency_ms.is_not(None),
+                AiUsageLog.created_at >= now - timedelta(days=days),
+            )
+            .order_by(AiUsageLog.created_at.desc())
+            .limit(per_tool)
+        ).all()
+        if values:
+            by_tool[tool] = [int(v) for v in values]
+    out: dict[str, int] = {}
+    for tool, values in by_tool.items():
+        values.sort()
+        mid = len(values) // 2
+        median = values[mid] if len(values) % 2 else (values[mid - 1] + values[mid]) / 2
+        out[tool] = max(1, round(median / 1000))
+    return out
+
+
 # ---------------------------------------------------------------------------
 # 넣을 자료
 # ---------------------------------------------------------------------------

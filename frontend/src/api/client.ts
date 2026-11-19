@@ -870,6 +870,7 @@ export type AiStatus = {
   spent_month_usd: number
   blocked_reason: string | null
   max_input_chars: number
+  typical_seconds: Partial<Record<ToolKey, number>> // 도구별 보통 걸리는 시간(초). 기록이 없으면 빠짐
 }
 
 export type AiSource = { key: string; kind: 'upload' | 'submission' | 'assignment'; title: string; week_no: number | null; chars: number; detail: string }

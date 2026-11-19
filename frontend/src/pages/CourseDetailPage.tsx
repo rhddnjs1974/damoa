@@ -8,6 +8,7 @@ import {
   getArtifacts,
   getCourse,
   getVersions,
+  patchFile,
   recordReuse,
   restoreFile,
   setCredit,
@@ -17,10 +18,11 @@ import {
   type FileItem,
   type ReuseVia,
 } from '../api/client.ts'
+import { CourseSelect, WeekInput } from '../components/CourseSelect.tsx'
 import FilePreview from '../components/FilePreview.tsx'
 import RelatedCourses from '../components/RelatedCourses.tsx'
 import SourceBadge from '../components/SourceBadge.tsx'
-import { refreshAfterDecision } from '../upload/state.ts'
+import { refreshAfterDecision, useUpload } from '../upload/state.ts'
 
 const STATE_LABEL: Record<string, string> = {
   SUBMITTED: '제출 완료',
@@ -87,6 +89,54 @@ function Versions({ file }: { file: FileItem }) {
 
 type Open = (file: FileItem) => void
 
+// 이미 넣은 파일을 다른 과목·주차로 옮기기(11/19). 분류 기록이 있으면 서버가 '고침'으로 갱신해 M2에 반영한다
+function MoveFile({ file }: { file: FileItem }) {
+  const queryClient = useQueryClient()
+  const { record } = useUpload()
+  const [open, setOpen] = useState(false)
+  const [courseId, setCourseId] = useState(file.course_id ?? '')
+  const [week, setWeek] = useState(file.week_no?.toString() ?? '')
+  const move = useMutation({
+    mutationFn: () => patchFile(file.id, courseId || null, week === '' ? null : Number(week)),
+    onSuccess: (moved) => {
+      setOpen(false)
+      // 이번에 올린 파일이면 판단 창에서도 '판단함'으로 남긴다(처음 자리와 비교해 확정·고침)
+      record(moved)
+      refreshAfterDecision(queryClient)
+      void queryClient.invalidateQueries({ queryKey: ['terms'] })
+    },
+  })
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="link-button"
+        onClick={() => {
+          setCourseId(file.course_id ?? '')
+          setWeek(file.week_no?.toString() ?? '')
+          move.reset()
+          setOpen(true)
+        }}
+      >
+        옮기기
+      </button>
+    )
+  }
+  return (
+    <span className="result-edit move-file" role="group" aria-label={`${file.filename} 옮기기`}>
+      <CourseSelect value={courseId} onChange={setCourseId} />
+      <WeekInput value={week} onChange={setWeek} />
+      <button type="button" className="primary" onClick={() => move.mutate()} disabled={move.isPending}>
+        옮기기
+      </button>
+      <button type="button" onClick={() => setOpen(false)}>
+        취소
+      </button>
+      {move.error && <span className="status status-error">{move.error.message}</span>}
+    </span>
+  )
+}
+
 const VIAS = ['timeline', 'course', 'related', 'search', 'home'] as const
 
 function FileChip({ file, onOpen, selected }: { file: FileItem; onOpen: Open; selected: boolean }) {
@@ -105,7 +155,7 @@ function MyFiles({ files, onOpen, selectedId }: { files: FileItem[]; onOpen: Ope
       {files.map((f) => (
         <li key={f.id}>
           <FileChip file={f} onOpen={onOpen} selected={selectedId === f.id} /> <SourceBadge kind="user" />
-          {f.version_count > 0 && <Versions file={f} />}
+          {f.version_count > 0 && <Versions file={f} />} <MoveFile file={f} />
         </li>
       ))}
     </ul>
@@ -254,7 +304,7 @@ function UploadsTab({ c, onOpen, selectedId }: { c: CourseDetail; onOpen: Open; 
             <li key={f.id}>
               <FileChip file={f} onOpen={onOpen} selected={selectedId === f.id} />{' '}
               <span className="muted">{week !== null ? `${week}주차` : '주차 미정'}</span>
-              {f.version_count > 0 && <Versions file={f} />}
+              {f.version_count > 0 && <Versions file={f} />} <MoveFile file={f} />
             </li>
           ))}
         </ul>

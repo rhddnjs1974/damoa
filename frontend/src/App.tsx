@@ -20,6 +20,8 @@ import LocalFolderPage from './pages/LocalFolderPage.tsx'
 import { loadSaved } from './local/folder.ts'
 import { resetAnalytics, track } from './analytics.ts'
 import { AnalyticsBridge, ConsentBanner } from './components/AnalyticsConsent.tsx'
+import AiJobStatus from './components/AiJobStatus.tsx'
+import DecisionPanel from './components/DecisionPanel.tsx'
 import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import { colorOf, courseColors, useThisMonthDashboard } from './ui/format.ts'
 import { isFileDrag, useUpload } from './upload/state.ts'
@@ -125,7 +127,12 @@ function EclassCard({ me }: { me: Me }) {
   )
 }
 
-function Sidebar({ me }: { me: Me }) {
+function Sidebar({ me, open, onClose }: { me: Me; open: boolean; onClose: () => void }) {
+  const aside = useRef<HTMLElement>(null)
+  // 서랍이 열리면 첫 링크로 초점을 옮긴다(좁은 화면)
+  useEffect(() => {
+    if (open) aside.current?.querySelector<HTMLElement>('a')?.focus()
+  }, [open])
   const [now] = useState(() => new Date())
   const dash = useThisMonthDashboard(now.getFullYear(), now.getMonth())
   const courses = dash.data?.courses ?? []
@@ -134,7 +141,16 @@ function Sidebar({ me }: { me: Me }) {
   const similar = useQuery({ queryKey: ['similar'], queryFn: getSimilar, staleTime: 60_000 })
   const similarCount = similar.data?.pairs.length ?? 0
   return (
-    <aside className="sidebar" aria-label="주 메뉴">
+    <aside
+      ref={aside}
+      id="main-menu"
+      className={`sidebar ${open ? 'sidebar-open' : ''}`}
+      aria-label="주 메뉴"
+      // 서랍 안 링크를 누르면 닫는다(같은 화면 링크여도)
+      onClick={(e) => {
+        if (open && (e.target as Element).closest('a')) onClose()
+      }}
+    >
       <Link to="/" className="brand">
         <span className="brand-mark">D</span>
         <span className="brand-name">다모아</span>
@@ -234,7 +250,17 @@ function SearchBox() {
   )
 }
 
-function Topbar({ me }: { me: Me }) {
+function Topbar({
+  me,
+  menuOpen,
+  onMenu,
+  menuButton,
+}: {
+  me: Me
+  menuOpen: boolean
+  onMenu: () => void
+  menuButton: React.RefObject<HTMLButtonElement | null>
+}) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [now] = useState(() => new Date())
@@ -251,6 +277,10 @@ function Topbar({ me }: { me: Me }) {
   })
   return (
     <header className="topbar">
+      {/* 좁은 화면(760px 이하)에서만 보이는 메뉴 버튼(11/19) */}
+      <button ref={menuButton} type="button" className="menu-button" aria-controls="main-menu" aria-expanded={menuOpen} onClick={onMenu}>
+        <span aria-hidden="true">≡</span> 메뉴
+      </button>
       {term && (
         <span className="term-chip">
           {term.name}
@@ -258,6 +288,7 @@ function Topbar({ me }: { me: Me }) {
         </span>
       )}
       <SearchBox />
+      <AiJobStatus />
       <div className="user-menu">
         <span className="avatar">{initials(me.display_name)}</span>
         <div>
@@ -302,8 +333,7 @@ function PageDrop({ children }: { children: ReactNode }) {
         setOver(0)
         if (!isFileDrag(e.dataTransfer)) return
         e.preventDefault()
-        dropFrom(e.dataTransfer)
-        document.getElementById('upload')?.scrollIntoView({ behavior: 'smooth' })
+        dropFrom(e.dataTransfer) // 결과는 판단 창(DecisionPanel)에 뜬다
       }}
     >
       {children}
@@ -325,13 +355,49 @@ function resetScreenData(queryClient: ReturnType<typeof useQueryClient>) {
 function Shell({ me }: { me: Me }) {
   const location = useLocation()
   const queryClient = useQueryClient()
+  // 좁은 화면의 메뉴 서랍. 화면을 옮기면 닫는다(주소가 바뀐 그 렌더에서 바로)
+  const [menuAt, setMenuAt] = useState<string | null>(null)
+  const menuOpen = menuAt === location.pathname
+  const menuButton = useRef<HTMLButtonElement>(null)
+  // 닫을 때 메뉴 버튼으로 초점을 돌려준다(Escape, 덮개). 링크로 화면을 옮겨 닫을 때는 그 화면이 초점을 정한다
+  const closeMenu = (returnFocus: boolean) => {
+    setMenuAt(null)
+    if (returnFocus) window.setTimeout(() => menuButton.current?.focus(), 0)
+  }
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMenuAt(null)
+        menuButton.current?.focus()
+      }
+    }
+    // 넓은 화면으로 바뀌면 서랍 상태를 버린다(다시 좁혀도 저절로 열리지 않게)
+    const wide = window.matchMedia('(min-width: 761px)')
+    const onWide = () => {
+      if (wide.matches) setMenuAt(null)
+    }
+    window.addEventListener('keydown', onKey)
+    wide.addEventListener('change', onWide)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      wide.removeEventListener('change', onWide)
+    }
+  }, [menuOpen])
   return (
     <UploadProvider userId={me.id}>
       <PageDrop>
         <div className="shell">
-          <Sidebar me={me} />
-          <div className="main">
-            <Topbar me={me} />
+          <Sidebar me={me} open={menuOpen} onClose={() => closeMenu(false)} />
+          {menuOpen && <div className="sidebar-backdrop" aria-hidden="true" onClick={() => closeMenu(true)} />}
+          {/* 서랍이 열려 있는 동안 뒤 화면은 초점·낭독에서 뺀다 */}
+          <div className="main" inert={menuOpen || undefined}>
+            <Topbar
+              me={me}
+              menuOpen={menuOpen}
+              menuButton={menuButton}
+              onMenu={() => (menuOpen ? closeMenu(true) : setMenuAt(location.pathname))}
+            />
             <AnalyticsBridge me={me} />
             <ConsentBanner me={me} />
             {/* 화면 하나가 예외를 내도 메뉴·검색창은 남긴다. 주소가 바뀌면 다시 그린다 */}
@@ -353,6 +419,10 @@ function Shell({ me }: { me: Me }) {
               </Routes>
             </ErrorBoundary>
           </div>
+          {/* 어느 화면에서 놓아도 같은 판단 창(11/19). 화면 오류와 따로 두어 업로드 상태가 남게 한다 */}
+          <ErrorBoundary>
+            <DecisionPanel />
+          </ErrorBoundary>
         </div>
       </PageDrop>
     </UploadProvider>

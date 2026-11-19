@@ -189,8 +189,7 @@ function CourseCardView({ c, color }: { c: CourseCard; color: string }) {
     e.preventDefault()
     e.stopPropagation() // 페이지 전체 놓기(자동 분류)가 받지 않게
     setOver(false)
-    dropFrom(e.dataTransfer, c.id)
-    document.getElementById('upload')?.scrollIntoView({ behavior: 'smooth' })
+    dropFrom(e.dataTransfer, c.id) // 결과는 판단 창에 뜬다
   }
   return (
     <article
@@ -279,6 +278,7 @@ function HomePage({ me }: { me: Me }) {
         </section>
       )}
       {thisMonth.error && <p className="status status-error">{thisMonth.error.message}</p>}
+      <UploadDrop />
       <HomeExpiry />
       <div className="home-top">
         <Calendar year={view.year} month={view.month} data={shown.data} colors={colors} onMove={move} />
@@ -302,8 +302,6 @@ function HomePage({ me }: { me: Me }) {
           이번 학기 과목이 없습니다. <Link to="/settings">eClass 동기화</Link>를 하면 나옵니다.
         </p>
       )}
-
-      <UploadDrop />
     </div>
   )
 }

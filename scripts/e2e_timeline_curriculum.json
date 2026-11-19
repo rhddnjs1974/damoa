@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "about": "브라우저 자동 시험 frontend/e2e/timeline.spec.ts(E2E_TIMELINE_SEEDED=1)용 시험 교육과정. scripts/seed_demo.py의 합성 데이터와 함께 내 PC 서버에서만 쓴다(DAMOA_CURRICULUM_FILE, 배포 서버는 이 값을 무시). 실제 학과 자료가 아니다. 방법은 docs/demo.md.",
+  "sources": [
+    {
+      "id": "e2e-synthetic",
+      "title": "시험용 교육과정(합성)",
+      "where": "scripts/seed_demo.py 합성 데이터의 화면 시험용으로 Claude가 지어 적음(실제 학과 자료 아님)",
+      "entered_by": "Claude",
+      "entered_at": "2026-11-19"
+    }
+  ],
+  "links": [
+    {"from": "선형대수학", "to": "머신러닝", "type": "PREREQUISITE", "source": "e2e-synthetic", "note": "선수과목"}
+  ]
+}

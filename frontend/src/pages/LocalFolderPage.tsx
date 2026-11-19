@@ -17,7 +17,7 @@ import {
   type Me,
   type Placement,
 } from '../api/client.ts'
-import { CourseSelect } from '../components/UploadDrop.tsx'
+import { CourseSelect } from '../components/CourseSelect.tsx'
 import { MAX_TEXT_CHARS, extractText, sha256Hex } from '../local/extract.ts'
 import {
   addDeclined,

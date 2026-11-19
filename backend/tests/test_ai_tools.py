@@ -333,3 +333,28 @@ def test_quiz_blank_markers_are_normalized(client: TestClient, course: dict[str,
     llm.reply = json.dumps({"blanks": [], "questions": [], "note": ""})
     assert client.post("/api/ai/generate", json={"tool": "quiz", "course_id": str(course["course"].id),
                                                  "source_keys": [f"file:{course['note'].id}"]}).status_code == 502
+
+
+def test_status_reports_typical_seconds_per_tool_from_successful_calls(
+    client: TestClient, session: Session, user: User, llm: FakeLlmClient
+) -> None:
+    """11/19: 만드는 중 '보통 N초'. 성공한 호출의 중앙값만, 실패·시간 모름·오래된 기록은 빼고, 도구별로."""
+    now = datetime.now(UTC)
+
+    def log(feature: str, ms: int | None, *, success: bool = True, days_ago: int = 0) -> None:
+        session.add(AiUsageLog(user_id=user.id, feature=feature, provider="anthropic", model="claude-opus-5-5",
+                               input_tokens=10, output_tokens=10, cost_usd=Decimal("0.01"), latency_ms=ms,
+                               success=success, created_at=now - timedelta(days=days_ago)))
+
+    for ms in (20_000, 30_000, 40_000):
+        log("tool.compare", ms)
+    log("tool.compare", 900_000, success=False)  # 실패는 빼기
+    log("tool.compare", 5_000, days_ago=200)  # 오래된 기록은 빼기
+    log("tool.vocab", None)  # 시간 모름은 빼기
+    log("tool.summary", 10_000)
+    log("tool.summary", 13_000)
+    log("classify_file", 1_000)  # 도구가 아닌 호출
+    session.commit()
+
+    st = client.get("/api/ai/status").json()
+    assert st["typical_seconds"] == {"compare": 30, "summary": 12}

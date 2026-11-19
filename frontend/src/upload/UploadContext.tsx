@@ -2,10 +2,10 @@
 // "자료 올리기" 상자, 페이지 어디에나 끌어 놓기, 홈의 과목 카드에 놓기가 모두 같은 흐름을 탄다:
 // 폴더 읽기 → 30개씩 나눠 올리기 → 결과 카드. 읽거나 올리는 동안에는 새로 놓기를 막는다.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import { getConfig, uploadFiles, uploadViaBlob } from '../api/client.ts'
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import { getConfig, uploadFiles, uploadViaBlob, type FileItem } from '../api/client.ts'
 import { chunks, collectDropped, collectPicked, entriesOf, skippedNotice, type Collected, type PickedFile } from './collect.ts'
-import { refreshAfterDecision, UploadContext, type Progress, type Uploaded } from './state.ts'
+import { outcomeOf, refreshAfterDecision, UploadContext, type Decision, type Place, type Progress, type Uploaded } from './state.ts'
 
 type Job = { files: PickedFile[]; courseId?: string }
 
@@ -20,6 +20,28 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
   const [progress, setProgress] = useState<Progress | null>(null)
   const [batches, setBatches] = useState<Uploaded[][]>([])
   const [reading, setReading] = useState(false)
+  const jobSeq = useRef(0)
+  const [decisions, setDecisions] = useState<Record<string, Decision>>({})
+  const [placed, setPlaced] = useState<Record<string, FileItem>>({})
+  const [panelOpen, setPanelOpen] = useState(false)
+  const record = useCallback(
+    (file: FileItem, original?: Place) => {
+      const first = batches.flat().find((u) => u.result.file.id === file.id)?.result.file
+      setDecisions((prev) => {
+        const base = original ?? prev[file.id]?.original ?? (first ? { course_id: first.course_id, week_no: first.week_no } : null)
+        if (!base) return prev // 이번에 올린 파일이 아님(과목 화면에서 예전 파일을 옮김)
+        if (file.course_id === null) {
+          // 다시 분류 안 됨: 판단할 차례로 돌린다
+          const rest = { ...prev }
+          delete rest[file.id]
+          return rest
+        }
+        return { ...prev, [file.id]: { file, original: base, outcome: outcomeOf(file, base), at: Date.now() } }
+      })
+      if (first || original) setPlaced((prev) => ({ ...prev, [file.id]: file }))
+    },
+    [batches],
+  )
 
   // 폴더 하나가 여러 요청으로 나뉘어도, 요청마다 결과를 바로 보여 준다. 하나가 실패하면 거기서 멈춘다
   const upload = useMutation({
@@ -28,11 +50,12 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
       const blobMode = config.upload_mode === 'blob'
       const parts = chunks(files, blobMode ? config.max_request_bytes : Infinity)
       setProgress({ done: 0, total: files.length })
+      const job = ++jobSeq.current
       let done = 0
       try {
         for (const part of parts) {
           const data = blobMode ? await uploadViaBlob(part, userId, courseId) : await uploadFiles(part, courseId)
-          const got = data.results.map((result, i) => ({ result, path: part[i]?.path ?? '' }))
+          const got = data.results.map((result, i) => ({ result, path: part[i]?.path ?? '', job }))
           setBatches((prev) => [got, ...prev])
           refreshAfterDecision(queryClient)
           done += part.length
@@ -46,14 +69,21 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
         setProgress(null)
       }
     },
+    // 올리다 실패하면 창을 연다(다른 화면으로 옮겨 접혀 있어도 오류를 보게)
+    onError: () => setPanelOpen(true),
   })
   const busy = reading || upload.isPending
   const mutate = upload.mutate
 
   const send = useCallback(
     (collected: Collected, courseId?: string) => {
-      setNotice(skippedNotice(collected))
-      if (collected.files.length > 0) mutate({ files: collected.files, courseId })
+      const skipped = skippedNotice(collected)
+      setNotice(skipped)
+      if (skipped) setPanelOpen(true) // 건너뛴 파일 안내도 창에서 본다(창이 닫혀 있으면 아무 반응이 없어 보임)
+      if (collected.files.length > 0) {
+        setPanelOpen(true) // 어느 화면에서 놓았든 판단 창에서 진행과 결과를 본다
+        mutate({ files: collected.files, courseId })
+      }
     },
     [mutate],
   )
@@ -62,11 +92,13 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
     (dataTransfer: DataTransfer, courseId?: string) => {
       if (busy) {
         setNotice('올리는 중에는 새로 놓을 수 없습니다. 끝난 뒤 다시 놓아 주세요.')
+        setPanelOpen(true)
         return
       }
       // 항목은 이벤트 처리 중에 바로 꺼내 둔다(이벤트가 끝나면 비워진다)
       const { entries, files } = entriesOf(dataTransfer)
       setReading(true)
+      setPanelOpen(true)
       setNotice('폴더를 읽는 중…')
       collectDropped(entries, files)
         .then(
@@ -86,8 +118,8 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
   )
 
   const value = useMemo(
-    () => ({ busy, notice, progress, error: upload.error, batches, dropFrom, pick }),
-    [busy, notice, progress, upload.error, batches, dropFrom, pick],
+    () => ({ busy, notice, progress, error: upload.error, batches, decisions, placed, record, panelOpen, setPanelOpen, dropFrom, pick }),
+    [busy, notice, progress, upload.error, batches, decisions, placed, record, panelOpen, dropFrom, pick],
   )
   return <UploadContext.Provider value={value}>{children}</UploadContext.Provider>
 }
