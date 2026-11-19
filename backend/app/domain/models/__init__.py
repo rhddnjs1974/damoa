@@ -38,7 +38,7 @@ from app.domain.models.enums import (
     SupersedeKind,
     SyncStatus,
 )
-from app.domain.models.files import File, FileText, SimilarPair, SubmissionFile
+from app.domain.models.files import AssignmentFile, File, FileText, SimilarPair, SubmissionFile
 from app.domain.models.metrics import (
     AiUsageLog,
     ClassificationEvent,
@@ -65,6 +65,7 @@ __all__ = [
     "SimilarPair",
     "FileText",
     "SubmissionFile",
+    "AssignmentFile",
     "Artifact",
     "VocabCard",
     "QuizAttempt",

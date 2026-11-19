@@ -5,9 +5,19 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import { getConfig, uploadFiles, uploadViaBlob, type FileItem } from '../api/client.ts'
 import { chunks, collectDropped, collectPicked, entriesOf, skippedNotice, type Collected, type PickedFile } from './collect.ts'
-import { outcomeOf, refreshAfterDecision, UploadContext, type Decision, type Place, type Progress, type Uploaded } from './state.ts'
+import {
+  outcomeOf,
+  refreshAfterDecision,
+  toDropTarget,
+  UploadContext,
+  type Decision,
+  type DropTarget,
+  type Place,
+  type Progress,
+  type Uploaded,
+} from './state.ts'
 
-type Job = { files: PickedFile[]; courseId?: string }
+type Job = { files: PickedFile[]; target?: DropTarget }
 
 // userId: 배포 서버에서 Blob 경로(u/<id>/)를 만들 때 쓴다
 export function UploadProvider({ children, userId }: { children: ReactNode; userId: string }) {
@@ -24,6 +34,7 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
   const [decisions, setDecisions] = useState<Record<string, Decision>>({})
   const [placed, setPlaced] = useState<Record<string, FileItem>>({})
   const [panelOpen, setPanelOpen] = useState(false)
+  const [dropHint, setDropHint] = useState<string | null>(null)
   const record = useCallback(
     (file: FileItem, original?: Place) => {
       const first = batches.flat().find((u) => u.result.file.id === file.id)?.result.file
@@ -45,7 +56,7 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
 
   // 폴더 하나가 여러 요청으로 나뉘어도, 요청마다 결과를 바로 보여 준다. 하나가 실패하면 거기서 멈춘다
   const upload = useMutation({
-    mutationFn: async ({ files, courseId }: Job) => {
+    mutationFn: async ({ files, target }: Job) => {
       const config = await queryClient.ensureQueryData(configQuery)
       const blobMode = config.upload_mode === 'blob'
       const parts = chunks(files, blobMode ? config.max_request_bytes : Infinity)
@@ -54,17 +65,25 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
       let done = 0
       try {
         for (const part of parts) {
-          const data = blobMode ? await uploadViaBlob(part, userId, courseId) : await uploadFiles(part, courseId)
+          const data = blobMode ? await uploadViaBlob(part, userId, target) : await uploadFiles(part, target)
           const got = data.results.map((result, i) => ({ result, path: part[i]?.path ?? '', job }))
           setBatches((prev) => [got, ...prev])
-          refreshAfterDecision(queryClient)
           done += part.length
           setProgress({ done, total: files.length })
+          try {
+            // 놓은 자리에 이어서 할 일(항목에 내 필기로 붙이기 등). 올린 파일은 이미 저장됐으므로 실패해도 남는다
+            await target?.after?.(data.results.map((r) => r.file))
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err)
+            throw new Error(`파일은 올렸지만 붙이지 못했습니다. 과목 화면에서 다시 붙여 주세요. ${message}`, { cause: err })
+          } finally {
+            refreshAfterDecision(queryClient)
+          }
         }
       } catch (err) {
         const left = files.length - done
         const message = err instanceof Error ? err.message : String(err)
-        throw new Error(done > 0 ? `${done}개를 올린 뒤 멈췄습니다(남은 ${left}개). ${message}` : message, { cause: err })
+        throw new Error(done > 0 && left > 0 ? `${done}개를 올린 뒤 멈췄습니다(남은 ${left}개). ${message}` : message, { cause: err })
       } finally {
         setProgress(null)
       }
@@ -76,20 +95,21 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
   const mutate = upload.mutate
 
   const send = useCallback(
-    (collected: Collected, courseId?: string) => {
+    (collected: Collected, target?: DropTarget) => {
       const skipped = skippedNotice(collected)
       setNotice(skipped)
       if (skipped) setPanelOpen(true) // 건너뛴 파일 안내도 창에서 본다(창이 닫혀 있으면 아무 반응이 없어 보임)
       if (collected.files.length > 0) {
         setPanelOpen(true) // 어느 화면에서 놓았든 판단 창에서 진행과 결과를 본다
-        mutate({ files: collected.files, courseId })
+        mutate({ files: collected.files, target })
       }
     },
     [mutate],
   )
 
   const dropFrom = useCallback(
-    (dataTransfer: DataTransfer, courseId?: string) => {
+    (dataTransfer: DataTransfer, place?: string | DropTarget) => {
+      const target = toDropTarget(place)
       if (busy) {
         setNotice('올리는 중에는 새로 놓을 수 없습니다. 끝난 뒤 다시 놓아 주세요.')
         setPanelOpen(true)
@@ -102,7 +122,7 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
       setNotice('폴더를 읽는 중…')
       collectDropped(entries, files)
         .then(
-          (collected) => send(collected, courseId),
+          (collected) => send(collected, target),
           (err: unknown) => setNotice(`폴더를 읽지 못했습니다: ${err instanceof Error ? err.message : String(err)}`),
         )
         .finally(() => setReading(false))
@@ -111,15 +131,30 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
   )
 
   const pick = useCallback(
-    (list: FileList | null, courseId?: string) => {
-      if (!busy) send(collectPicked(list), courseId)
+    (list: FileList | null, place?: string | DropTarget) => {
+      if (!busy) send(collectPicked(list), toDropTarget(place))
     },
     [busy, send],
   )
 
   const value = useMemo(
-    () => ({ busy, notice, progress, error: upload.error, batches, decisions, placed, record, panelOpen, setPanelOpen, dropFrom, pick }),
-    [busy, notice, progress, upload.error, batches, decisions, placed, record, panelOpen, dropFrom, pick],
+    () => ({
+      busy,
+      notice,
+      progress,
+      error: upload.error,
+      batches,
+      decisions,
+      placed,
+      record,
+      panelOpen,
+      setPanelOpen,
+      dropFrom,
+      pick,
+      dropHint,
+      setDropHint,
+    }),
+    [busy, notice, progress, upload.error, batches, decisions, placed, record, panelOpen, dropFrom, pick, dropHint],
   )
   return <UploadContext.Provider value={value}>{children}</UploadContext.Provider>
 }

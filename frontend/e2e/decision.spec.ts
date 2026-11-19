@@ -139,30 +139,34 @@ test('과목 화면에서 내 파일을 다른 주차로 옮긴다', async ({ pa
   await panel.locator('.decided summary').click()
   await expect(panel.locator('.decided-row').filter({ hasText: name })).toBeVisible()
 
-  // 과목 화면 '내 자료' 탭에서 옮기기
-  const courseId = await page.evaluate(async (n) => {
+  // 과목 화면에서 옮기기(11/19 4번 묶음: '내 자료' 탭이 없어지고 주차 화면의 주차 칸·'주차 미정' 칸에 있다)
+  const found = await page.evaluate(async (n) => {
     const terms = (await (await fetch('/api/terms')).json()) as { terms: { courses: { id: string }[] }[] }
     for (const t of terms.terms) {
       for (const c of t.courses) {
         const d = (await (await fetch(`/api/courses/${c.id}`)).json()) as {
           unweeked_files?: { filename: string }[]
-          weeks?: { files: { filename: string }[] }[]
+          weeks?: { week_no: number; files: { filename: string }[] }[]
         }
-        const all = [...(d.unweeked_files ?? []), ...(d.weeks ?? []).flatMap((w) => w.files)]
-        if (all.some((f) => f.filename === n)) return c.id
+        if ((d.unweeked_files ?? []).some((f) => f.filename === n)) return { id: c.id, week: null }
+        const w = (d.weeks ?? []).find((x) => x.files.some((f) => f.filename === n))
+        if (w) return { id: c.id, week: w.week_no }
       }
     }
     return null
   }, name)
-  expect(courseId).not.toBeNull()
-  await page.goto(`/courses/${courseId}?tab=uploads`)
-  await page.getByRole('tab', { name: /내 자료/ }).click().catch(() => undefined)
+  expect(found).not.toBeNull()
+  // 예전 주소(?tab=uploads)도 주차 화면으로 열린다
+  await page.goto(`/courses/${found!.id}?tab=uploads${found!.week !== null ? `&week=${found!.week}` : ''}`)
+  await expect(page).not.toHaveURL(/tab=uploads/)
   const item = page.locator('li').filter({ hasText: name }).first()
   await item.getByRole('button', { name: '옮기기', exact: true }).click()
   const group = page.getByRole('group', { name: `${name} 옮기기` })
   await group.getByRole('spinbutton').fill('7')
   await group.getByRole('button', { name: '옮기기', exact: true }).click()
-  await expect(page.locator('li').filter({ hasText: name }).first()).toContainText('7주차')
+  // 7주차로 옮겼으니 7주차 칸에 있다
+  await page.getByRole('navigation', { name: '주차 목록' }).getByRole('button', { name: /^7주차/ }).click()
+  await expect(page.getByRole('region', { name: '7주차' }).locator('li').filter({ hasText: name })).toBeVisible()
 })
 
 test('좁은 화면: 메뉴는 서랍으로 접혀 있고 버튼으로 연다', async ({ page }) => {

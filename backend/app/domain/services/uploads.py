@@ -5,6 +5,9 @@
 - 분류 결과는 바로 파일에 적용한다(과목·학기·주차). 사용자가 고치면 correct_file()이 classification_events에
   확정값을 남기고, 그 차이가 "자동 분류 수정률"(멘토 제안 지표)이 된다.
 - 분류를 못 한 파일도 이벤트를 남긴다(제안 = 없음). 사용자가 과목을 넣으면 수정으로 센다.
+- 놓는 자리(11/19 4번 묶음, 후보 8): 과목 카드(course_id), 과목 화면 주차 칸(course_id + week_no),
+  달력 날짜 칸(drop_date: 과목은 내용으로 자동 분류하고 주차는 그 날짜로). 앞의 둘은 사용자가 자리를 정한 것이라
+  분류 기록을 남기지 않고(M2에서 빠짐), 날짜 칸은 과목을 자동으로 정하므로 기록을 남긴다(M2에 들어감, 방식 drop_date).
 """
 
 from __future__ import annotations
@@ -14,26 +17,37 @@ import re
 import unicodedata
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
-from datetime import datetime, timedelta
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path, PurePath
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from app.domain.classify import BatchFile, Suggestion, classify_batch, load_candidates, load_prior_files, place_in_course
+from app.domain.classify import (
+    BatchFile,
+    CourseCandidate,
+    Suggestion,
+    classify_batch,
+    load_candidates,
+    load_prior_files,
+    place_in_course,
+)
 from app.domain.models import (
     ClassificationEvent,
     ClassificationMethod,
     Course,
+    CourseModule,
     File,
     FileOrigin,
     FileText,
+    ModuleItem,
     Source,
     User,
     utcnow,
 )
 from app.domain.normalize.term import MAX_WEEK_NO, MIN_WEEK_NO
+from app.domain.services.course_weeks import week_of_day
 from app.domain.services.metrics import decide_classification, record_classification
 from app.domain.services.similar_files import find_new_pairs_safely
 from app.integrations.extract import extract_text
@@ -47,6 +61,7 @@ __all__ = [
     "confirm_file",
     "correct_file",
     "latest_event",
+    "release_item_if_moved",
     "store_uploads",
 ]
 
@@ -57,6 +72,10 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
 LOCAL_FOLDER_TAG = "local_folder"  # 로컬 폴더 후보에서 승인해 올린 파일의 분류 기록(classification_events.experiment_tag)
+DROP_DATE_TAG = "drop_date"  # 달력 날짜 칸에 놓아 올린 파일의 분류 기록(과목은 자동, 주차는 날짜로)
+# 날짜 칸에 놓을 수 있는 날짜 범위(달력이 잘못된 값을 보내도 학기 계산이 엉뚱해지지 않게)
+MIN_DROP_DATE = date(2000, 1, 1)
+MAX_DROP_DATE = date(2100, 12, 31)
 
 
 @dataclass(frozen=True)
@@ -153,6 +172,8 @@ def store_uploads(
     now: datetime | None = None,
     course_id: uuid.UUID | None = None,
     stored_keys: Sequence[str] | None = None,
+    week_no: int | None = None,
+    drop_date: date | None = None,
 ) -> list[UploadResult]:
     """여러 파일을 한 번에 저장·분류하고 commit한다. 후보(과목 프로필)는 한 번만 만든다.
 
@@ -160,6 +181,10 @@ def store_uploads(
     course_id를 주면(홈의 과목 카드에 놓음) 그 과목에 넣고 주차만 찾는다. 자동 분류가 아니므로
     classification_events에 남기지 않는다(자동 분류 수정률 M2에 섞이지 않게).
     stored_keys: 실물이 이미 다른 곳(배포 서버의 Vercel Blob)에 있으면 그 키. 이때는 저장 폴더에 쓰지 않는다.
+    week_no: course_id와 함께 주면(과목 화면 주차 칸에 놓음) 그 주차로 고정한다. 역시 기록하지 않는다.
+    drop_date: 달력 날짜 칸에 놓았을 때 그 날짜(한국 날짜). 과목은 자동 분류로 정하고, 주차는 그 과목 학기의
+    몇 주차인지로 정한다(학기 기간 밖이면 분류가 찾은 주차). 분류 날짜 근거(학기 기간·마감 근처)도 이 날짜로 본다.
+    자동 분류이므로 기록을 남긴다(experiment_tag=drop_date).
     """
     if stored_keys is not None and len(stored_keys) != len(uploads):
         raise ValueError("stored_keys는 파일 수와 같아야 합니다")
@@ -173,6 +198,14 @@ def store_uploads(
     courses = {c.id: c for c in session.scalars(sa.select(Course).where(Course.user_id == user.id)).all()}
 
     target = None
+    if week_no is not None and course_id is None:
+        raise ValueError("주차를 정해 올리려면 과목도 정해야 합니다")
+    if drop_date is not None:
+        if course_id is not None:
+            raise ValueError("과목을 정해 놓은 파일에는 날짜를 함께 줄 수 없습니다")
+        if not MIN_DROP_DATE <= drop_date <= MAX_DROP_DATE:
+            raise ValueError("놓은 날짜가 맞지 않습니다")
+    _check_week(week_no)
     if course_id is not None:
         target = next((c for c in candidates if c.id == course_id), None)
         if target is None or course_id not in courses:
@@ -180,8 +213,8 @@ def store_uploads(
 
     for item in uploads:
         if item.placement is not None:
-            if target is not None:
-                raise ValueError("과목 카드에 놓은 파일에는 승인한 자리를 함께 줄 수 없습니다")
+            if target is not None or drop_date is not None:
+                raise ValueError("과목 카드·주차 칸·날짜 칸에 놓은 파일에는 승인한 자리를 함께 줄 수 없습니다")
             _check_week(item.placement.week_no)
             _check_week(item.placement.suggested_week)
             for cid in (item.placement.course_id, item.placement.suggested_course_id):
@@ -190,11 +223,15 @@ def store_uploads(
 
     filenames = [clean_filename(item.filename) for item in uploads]
     extractions = [extract_text(name, item.data) for name, item in zip(filenames, uploads, strict=True)]
+    # 날짜 칸에 놓았으면 그 날(한국 정오)을 파일 날짜로 본다. 사용자가 '이 날의 자료'라고 정한 것이라 수정 시각보다 앞선다
+    dropped_at = _noon_kst(drop_date) if drop_date is not None else None
     batch = [
-        BatchFile(name, extracted.text, _file_date(item.modified_at, now), folder_of(item.relative_path), len(item.data))
+        BatchFile(name, extracted.text, dropped_at or _file_date(item.modified_at, now), folder_of(item.relative_path), len(item.data))
         for name, extracted, item in zip(filenames, extractions, uploads, strict=True)
     ]
-    if target is not None:
+    if target is not None and week_no is not None:
+        suggestions = [_in_week(target.id, target.name, week_no) for _ in batch]
+    elif target is not None:
         suggestions = [place_in_course(f.filename, f.file_date, target, f.folder) for f in batch]
     else:
         # 승인한 자리가 있는 파일은 다시 분류하지 않는다(후보 화면에서 사용자가 본 자리 그대로)
@@ -205,6 +242,11 @@ def store_uploads(
         auto = classify_batch(free_batch, candidates, tfidf, prior) if free else []
         by_index = dict(zip(free, auto, strict=True))
         suggestions = [by_index[i] if i in by_index else _placed(uploads[i].placement, courses) for i in range(len(uploads))]
+        if drop_date is not None:
+            by_id = {c.id: c for c in candidates}
+            suggestions = [
+                _week_by_date(s, by_id.get(s.course_id) if s.course_id is not None else None, drop_date) for s in suggestions
+            ]
 
     results: list[UploadResult] = []
     for index, (item, filename, extracted, suggestion) in enumerate(
@@ -276,12 +318,47 @@ def store_uploads(
                 suggested_course_id=file.course_id,
                 suggested_week=file.week_no,
                 confidence=suggestion.confidence if course is not None else None,
+                experiment_tag=DROP_DATE_TAG if drop_date is not None else None,
             )
         results.append(UploadResult(file, extracted.method, extracted.char_count, event, suggestion, duplicate))
     session.commit()
     # 9절: 올릴 때 묻지 않는다. 유사한 쌍만 정리함에 쌓아 두고, 실패해도 올리기는 그대로 둔다
     find_new_pairs_safely(session, user.id)
     return results
+
+
+_KST = timezone(timedelta(hours=9))
+
+
+def _noon_kst(day: date) -> datetime:
+    return datetime(day.year, day.month, day.day, 12, tzinfo=_KST)
+
+
+def _in_week(course_id: uuid.UUID, course_name: str, week_no: int) -> Suggestion:
+    """과목 화면 주차 칸에 놓은 파일(사용자가 과목·주차를 정함). 화면은 '직접 놓았습니다'로 끝나는 근거를 보고 확신도를 숨긴다."""
+    return Suggestion(
+        course_id=course_id,
+        course_name=course_name,
+        week_no=week_no,
+        confidence=1.0,
+        score=0.0,
+        reasons=[f"{course_name} {week_no}주차 칸에 직접 놓았습니다"],
+        week_reason="놓은 주차 칸",
+        ranking=[],
+    )
+
+
+def _week_by_date(s: Suggestion, course: CourseCandidate | None, day: date) -> Suggestion:
+    """날짜 칸에 놓은 파일: 자동 분류가 정한 과목의 학기에서 그 날짜가 몇 주차인지로 주차를 바꾼다.
+
+    그 과목 학기 기간 밖의 날짜이거나 학기 기준일을 모르면 분류가 찾은 주차를 그대로 둔다.
+    """
+    if course is None or not course.contains(_noon_kst(day)):
+        return s
+    week = week_of_day(course.week_start or course.term_start, day)
+    if week is None or week > MAX_WEEK_NO:
+        return s
+    return replace(s, week_no=week, week_reason=f"놓은 날짜({day.isoformat()}) 기준 학기 {week}주차")
 
 
 def _placed(placement: Placement | None, courses: dict[uuid.UUID, Course]) -> Suggestion:
@@ -336,13 +413,31 @@ def correct_file(
         if course_id is not None:
             course = session.get(Course, course_id)
             file.term_id = course.term_id if course is not None else None
+        release_item_if_moved(session, file)
         session.commit()
         return None
     decide_classification(session, event, final_course_id=course_id, final_week=week_no)
     if course_id is None:
         file.term_id = None
+    release_item_if_moved(session, file)
     session.commit()
     return event
+
+
+def release_item_if_moved(session: Session, file: File) -> None:
+    """파일이 강의안 항목의 과목을 떠났으면 그 항목 연결(files.module_item_id)을 푼다(11/19 4번 묶음).
+
+    같은 과목 안에서 주차만 바꾸면 연결을 둔다(사용자가 고른 연결이라 주차가 달라도 그 항목 아래에 보인다).
+    """
+    if file.module_item_id is None:
+        return
+    item_course = session.scalar(
+        sa.select(CourseModule.course_id)
+        .join(ModuleItem, ModuleItem.module_id == CourseModule.id)
+        .where(ModuleItem.id == file.module_item_id)
+    )
+    if item_course is None or item_course != file.course_id:
+        file.module_item_id = None
 
 
 def confirm_file(session: Session, user: User, file: File) -> ClassificationEvent | None:

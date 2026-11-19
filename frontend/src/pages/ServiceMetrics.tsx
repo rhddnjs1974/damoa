@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { getServiceSummary, type CostWindow, type ServiceSummary } from '../api/client.ts'
 
-const WAY_LABEL: Record<string, string> = { upload: '올리기', local_folder: '로컬 폴더' }
+const WAY_LABEL: Record<string, string> = { upload: '올리기', local_folder: '로컬 폴더', drop_date: '달력 날짜 칸에 놓기' }
 // AI 도구 이름(backend/app/domain/services/ai_tools.py TOOLS). 목록에 없으면 기록 이름 그대로
 const FEATURE_LABEL: Record<string, string> = {
   'tool.vocab': '플래시 단어장',

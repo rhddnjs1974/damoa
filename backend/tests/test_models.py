@@ -77,6 +77,7 @@ EXPECTED_TABLES = {
     "files",
     "file_texts",  # 11/14 추가: 업로드 파일 본문(자동 분류·검색용)
     "similar_pairs",  # 11/16 추가: 유사 파일 정리함
+    "assignment_files",  # 11/19 추가: 과제에 내가 붙인 파일
     "project_files",  # 11/16 추가: 프로젝트 산출물(포트폴리오)
     "artifacts",
     "vocab_cards",

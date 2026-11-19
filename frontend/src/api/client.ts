@@ -314,6 +314,7 @@ export type FileItem = {
   created_at: string
   has_content: boolean
   version_count: number // 버전으로 묶인 이전 판 수(유사 파일 정리함 '합치기')
+  module_item_id?: string | null // 이 파일을 내 필기로 붙인 강의안 항목(11/19)
 }
 
 export type Suggestion = {
@@ -346,9 +347,10 @@ export type Placement = {
   confidence: number | null
 }
 
+// target: 과목 id(과목 카드) 또는 놓은 자리 { courseId, week, date }(11/19, 아래 UploadTarget)
 export function uploadFiles(
   files: { file: File; path: string; placement?: Placement }[],
-  courseId?: string,
+  target?: string | UploadTarget,
 ): Promise<{ results: UploadResult[] }> {
   const form = new FormData()
   for (const { file, path, placement } of files) {
@@ -357,7 +359,7 @@ export function uploadFiles(
     form.append('relative_path', path.includes('/') ? path : '')
     form.append('placement', placement ? JSON.stringify(placement) : '')
   }
-  if (courseId) form.append('course_id', courseId)
+  for (const [key, value] of Object.entries(targetFields(target))) if (value !== null) form.append(key, String(value))
   return fetchJson('/api/files', { method: 'POST', body: form })
 }
 
@@ -453,7 +455,8 @@ export function getUnclassifiedFiles(): Promise<FileItem[]> {
 
 // ---- 과목 상세 ------------------------------------------------------------
 
-export type CourseItem = { title: string; kind: string; html_url: string | null }
+// id: 강의안 항목 id(내 필기 붙이기), notes: 이 항목에 붙인 내 필기(11/19)
+export type CourseItem = { id: string | null; title: string; kind: string; html_url: string | null; notes: FileItem[] }
 
 export type CourseAssignment = {
   id: string
@@ -469,6 +472,21 @@ export type CourseAssignment = {
   missing: boolean
   submitted: boolean
   files: FileItem[]
+  week_no: number | null // 마감일이 학기 몇 주차인지(11/19)
+  attached: FileItem[] // 내가 붙인 파일(eClass 제출 파일 files와 따로, 11/19)
+}
+
+// 과목 화면의 주차(11/19 4번 묶음): 기간(한국 날짜), 이번 주, 시험 주(이름 규칙으로 추정)
+export type CourseWeek = {
+  week_no: number
+  module_names: string[]
+  items: CourseItem[]
+  files: FileItem[]
+  start_date: string | null
+  end_date: string | null
+  is_current: boolean
+  exam: string | null
+  exam_reason: string | null
 }
 
 export type CourseDetail = {
@@ -487,12 +505,8 @@ export type CourseDetail = {
   details_synced: boolean
   upload_count: number
   current_term_year: number | null
-  weeks: {
-    week_no: number
-    module_names: string[]
-    items: CourseItem[]
-    files: FileItem[]
-  }[]
+  today: string | null // 서버가 본 오늘(한국 날짜)
+  weeks: CourseWeek[]
   sections: { name: string; items: CourseItem[] }[]
   unweeked_files: FileItem[]
   assignments: CourseAssignment[]
@@ -643,7 +657,7 @@ async function putBlob(pathname: string, file: File, multipart: boolean): Promis
 export async function uploadViaBlob(
   files: { file: File; path: string; placement?: Placement }[],
   userId: string,
-  courseId?: string,
+  target?: string | UploadTarget,
 ): Promise<{ results: UploadResult[] }> {
   const items = []
   for (const { file, path, placement } of files) {
@@ -658,7 +672,7 @@ export async function uploadViaBlob(
       placement: placement ?? null,
     })
   }
-  return fetchJson('/api/files/register', jsonInit('POST', { items, course_id: courseId ?? null }))
+  return fetchJson('/api/files/register', jsonInit('POST', { items, ...targetFields(target) }))
 }
 
 // --- 검색(11/16, M3 자료 탐색 성공률·시간) ---
@@ -1147,6 +1161,31 @@ export type QualityMetrics = {
 
 export function getQualityMetrics(days: 7 | 30 | 90): Promise<QualityMetrics> {
   return fetchJson(`/api/metrics/quality?days=${days}`)
+}
+
+// ---- 놓은 자리로 올리기·내 파일 붙이기(11/19 4번 묶음) ----------------------------------------
+
+// 올릴 때 정한 자리. courseId만: 과목 카드(주차는 서버가 찾음). courseId + week: 과목 화면 주차 칸(그대로 고정).
+// date(YYYY-MM-DD, 한국 날짜): 달력 날짜 칸(과목은 자동 분류, 주차는 그 날짜의 학기 주차). date는 courseId와 함께 쓰지 않는다
+export type UploadTarget = { courseId?: string | null; week?: number | null; date?: string | null }
+
+function targetFields(target?: string | UploadTarget): { course_id: string | null; week_no: number | null; drop_date: string | null } {
+  const t: UploadTarget = typeof target === 'string' ? { courseId: target } : (target ?? {})
+  return { course_id: t.courseId || null, week_no: t.courseId && t.week != null ? t.week : null, drop_date: t.date || null }
+}
+
+// 내 필기를 강의안 항목에 붙이기(null이면 떼기). 붙이면 서버가 파일을 그 항목의 과목·주차로 옮긴다
+export function setNoteItem(fileId: string, moduleItemId: string | null): Promise<FileItem> {
+  return fetchJson(`/api/files/${fileId}/module-item`, jsonInit('PUT', { module_item_id: moduleItemId }))
+}
+
+// 과제에 내 파일 붙이기·떼기(eClass 제출물과 따로 '내가 붙인 파일')
+export function attachToAssignment(assignmentId: string, fileId: string): Promise<FileItem> {
+  return fetchJson(`/api/assignments/${assignmentId}/files`, jsonInit('POST', { file_id: fileId }))
+}
+
+export async function detachFromAssignment(assignmentId: string, fileId: string): Promise<void> {
+  await fetchJson<unknown>(`/api/assignments/${assignmentId}/files/${fileId}`, { method: 'DELETE' })
 }
 
 // ---- 11/19 4번 묶음: 홈 달력 일정·과목 줄 ------------------------------------------------

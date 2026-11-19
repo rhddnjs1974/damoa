@@ -3,24 +3,32 @@
 GET /api/terms  학기(최근 학기 먼저) → 과목. 연도를 모르는 학기("기본 학기")와 학기 없는 과목은 맨 뒤.
 과목마다 과제·주차 개수와, 과제·주차를 한 번이라도 가져왔는지(details_synced)를 함께 준다.
 details_synced가 False면 개수 0은 "없음"이 아니라 "아직 안 가져옴"이다(이번 학기만 동기화한 경우).
+
+GET /api/courses/{id}  과목 화면(11/19 4번 묶음, 결정 6: 주차 화면이 첫 화면). 주차마다 기간·이번 주·시험 주
+(이름 규칙, services/course_weeks.py), eClass 항목과 항목에 붙인 내 필기, 내 파일. 과제마다 마감 주차와 내가 붙인 파일.
+PUT    /api/files/{id}/module-item              내 필기를 강의안 항목에 붙이기·떼기(팀원 피드백 6-3)
+POST   /api/assignments/{id}/files              과제에 내 파일 붙이기(팀원 피드백 6-2)
+DELETE /api/assignments/{id}/files/{file_id}    떼기
 """
 
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_lms
 from app.api.files import FileOut, file_out
 from app.db import get_session
+from app.domain.classify.loader import term_windows
 from app.domain.models import (
     Assignment,
+    AssignmentFile,
     Course,
     CourseModule,
     File,
@@ -36,6 +44,22 @@ from app.domain.models import (
     utcnow,
 )
 from app.domain.normalize import UNKNOWN_TERM_SORT_KEY, pick_current_term
+from app.domain.normalize.term import MAX_WEEK_NO
+from app.domain.services.attachments import (
+    AttachError,
+    attach_to_assignment,
+    attach_to_item,
+    detach_from_assignment,
+    detach_from_item,
+)
+from app.domain.services.course_weeks import (
+    default_week_count,
+    exam_label,
+    today_kst,
+    week_of_moment,
+    week_range,
+    week_start_of,
+)
 from app.domain.services.submissions import is_submitted
 from app.domain.services.timeline import credit_of, is_restricted, term_label
 
@@ -161,9 +185,15 @@ def list_terms(
 
 
 class ItemOut(BaseModel):
+    id: uuid.UUID | None = None  # 강의안 항목 id(내 필기 붙이기에 씀)
     title: str
     kind: str
     html_url: str | None = None  # eClass에서 열기(서명 없는 화면 주소)
+    notes: list[FileOut] = []  # 이 항목에 붙인 내 필기(11/19). 주차의 files에는 다시 넣지 않는다
+
+
+# 데이터가 없어도 그리는 주차 뒤로, 과제 마감만으로 주차 칸을 만드는 상한(학기 한참 뒤 마감 과제가 주차를 늘리지 않게)
+MAX_ASSIGNMENT_WEEK = 20
 
 
 class WeekOut(BaseModel):
@@ -171,6 +201,12 @@ class WeekOut(BaseModel):
     module_names: list[str]
     items: list[ItemOut]
     files: list[FileOut]
+    # 11/19 4번 묶음: 기간(한국 날짜, 그 주 월~일. 학기 기준일을 모르면 없음), 이번 주, 시험 주(이름 규칙으로 추정)
+    start_date: date | None = None
+    end_date: date | None = None
+    is_current: bool = False
+    exam: str | None = None  # '중간고사' / '기말고사'
+    exam_reason: str | None = None  # 어디서 그렇게 봤는지(예: "과제 '중간고사' 마감")
 
 
 class SectionOut(BaseModel):
@@ -195,6 +231,8 @@ class AssignmentOut(BaseModel):
     missing: bool = False
     submitted: bool = False  # 낸 과제인지(채점만 되고 낸 적 없는 것은 아님, submissions.is_submitted)
     files: list[FileOut] = []
+    week_no: int | None = None  # 마감일이 학기 몇 주차인지(11/19, 학기 기준일을 모르거나 마감이 없으면 없음)
+    attached: list[FileOut] = []  # 내가 붙인 파일(11/19, eClass 제출 파일 files와 따로)
 
 
 class CourseDetailOut(BaseModel):
@@ -214,6 +252,7 @@ class CourseDetailOut(BaseModel):
     details_synced: bool = True
     upload_count: int = 0
     current_term_year: int | None = None  # 'N년 전' 계산용(이번 학기의 연도)
+    today: date | None = None  # 서버가 본 오늘(한국 날짜). 화면이 '이번 주'·마감 지남을 같은 기준으로 본다
     weeks: list[WeekOut]
     sections: list[SectionOut]
     unweeked_files: list[FileOut]
@@ -234,14 +273,33 @@ def course_detail(
     terms = session.scalars(sa.select(Term).where(Term.user_id == user.id)).all()
     current = pick_current_term([(t.id, t.start_at, t.end_at, t.sort_key) for t in terms], utcnow())
 
+    now = utcnow()
+    today = today_kst(now)
+    window = term_windows(list(terms)).get(term.id) if term is not None else None
+    first_week = week_start_of(window)
     weeks: dict[int, WeekOut] = {}
 
     def week(no: int) -> WeekOut:
         if no not in weeks:
-            weeks[no] = WeekOut(week_no=no, module_names=[], items=[], files=[])
+            span = week_range(first_week, no)
+            weeks[no] = WeekOut(
+                week_no=no, module_names=[], items=[], files=[],
+                start_date=span.start if span else None, end_date=span.end if span else None,
+                is_current=span is not None and span.start <= today <= span.end,
+            )
         return weeks[no]
 
+    def mark_exam(no: int | None, text: str, reason: str) -> None:
+        label = exam_label(text)
+        if label is not None and no is not None and no in weeks and weeks[no].exam is None:
+            weeks[no].exam, weeks[no].exam_reason = label, reason
+
+    # 학기 기준일을 알면 데이터가 없어도 정규 학기 16주(계절학기 8주)를 그린다(주차 칸에 바로 놓을 수 있게)
+    for no in range(1, default_week_count(term.season if term is not None else None, first_week) + 1):
+        week(no)
+
     sections: list[SectionOut] = []
+    item_outs: dict[uuid.UUID, ItemOut] = {}
     modules = session.scalars(
         sa.select(CourseModule).where(CourseModule.course_id == course.id).order_by(CourseModule.position)
     ).all()
@@ -251,12 +309,15 @@ def course_detail(
         ).all()
         if module.week_no is not None:
             week(module.week_no).module_names.append(module.name)
+            mark_exam(module.week_no, module.name, f"주차 이름 '{module.name}'")
         loose: list[ItemOut] = []
         for item in items:
-            out = ItemOut(title=item.title, kind=str(item.kind), html_url=item.html_url)
+            out = ItemOut(id=item.id, title=item.title, kind=str(item.kind), html_url=item.html_url)
+            item_outs[item.id] = out
             target = item.week_no if item.week_no is not None else module.week_no
             if target is not None:
                 week(target).items.append(out)
+                mark_exam(target, item.title, f"항목 '{item.title}'")
             else:
                 loose.append(out)
         if module.week_no is None and loose:
@@ -273,6 +334,28 @@ def course_detail(
             )
         ).all()
     }
+    due_week = {a.id: week_of_moment(first_week, a.due_at) for a in assignments}
+    for a in assignments:
+        no = due_week[a.id]
+        if no is not None and no <= MAX_ASSIGNMENT_WEEK:
+            week(no)
+            mark_exam(no, a.title, f"과제 '{a.title}' 마감")
+    # 과제에 내가 붙인 파일(11/19). 옛 판이 된 파일은 화면에서만 거른다(연결은 지우지 않음)
+    attached: dict[uuid.UUID, list[FileOut]] = {}
+    if assignments:
+        rows = session.execute(
+            sa.select(AssignmentFile.assignment_id, File)
+            .join(File, File.id == AssignmentFile.file_id)
+            .where(
+                AssignmentFile.assignment_id.in_([a.id for a in assignments]),
+                AssignmentFile.user_id == user.id,
+                File.user_id == user.id,
+                File.superseded_by_id.is_(None),
+            )
+            .order_by(File.filename)
+        ).all()
+        for assignment_id, f in rows:
+            attached.setdefault(assignment_id, []).append(file_out(session, f))
     # 제출물에 붙은 파일은 그 과제 아래에 보인다(주차 목록에는 내가 올린 자료만)
     files_of_sub: dict[uuid.UUID, list[FileOut]] = {}
     linked: set[uuid.UUID] = set()
@@ -307,7 +390,10 @@ def course_detail(
         if file.id in linked or file.id in orphans:
             continue
         upload_count += file.origin != FileOrigin.LMS_SUBMISSION
-        if file.week_no is not None:
+        if file.module_item_id is not None and file.module_item_id in item_outs:
+            # 강의안 항목에 붙인 내 필기는 그 항목 바로 아래에(주차 칸에 한 번 더 넣지 않는다)
+            item_outs[file.module_item_id].notes.append(file_out(session, file))
+        elif file.week_no is not None:
             week(file.week_no).files.append(file_out(session, file))
         else:
             unweeked.append(file_out(session, file))
@@ -333,6 +419,7 @@ def course_detail(
         details_synced=details_synced,
         upload_count=upload_count,
         current_term_year=next((t.year for t in terms if t.id == current), None),
+        today=today,
         weeks=[weeks[k] for k in sorted(weeks)],
         sections=sections,
         unweeked_files=unweeked,
@@ -351,7 +438,79 @@ def course_detail(
                 missing=bool(subs[a.id].missing) if a.id in subs else False,
                 submitted=is_submitted(subs.get(a.id)),
                 files=files_of_sub.get(subs[a.id].id, []) if a.id in subs else [],
+                week_no=due_week[a.id] if due_week[a.id] is not None and due_week[a.id] <= MAX_WEEK_NO else None,
+                attached=attached.get(a.id, []),
             )
             for a in assignments
         ],
     )
+
+
+# ---------------------------------------------------------------------------
+# 내 파일 붙이기(11/19 4번 묶음): 강의안 항목에 내 필기, 과제에 내 파일. 본인 것끼리만
+# ---------------------------------------------------------------------------
+
+
+def _attach_error(exc: AttachError) -> HTTPException:
+    code = status.HTTP_404_NOT_FOUND if exc.not_found else status.HTTP_400_BAD_REQUEST
+    return HTTPException(status_code=code, detail={"message": str(exc)})
+
+
+class ItemAttachIn(BaseModel):
+    module_item_id: uuid.UUID | None  # None이면 뗀다
+
+
+@router.put("/files/{file_id}/module-item", response_model=FileOut)
+def set_module_item(
+    file_id: uuid.UUID,
+    body: ItemAttachIn,
+    session: Session = Depends(get_session),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
+) -> FileOut:
+    """내 필기를 강의안 항목에 붙인다. 파일은 그 항목의 과목·주차로 옮긴다(자동 분류 기록이 있으면 확정·고침으로 남음)."""
+    user, _ = lms
+    try:
+        if body.module_item_id is None:
+            file = detach_from_item(session, user, file_id)
+        else:
+            file = attach_to_item(session, user, file_id, body.module_item_id)
+    except AttachError as exc:
+        raise _attach_error(exc) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": str(exc)}) from None
+    return file_out(session, file)
+
+
+class AssignmentAttachIn(BaseModel):
+    file_id: uuid.UUID
+
+
+@router.post("/assignments/{assignment_id}/files", response_model=FileOut, status_code=status.HTTP_201_CREATED)
+def attach_assignment_file(
+    assignment_id: uuid.UUID,
+    body: AssignmentAttachIn,
+    session: Session = Depends(get_session),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
+) -> FileOut:
+    """과제에 내 파일을 붙인다. 파일 자리(과목·주차)는 바꾸지 않는다. 이미 붙어 있으면 그대로."""
+    user, _ = lms
+    try:
+        file = attach_to_assignment(session, user, body.file_id, assignment_id)
+    except AttachError as exc:
+        raise _attach_error(exc) from None
+    return file_out(session, file)
+
+
+@router.delete("/assignments/{assignment_id}/files/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
+def detach_assignment_file(
+    assignment_id: uuid.UUID,
+    file_id: uuid.UUID,
+    session: Session = Depends(get_session),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
+) -> Response:
+    user, _ = lms
+    try:
+        detach_from_assignment(session, user, file_id, assignment_id)
+    except AttachError as exc:
+        raise _attach_error(exc) from None
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

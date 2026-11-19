@@ -79,7 +79,11 @@ function Maker({ menu }: { menu: Menu }) {
     const source = params.get('source')
     return new Set(source && /^file:[\w-]+$/.test(source) ? [source] : [])
   })
-  const [notes, setNotes] = useState<Set<string>>(new Set())
+  // 과목 화면 강의안 항목의 '강의안-필기 교차분석'(11/19 4번 묶음): 붙인 필기를 '내 필기' 쪽에 미리 고른다(notes=file:<id>)
+  const [notes, setNotes] = useState<Set<string>>(() => {
+    const note = params.get('notes')
+    return new Set(menu === 'compare' && note && /^file:[\w-]+$/.test(note) ? [note] : [])
+  })
   const [count, setCount] = useState<number | null>(null)
   const sources = useQuery({
     queryKey: ['ai-sources', courseId, weekFrom, weekTo],
@@ -305,8 +309,11 @@ function ToolPage() {
         잘 맞는 경우: {info.fits} · 결과: {info.output}
       </p>
       <div className="tool-layout">
-        {/* 주소의 과목·주차·파일이 바뀌면('이 필기로 만들기') 다시 그려 미리 고른다 */}
-        <Maker key={`${menu}?${params.get('course') ?? ''}|${params.get('week') ?? ''}|${params.get('source') ?? ''}`} menu={menu} />
+        {/* 주소의 과목·주차·파일·필기가 바뀌면('이 필기로 만들기', 강의안 항목의 교차분석) 다시 그려 미리 고른다 */}
+        <Maker
+          key={`${menu}?${params.get('course') ?? ''}|${params.get('week') ?? ''}|${params.get('source') ?? ''}|${params.get('notes') ?? ''}`}
+          menu={menu}
+        />
         <Recent tools={tools} />
       </div>
     </div>
