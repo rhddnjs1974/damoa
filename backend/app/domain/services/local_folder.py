@@ -22,7 +22,7 @@ from typing import Literal
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from app.domain.classify import BatchFile, Suggestion, classify_batch, load_candidates
+from app.domain.classify import BatchFile, Suggestion, classify_batch, load_candidates, load_prior_files
 from app.domain.models import File, FileOrigin, User, utcnow
 from app.domain.services.uploads import _file_date, clean_filename, folder_of
 
@@ -107,7 +107,10 @@ def preview(session: Session, user: User, items: Sequence[PreviewItem], now: dat
                   folder_of(i.path), max(0, i.size))
         for i in items
     ]
-    suggestions = classify_batch(batch, candidates, tfidf) if items else []
+    # 올리기와 같은 근거: 이미 과목에 넣어 둔 내 파일 중 수정 시각이 가깝거나 이름 꼴이 같은 것(11/19).
+    # 고른 폴더에서 '이미 있음'으로 나온 파일도 다모아에 있는 파일이라 여기서 근거가 된다(폴더 경로는 저장하지 않으므로 시각·이름으로)
+    prior = load_prior_files(session, user.id, batch)
+    suggestions = classify_batch(batch, candidates, tfidf, prior) if items else []
 
     out: list[PreviewResult] = []
     for i, s in zip(items, suggestions, strict=True):

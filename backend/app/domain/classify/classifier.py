@@ -9,6 +9,8 @@
 5. 파일 날짜가 그 과목 학기 기간 안 / 그 과목 과제 마감 근처
 날짜 신호(5)는 다른 근거가 있을 때만 더한다. 날짜만으로는 같은 학기 과목 여럿을 구분할 수 없다.
 6. 같이 올린 파일(classify_batch): 분류 못 한 파일은 같은 묶음에서 확신 있게 넣은 파일을 따른다(조건은 아래)
+7. 이전에 넣어 둔 내 파일(apply_prior_context): 그래도 못 넣은 파일은 이미 과목에 있는 내 파일 중 이름 꼴이 같거나
+   수정 시각이 가까운 파일을 따른다(조건은 아래)
 
 주차: 파일 이름의 "N주차" → 맞은 eClass 항목의 주차 → 맞은 과제 마감일 → 파일 날짜의 학기 주차 순.
 점수가 THRESHOLD보다 낮으면 분류하지 않는다(사용자가 직접 넣는다. 그것도 수정으로 센다).
@@ -498,14 +500,25 @@ class BatchFile:
     size: int | None = None  # 파일 크기(바이트)
 
 
+@dataclass(frozen=True)
+class PriorFile:
+    """이미 과목에 들어 있는 내 파일(이전 요청에서 올린 것). 폴더 경로는 저장하지 않으므로 이름과 수정 시각만 쓴다."""
+
+    filename: str
+    file_date: datetime | None  # 브라우저가 알려 준 수정 시각. 모르면 None(시각 근거에 쓰지 않음)
+    course_id: uuid.UUID
+
+
 def classify_batch(
     files: Sequence[BatchFile],
     candidates: Sequence[CourseCandidate],
     tfidf: TfIdf | None = None,
+    prior: Sequence[PriorFile] = (),
 ) -> list[Suggestion]:
-    """한 번에 올린 파일 묶음을 분류한다. 먼저 하나씩 분류하고, 묶음 근거를 더한다."""
+    """한 번에 올린 파일 묶음을 분류한다. 먼저 하나씩 분류하고, 묶음 근거를 더한 뒤, 이전에 넣어 둔 내 파일 근거를 더한다."""
     results = [classify(f.filename, f.text, f.file_date, candidates, tfidf, f.folder, f.size) for f in files]
-    return apply_batch_context(files, results, candidates)
+    results = apply_batch_context(files, results, candidates)
+    return apply_prior_context(files, results, candidates, prior) if prior else results
 
 
 def apply_batch_context(
@@ -566,6 +579,95 @@ def apply_batch_context(
             confidence=BATCH_CONFIDENCE,
             score=r.score,
             reasons=[reason],
+            week_reason=week_reason,
+            ranking=r.ranking,
+        )
+    return out
+
+
+# 이전에 넣어 둔 내 파일(다른 요청에서 올려 이미 과목이 정해진 파일). 같은 요청 안의 묶음 근거로도 못 넣은 파일에만 쓴다.
+# 11/19 내 파일 dev 실측(쓰면서, 246개, 이전 정답 120·틀림 12): 수정 시각 근거를 가까운 파일 1개로도 쓰면 5·10·30·60분
+# 모두 틀림 13(같은 학기 다른 과목 파일이 3분 차이로 있었음). 2개 이상이 모두 한 과목일 때만 쓰면 60분에서 정답 171·틀림 12.
+# 180분은 정답 180·틀림 12였지만, 평가는 과목당 40개만 뽑아 실제보다 파일이 성기므로 같은 요청 안 묶음 근거(BATCH_NEAR)와 같은 60분으로 둔다
+PRIOR_NEAR = BATCH_NEAR
+PRIOR_MIN_NEAR = 2
+PRIOR_CONFIDENCE = BATCH_CONFIDENCE
+PRIOR_SKELETON_MIN_LETTERS = 3  # 이름 꼴에서 숫자를 뺀 글자가 이보다 적으면('Q1' → 'q') 꼴로 보지 않는다
+# 카메라·캡처·메신저가 붙이는 이름. 어느 과목 파일이든 이 꼴이라 과목 근거가 못 된다
+_SKELETON_STOPWORDS = frozenset(
+    "img image dsc dscn pxl photo pic picture scan scanned screenshot screen shot capture kakaotalk mov vid video "
+    "스크린샷 캡처 사진 제목 없음 새 문서 untitled document copy 복사본".split()
+)
+
+
+def name_skeleton(filename: str) -> str | None:
+    """번호만 바뀌는 연작 파일의 이름 꼴. "Lab3_clustering.ipynb" → "lab# clustering".
+
+    숫자가 없거나, 숫자를 뺀 글자가 짧거나, 흔한 말과 번호뿐인 이름("HW3", "3주차", "과제 1")이나
+    카메라·캡처 이름("IMG_1234")이면 None. 어느 과목에나 있을 수 있는 꼴이라서다.
+    """
+    stem = normalize(PurePath(filename).stem)
+    if not re.search(r"\d", stem) or _is_generic_title(stem):
+        return None
+    words = stem.split()
+    letters = [re.sub(r"\d+", "", w) for w in words]
+    if sum(len(w) for w in letters) < PRIOR_SKELETON_MIN_LETTERS:
+        return None
+    if all(not w or w in _SKELETON_STOPWORDS for w in letters):
+        return None
+    return " ".join(re.sub(r"\d+", "#", w) for w in words)
+
+
+def apply_prior_context(
+    files: Sequence[BatchFile],
+    results: Sequence[Suggestion],
+    candidates: Sequence[CourseCandidate],
+    prior: Sequence[PriorFile],
+) -> list[Suggestion]:
+    """분류 못 한 파일을 이전에 넣어 둔 내 파일 근거로 넣는다(같은 요청 밖, 이미 과목이 정해진 파일).
+
+    - 이름 꼴이 같은 내 파일(번호만 다른 연작: "Lab3_clustering" ~ "Lab5_clustering")이 모두 한 과목이면 그 과목
+    - 수정 시각이 PRIOR_NEAR 이내인 내 파일이 PRIOR_MIN_NEAR개 이상이고 모두 한 과목이면 그 과목
+    두 근거가 서로 다른 과목을 가리키거나, 한 근거 안에서 과목이 갈리면 넣지 않는다.
+    폴더 경로는 저장하지 않으므로(docs/classification.md 흐름 1) 이전 파일과의 폴더 비교는 하지 않는다.
+    """
+    by_id = {c.id: c for c in candidates}
+    usable = [p for p in prior if p.course_id in by_id]
+    if not usable:
+        return list(results)
+    skeletons = [name_skeleton(p.filename) for p in usable]
+    out = list(results)
+    for i, (f, r) in enumerate(zip(files, results, strict=True)):
+        if r.course_id is not None:
+            continue
+        key = name_skeleton(f.filename)
+        same_shape = [p for p, k in zip(usable, skeletons, strict=True) if key is not None and k == key]
+        near = [p for p in usable if p.file_date is not None and abs(p.file_date - f.file_date) <= PRIOR_NEAR]
+        if len(near) < PRIOR_MIN_NEAR:
+            near = []
+        shape_courses = {p.course_id for p in same_shape}
+        near_courses = {p.course_id for p in near}
+        if len(shape_courses | near_courses) != 1:
+            continue  # 근거가 없거나, 과목이 갈린다
+        course = by_id[next(iter(shape_courses | near_courses))]
+        reasons: list[str] = []
+        if same_shape:
+            more = f" 등 {len(same_shape)}개" if len(same_shape) > 1 else ""
+            reasons.append(f"이름 꼴이 같은 내 파일 '{same_shape[0].filename}'{more}이(가) {course.name}에 있어 함께 넣었습니다")
+        if near:
+            closest = min(near, key=lambda p: abs(p.file_date - f.file_date))  # type: ignore[operator]
+            gap = round(abs(closest.file_date - f.file_date).total_seconds() / 60)  # type: ignore[operator]
+            more = f" 등 {len(near)}개" if len(near) > 1 else ""
+            when = f"수정 시각이 {gap}분 차이인" if gap else "수정 시각이 같은"
+            reasons.append(f"{when} 내 파일 '{closest.filename}'{more}이(가) {course.name}에 있어 함께 넣었습니다")
+        week, week_reason = _pick_week(PurePath(f.filename).stem, course, _Score(), f.file_date, split_folder(f.folder))
+        out[i] = Suggestion(
+            course_id=course.id,
+            course_name=course.name,
+            week_no=week,
+            confidence=PRIOR_CONFIDENCE,
+            score=r.score,
+            reasons=reasons,
             week_reason=week_reason,
             ranking=r.ranking,
         )

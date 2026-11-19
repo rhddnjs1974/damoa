@@ -6,16 +6,29 @@ import html
 import re
 import uuid
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from app.domain.classify.classifier import AssignmentRef, CourseCandidate, ItemRef, SubmissionRef, derive_aliases
+from app.domain.classify.classifier import (
+    BATCH_ANCHOR_CONFIDENCE,
+    PRIOR_NEAR,
+    AssignmentRef,
+    BatchFile,
+    CourseCandidate,
+    ItemRef,
+    PriorFile,
+    SubmissionRef,
+    derive_aliases,
+    name_skeleton,
+)
 from app.domain.classify.similarity import TfIdf, join_texts
 from app.domain.models import (
     Assignment,
+    ClassificationEvent,
     Course,
     CourseModule,
     File,
@@ -203,3 +216,61 @@ def load_candidates(
         )
     derive_aliases(candidates)
     return candidates, TfIdf({str(c.id): c.profile_text for c in candidates})
+
+
+def load_prior_files(session: Session, user_id: uuid.UUID, files: Sequence[BatchFile]) -> list[PriorFile]:
+    """이번에 올리는 파일과 이어질 수 있는, 이미 과목이 정해진 내 파일(apply_prior_context의 근거).
+
+    - 직접 올린 파일 중 지금 판(옛 판·백업본 제외)이고 과목이 있는 것
+    - 이번 파일과 수정 시각이 PRIOR_NEAR 이내이거나 이름 꼴(name_skeleton)이 같은 것만 돌려준다
+    - 자동 분류만 되고 아직 사용자가 손대지 않은 파일은 확신도가 BATCH_ANCHOR_CONFIDENCE 이상일 때만 쓴다.
+      묶음·이전 파일 근거로만 넣은 파일(확신 0.4)이 다시 근거가 되어 틀린 자리가 번지지 않게 한다.
+      분류 기록이 없는 파일(과목 카드에 직접 놓음)과 사용자가 확정·고친 파일은 그대로 쓴다.
+    """
+    if not files:
+        return []
+    keys = {k for f in files if (k := name_skeleton(f.filename)) is not None}
+    dates = [f.file_date for f in files]
+    lo, hi = min(dates) - PRIOR_NEAR, max(dates) + PRIOR_NEAR
+    rows = session.execute(
+        sa.select(File.id, File.filename, File.modified_at, File.course_id).where(
+            File.user_id == user_id,
+            File.origin == FileOrigin.USER_UPLOAD,
+            File.course_id.is_not(None),
+            File.superseded_by_id.is_(None),
+        )
+    ).all()
+
+    def related(filename: str, modified_at: datetime | None) -> bool:
+        if modified_at is not None:
+            when = modified_at if modified_at.tzinfo is not None else modified_at.replace(tzinfo=UTC)
+            if lo <= when <= hi and any(abs(when - d) <= PRIOR_NEAR for d in dates):
+                return True
+        return bool(keys) and name_skeleton(filename) in keys
+
+    picked = [r for r in rows if related(r.filename, r.modified_at)]
+    if not picked:
+        return []
+    latest: dict[uuid.UUID, ClassificationEvent] = {}
+    ids = [r.id for r in picked]
+    for start in range(0, len(ids), 500):
+        for event in session.scalars(
+            sa.select(ClassificationEvent)
+            .where(ClassificationEvent.file_id.in_(ids[start : start + 500]))
+            .order_by(ClassificationEvent.created_at)
+        ).all():
+            latest[event.file_id] = event  # type: ignore[index]  # 나중 기록이 덮어쓴다
+    out: list[PriorFile] = []
+    for r in picked:
+        event = latest.get(r.id)
+        trusted = (
+            event is None
+            or event.decided_at is not None
+            or (event.confidence is not None and event.confidence >= BATCH_ANCHOR_CONFIDENCE)
+        )
+        if trusted:
+            when = r.modified_at
+            if when is not None and when.tzinfo is None:
+                when = when.replace(tzinfo=UTC)
+            out.append(PriorFile(r.filename, when, r.course_id))
+    return out

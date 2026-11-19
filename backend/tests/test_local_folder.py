@@ -57,6 +57,30 @@ def test_preview_marks_same_version_and_new_without_storing_anything(
     assert _counts(session) == before  # 파일·본문·분류 기록·행동 기록 모두 그대로
 
 
+def test_preview_uses_my_earlier_files_like_upload(
+    api: TestClient, session: Session, courses: dict[str, Course]  # noqa: F811
+) -> None:
+    """11/19 후보 24: 후보 미리보기도 올리기와 같은 근거(이미 과목에 넣어 둔 내 파일)를 쓴다. 저장은 하지 않는다."""
+    upload(api, [("이산수학_3주차_필기.txt", "귀납법 정리".encode()), ("이산수학_4주차_필기.txt", "집합 정리".encode())],
+           [ms(2026, 9, 16)] * 2)
+    before = _counts(session)
+    [r] = api.post("/api/local/preview", json={"items": [item("p", "IMG_0001.jpg", b"\xff\xd8\xffphoto", path="폴더/IMG_0001.jpg")]}).json()["items"]
+    assert r["status"] == "new" and r["suggestion"]["course_id"] == str(courses["dm"].id)
+    [reason] = r["suggestion"]["reasons"]
+    assert reason.startswith("수정 시각이 같은 내 파일 '이산수학_") and reason.endswith("등 2개이(가) 이산수학 01분반에 있어 함께 넣었습니다")
+    assert _counts(session) == before
+
+    # 이름 꼴이 같은 파일(번호만 다름)도 근거가 된다. 수정 시각이 멀어도. 과목 카드에 직접 놓은 파일(분류 기록 없음)도 쓴다
+    res = api.post("/api/files", files=[("files", ("lab1_proof.jpg", b"\xff\xd8\xfflab1", "image/jpeg"))],
+                   data={"modified_at": [str(ms(2026, 9, 2))], "course_id": str(courses["ml"].id)})
+    assert res.status_code == 201, res.text
+    far = item("q", "lab2_proof.jpg", b"\xff\xd8\xfflab2")
+    far["modified_at"] = ms(2026, 11, 1)
+    [s] = api.post("/api/local/preview", json={"items": [far]}).json()["items"]
+    assert s["suggestion"]["course_id"] == str(courses["ml"].id)
+    assert s["suggestion"]["reasons"] == ["이름 꼴이 같은 내 파일 'lab1_proof.jpg'이(가) 머신러닝프로젝트 01분반에 있어 함께 넣었습니다"]
+
+
 def test_preview_checks_input(api: TestClient) -> None:  # noqa: F811
     bad = item("a", "a.txt", b"x")
     bad["sha256"] = "z" * 64
