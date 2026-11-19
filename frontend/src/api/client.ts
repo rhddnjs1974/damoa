@@ -384,6 +384,7 @@ export type SimilarFile = FileItem & {
   text_chars: number
   is_image: boolean
   superseded_at: string | null
+  supersede_kind?: 'version' | 'backup' | null // 옛 판이면 묶은 판(version) / 덮어쓴 판(backup)(11/19)
 }
 
 export type SimilarPair = {
@@ -399,7 +400,7 @@ export type DiffRow = { kind: 'same' | 'changed' | 'left' | 'right' | 'skip'; le
 
 export type Compare = { rows: DiffRow[]; same_ratio: number; left_chars: number; right_chars: number }
 
-export type ResolveAction = 'overwrite' | 'keep_both' | 'merge'
+export type ResolveAction = 'overwrite' | 'keep_both' | 'merge' | 'not_similar'
 
 export function getSimilar(): Promise<{ pairs: SimilarPair[]; backup_count: number }> {
   return fetchJson('/api/similar')
@@ -998,4 +999,22 @@ export type LocalPreview = {
 
 export function previewLocal(items: LocalPreviewItem[]): Promise<{ items: LocalPreview[] }> {
   return fetchJson('/api/local/preview', jsonInit('POST', { items }))
+}
+
+// --- 유사 파일 판단 검증·옛 판(11/19, 팀원 피드백 4-1, 4-3) ---
+
+// 과목 화면 '내 자료' 맨 아래 옛 판 칸: 묶은 판과 덮어쓴 판, 대신 남은 대표 파일
+export type OldVersion = SimilarFile & { kept_id: string; kept_filename: string }
+
+export function getCourseOldVersions(courseId: string): Promise<OldVersion[]> {
+  return fetchJson(`/api/courses/${courseId}/old-versions`)
+}
+
+// '비슷하지 않음'으로 처리한 쌍과 되돌리기
+export function getDismissedPairs(): Promise<SimilarPair[]> {
+  return fetchJson('/api/similar/dismissed')
+}
+
+export async function reopenPair(id: string): Promise<void> {
+  await fetchJson<unknown>(`/api/similar/${id}/reopen`, { method: 'POST' })
 }

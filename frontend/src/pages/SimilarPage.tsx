@@ -1,6 +1,7 @@
 // 유사 파일 정리함(11/16, 인수인계 9절 중복·버전 처리).
 // 올릴 때 묻지 않고 전부 저장했고, 같은 내용이거나 판만 다른 파일 쌍을 여기 모은다.
-// 쌍마다: 한쪽만 남기기(덮어쓰기, 다른 쪽은 백업함) / 버전으로 묶기(합치기) / 둘 다 남기기(이름 바꾸기).
+// 쌍마다: 한쪽만 남기기(덮어쓰기, 다른 쪽은 백업함) / 버전으로 묶기(합치기) / 둘 다 남기기(이름 바꾸기) /
+// 비슷하지 않음(11/19, 잘못 묶인 쌍. 파일은 그대로 두고 다시 묻지 않음, 맨 아래 칸에서 되돌림).
 // 아무것도 지우지 않는다. 좌우 비교는 뽑아 둔 본문을 줄 단위로 맞대어 보여 준다(그림은 그림 둘을 나란히).
 import { useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -8,7 +9,9 @@ import {
   comparePair,
   fileContentUrl,
   getBackups,
+  getDismissedPairs,
   getSimilar,
+  reopenPair,
   resolvePair,
   restoreFile,
   type ResolveAction,
@@ -48,6 +51,8 @@ function refreshAll(queryClient: QueryClient): Promise<unknown> {
     queryClient.invalidateQueries({ queryKey: ['similar-backups'] }),
     queryClient.invalidateQueries({ queryKey: ['terms'] }),
     queryClient.invalidateQueries({ queryKey: ['versions'] }),
+    queryClient.invalidateQueries({ queryKey: ['similar-dismissed'] }),
+    queryClient.invalidateQueries({ queryKey: ['old-versions'] }),
   ])
 }
 
@@ -220,9 +225,42 @@ function PairCard({ pair }: { pair: SimilarPair }) {
             </>
           )}
         </div>
+        <div className="similar-action-group">
+          <span className="muted">잘못 묶였으면(파일은 그대로, 다시 묻지 않음)</span>
+          <button type="button" disabled={busy} onClick={() => resolve.mutate({ action: 'not_similar' })}>
+            비슷하지 않음
+          </button>
+        </div>
       </div>
       {resolve.error && <p className="status status-error">{resolve.error.message}</p>}
     </li>
+  )
+}
+
+// '비슷하지 않음'으로 둔 쌍. 잘못 눌렀으면 다시 정리함에 올린다
+function Dismissed() {
+  const queryClient = useQueryClient()
+  const dismissed = useQuery({ queryKey: ['similar-dismissed'], queryFn: getDismissedPairs })
+  const reopen = useMutation({ mutationFn: reopenPair, onSuccess: () => refreshAll(queryClient) })
+  if (!dismissed.data || dismissed.data.length === 0) return null
+  return (
+    <details className="similar-dismissed">
+      <summary>비슷하지 않다고 한 쌍 {dismissed.data.length}개</summary>
+      <ul className="card backup-list">
+        {dismissed.data.map((p) => (
+          <li key={p.id}>
+            <div>
+              {p.a.filename} · {p.b.filename}
+              <div className="muted">{KIND_LABEL[p.kind](p.score)}</div>
+            </div>
+            <button type="button" disabled={reopen.isPending} onClick={() => reopen.mutate(p.id)}>
+              다시 정리함에
+            </button>
+          </li>
+        ))}
+      </ul>
+      {reopen.error && <p className="status status-error">{reopen.error.message}</p>}
+    </details>
   )
 }
 
@@ -273,8 +311,8 @@ function SimilarPage() {
       <h1>유사 파일 정리함</h1>
       <p className="lead">
         올릴 때는 묻지 않고 모두 저장했습니다. 내용이 같거나 판만 다른 파일을 모았으니 시간 날 때 정리하세요. 아무것도
-        지우지 않습니다. 덮어쓴 파일은 백업함에, 묶은 버전은 대표로 고른 파일 아래(과목 화면의 "이전 버전")에
-        남고 언제든 되살릴 수 있습니다.
+        지우지 않습니다. 덮어쓴 파일은 백업함에 남고, 덮어쓴 파일과 묶은 버전 모두 대표로 고른 파일 아래(과목
+        화면의 "옛 판")에서 언제든 되살릴 수 있습니다. 잘못 묶인 쌍은 "비슷하지 않음"을 누르면 다시 묻지 않습니다.
       </p>
       <div className="tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'pairs'} className={tab === 'pairs' ? 'active' : ''} onClick={() => setTab('pairs')}>
@@ -299,6 +337,7 @@ function SimilarPage() {
           ))}
         </ul>
       )}
+      {tab === 'pairs' && <Dismissed />}
     </div>
   )
 }

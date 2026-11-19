@@ -188,6 +188,7 @@ class SimilarResolution(StrEnum):
     OVERWRITE = "overwrite"  # 한쪽만 남기고 다른 쪽은 백업본으로
     KEEP_BOTH = "keep_both"  # 둘 다 남김(이름을 바꿀 수 있음)
     MERGE = "merge"  # 한 파일의 버전으로 묶음(최신 하나만 목록에 보임)
+    NOT_SIMILAR = "not_similar"  # 11/19: 비슷하지 않음(잘못 묶인 쌍). 파일은 그대로 두고 다시 제안하지 않는다
 
 
 class SupersedeKind(StrEnum):
