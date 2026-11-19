@@ -999,3 +999,69 @@ export type LocalPreview = {
 export function previewLocal(items: LocalPreviewItem[]): Promise<{ items: LocalPreview[] }> {
   return fetchJson('/api/local/preview', jsonInit('POST', { items }))
 }
+
+// ---------------------------------------------------------------------------
+// 관리자 지표: M2 자동 분류 수정률, M3 자료 탐색, M4 비용(11/19, 서비스 전체 집계만. 사람별 목록 없음)
+// ---------------------------------------------------------------------------
+
+export type ClassificationCount = {
+  files: number
+  auto_classified: number
+  decided: number
+  confirmed: number
+  corrected: number
+  users: number
+  correction_rate: number | null
+  correction_rate_of_decided: number | null
+}
+
+export type SearchGroup = {
+  tag: string | null
+  attempts: number
+  successes: number
+  success_rate: number | null
+  timed_attempts: number
+  median_ms: number | null
+  mean_ms: number | null
+  success_median_ms: number | null
+  success_mean_ms: number | null
+  rows: number
+  zero_result_rows: number
+  zero_result_rate: number | null
+  users: number
+  ranks: { rank: string; clicks: number }[]
+}
+
+export type CostWindow = {
+  start: string
+  end: string
+  calls: number
+  failed_calls: number
+  cost_usd: number
+  unknown_cost_calls: number
+  ai_users: number
+  active_users: number
+  cost_per_active_user: number | null
+  features: { feature: string; calls: number; cost_usd: number; unknown_cost_calls: number; users: number }[]
+}
+
+export type ServiceSummary = {
+  days: number
+  scope: 'all'
+  start: string
+  end: string
+  classification: {
+    total: ClassificationCount
+    rows: number
+    ways: { way: string; count: ClassificationCount }[]
+    weeks: { start: string; end: string; count: ClassificationCount }[]
+  }
+  search: { rows: number; users: number; groups: SearchGroup[] }
+  cost_period: CostWindow
+  cost_month: CostWindow
+  storage: { bytes: number; files: number; users: number }
+}
+
+export function getServiceSummary(days: 7 | 30 | 90): Promise<ServiceSummary> {
+  return fetchJson(`/api/metrics/summary?days=${days}&scope=all`)
+}

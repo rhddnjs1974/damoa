@@ -1,22 +1,10 @@
 // 홈 맨 위의 자료 올리기 막대(11/19 팀원 피드백: 판단 화면을 아래가 아니라 위로).
 // 놓거나 고르면 판단 창(DecisionPanel)이 열려 한 장씩 확인한다. 화면 어디에 놓아도 같다.
+// 자동 분류 수정률 한 줄은 11/19 관리자 지표 화면(/metrics)으로 옮겼다(계획 3번 묶음).
 import { useQuery } from '@tanstack/react-query'
 import { useRef, useState, type ChangeEvent, type DragEvent } from 'react'
-import { getClassificationMetric, getUnclassifiedFiles } from '../api/client.ts'
+import { getUnclassifiedFiles } from '../api/client.ts'
 import { useUpload } from '../upload/state.ts'
-
-// 이번 사용자 기준 자동 분류 수정률(M2). 관리자 지표 화면으로 옮기기 전까지 여기에 둔다(계획 3번 묶음)
-function MetricLine() {
-  const metric = useQuery({ queryKey: ['classification-metric'], queryFn: getClassificationMetric })
-  if (!metric.data || metric.data.total === 0) return null
-  const m = metric.data
-  const rate = m.correction_rate === null ? '-' : `${Math.round(m.correction_rate * 100)}%`
-  return (
-    <p className="metric-line">
-      자동 분류 수정률 <strong>{rate}</strong> (분류한 파일 {m.total}개 중 사용자가 고친 것 {m.corrected}개, 확정 {m.confirmed}개)
-    </p>
-  )
-}
 
 function UploadDrop() {
   const { busy, progress, decisions, setPanelOpen, dropFrom, pick } = useUpload()
@@ -79,7 +67,6 @@ function UploadDrop() {
             방금 정리한 파일 {decided}개 보기
           </button>
         )}
-        <MetricLine />
       </div>
     </section>
   )

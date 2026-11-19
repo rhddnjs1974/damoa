@@ -124,7 +124,7 @@ flowchart LR
 | 지표 | 무엇을 기록하나 | 저장 위치(테이블) | 기록하는 코드 |
 |---|---|---|---|
 | M1 동기화 정확도 | 동기화 1회마다 가져온 과목·과제·제출물·모듈 개수, 오류. 사람이 eClass 화면에서 직접 센 값을 함께 저장해 비교 | `sync_runs` | `app/domain/services/lms_sync.py` (구현됨) |
-| M2 자동 분류 정확도 | 업로드 파일마다 시스템이 제안한 과목·주차, 방법·신뢰도, 사용자가 최종 확정한 과목·주차와 수락 여부 | `classification_events` | 업로드 때 제안 기록, 사용자가 고치거나 확정할 때 확정값 기록(`app/domain/services/uploads.py`). 수정률 계산 `classification_summary`, API `GET /api/metrics/classification` (11/14 구현) |
+| M2 자동 분류 정확도 | 업로드 파일마다 시스템이 제안한 과목·주차, 방법·신뢰도, 사용자가 최종 확정한 과목·주차와 수락 여부 | `classification_events` | 업로드 때 제안 기록, 사용자가 고치거나 확정할 때 확정값 기록(`app/domain/services/uploads.py`). 수정률 계산 `classification_summary`, API `GET /api/metrics/classification` (11/14 구현). 서비스 전체 집계는 관리자 지표 화면 `GET /api/metrics/summary`(11/19, `service_metrics.py`, M3·M4 함께) |
 | M3 검색 성공률·소요 시간 | 검색어, 결과 수, 클릭한 결과, 시작·종료 시각과 소요 시간, 성공 여부, 실험 구분 태그(예: 구글 드라이브 비교 실험) | `search_events` | `app/domain/services/metrics.py`의 기록 함수(구현됨). 검색 기능 자체는 예정 |
 | M4 운영 비용 | AI 호출마다 기능 이름, 제공사·모델, 입력·출력 토큰, 비용, 지연 시간, 성공 여부. 저장 용량 비용은 업로드 파일 크기 합(`files.size_bytes`)으로 계산 | `ai_usage_logs`, `files` | `app/integrations/llm/`이 토큰 수를 돌려주고 단가로 비용을 계산하며, `app/domain/services/ai_usage.py`의 `call_llm`이 저장(integrations는 DB를 쓰지 않으므로). LLM 호출은 `call_llm`만 하도록 테스트가 강제 |
 | (공통) 일반 사용 로그 | 화면·기능 사용 이벤트 | `event_logs` | `app/domain/services/` |

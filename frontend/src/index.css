@@ -3311,3 +3311,13 @@ button.danger {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* 관리자 지표 M2·M3·M4(11/19): 열이 많은 표는 좁은 화면에서 가로로 밀어 본다 */
+.metric-scroll {
+  overflow-x: auto;
+  margin-bottom: 12px;
+}
+
+.metric-scroll .metric-table {
+  min-width: 560px;
+}

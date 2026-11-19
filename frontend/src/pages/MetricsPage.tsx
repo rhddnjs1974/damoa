@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { getReuseMetric, type Me, type ReuseBehavior, type ReuseWindow } from '../api/client.ts'
+import ServiceMetrics from './ServiceMetrics.tsx'
 
 // 지표(11/16 결정: 관리자만, 서비스 전체 집계만. 사람별 목록은 없음). 자료 재사용률은 다모아 DB에서 계산한다
 const BEHAVIOR_LABEL: Record<ReuseBehavior, string> = {
@@ -61,7 +62,7 @@ function MetricsPage({ me }: { me: Me }) {
     <div className="page">
       <div className="page-head">
         <h1>지표</h1>
-        <p className="lead">자료 재사용률(멘토 권장 지표). 서비스 전체를 합친 수치만 보입니다.</p>
+        <p className="lead">자료 재사용률(멘토 권장 지표), 자동 분류 수정률, 자료 탐색, 비용. 서비스 전체를 합친 수치만 보입니다.</p>
       </div>
       <div className="segmented metric-period" role="group" aria-label="기간">
         {PERIODS.map((d) => (
@@ -140,6 +141,12 @@ function MetricsPage({ me }: { me: Me }) {
           </section>
         </>
       )}
+      {/* 재사용률 아래: M2 자동 분류 수정률, M3 자료 탐색, M4 비용(11/19, 서비스 전체 집계) */}
+      <ServiceMetrics days={days} />
+      {/* 나중에 들어올 자리(다른 갈래가 만드는 집계, 아직 API 없음)
+          - 유사 파일 판단 정밀도(정의는 그 갈래의 docs/similar-files.md를 따른다)
+          - AI 결과 수정률(정의는 그 갈래의 docs/ai-tools.md를 따른다)
+          같은 기간(days)을 받는 섹션 컴포넌트로 이 아래에 둔다 */}
     </div>
   )
 }
