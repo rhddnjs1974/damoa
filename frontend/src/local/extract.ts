@@ -1,14 +1,14 @@
 // 로컬 폴더 후보용: 브라우저에서 파일 지문(SHA-256)과 본문 앞부분을 만든다(11/16 결정: 승인 전에는 이것과 이름·경로·
 // 크기·수정 시각만 서버로 보냄). 서버 본문 추출(backend/app/integrations/extract/text.py)과 같은 형식을 같은 방식으로 읽는다:
-// PDF(pdf.js, 앞 60쪽), PPTX(슬라이드·발표자 노트), DOCX(본문·각주·미주), HWPX(구역), 글자 파일. 그 밖(옛 hwp·doc·ppt·
-// 이미지·압축 파일)은 본문 없이 이름·경로로만 후보를 낸다.
+// PDF(pdf.js, 앞 60쪽), PPTX(슬라이드·발표자 노트), DOCX(본문·각주·미주), HWPX(구역), HWP 5.0 바이너리(hwp.ts, 11/19), 글자 파일.
+// 그 밖(암호·배포용 hwp, 옛 doc·ppt, 이미지·압축 파일)은 본문 없이 이름·경로로만 후보를 낸다.
 // 11/16~11/17 검토: 이상한 파일이 화면을 멈추지 않게 PDF·DOCX 등은 작업용 스레드에서 읽고, 시간 상한을 넘기면 그 스레드를 끝낸다.
 
 export const MAX_TEXT_CHARS = 20_000 // backend MAX_PREVIEW_CHARS
 const MAX_PDF_PAGES = 60 // 서버와 같게
 const WORK_TIMEOUT_MS = 15_000 // 한 파일에 이보다 오래 걸리면 본문 없이(이름·경로로만)
 const TEXT_PREFIX_BYTES = 200_000 // 글자 파일은 앞부분만 읽는다(2만 자에 넉넉)
-const MAX_OFFICE_BYTES = 30 * 1024 * 1024 // 이보다 큰 DOCX·PPTX·HWPX는 본문 없이(압축 해제에 시간이 너무 듦)
+const MAX_OFFICE_BYTES = 30 * 1024 * 1024 // 이보다 큰 DOCX·PPTX·HWPX·HWP는 본문 없이(압축 해제에 시간이 너무 듦)
 const TEXT_EXT = new Set(['txt', 'md', 'csv', 'tsv', 'json', 'py', 'java', 'c', 'cpp', 'h', 'js', 'ts', 'html', 'tex'])
 
 export type Extracted = { method: string; text: string }
@@ -104,7 +104,7 @@ export async function extractText(file: File): Promise<Extracted> {
       return { method: 'text', text: decodeText(head, file.size > TEXT_PREFIX_BYTES).slice(0, MAX_TEXT_CHARS) }
     }
     if (kind === 'pdf') return { method: 'pdf', text: (await pdfText(await file.arrayBuffer())).slice(0, MAX_TEXT_CHARS) }
-    if (kind === 'docx' || kind === 'pptx' || kind === 'hwpx') {
+    if (kind === 'docx' || kind === 'pptx' || kind === 'hwpx' || kind === 'hwp') {
       if (file.size > MAX_OFFICE_BYTES) return { method: 'none', text: '' }
       return { method: kind, text: (await officeText(kind, await file.arrayBuffer())).slice(0, MAX_TEXT_CHARS) }
     }

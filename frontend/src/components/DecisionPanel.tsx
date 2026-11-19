@@ -16,6 +16,7 @@ const METHOD_LABEL: Record<string, string> = {
   pptx: 'PPT 본문',
   docx: 'Word 본문',
   hwpx: '한글(HWPX) 본문',
+  hwp: '한글(HWP) 본문',
   text: '글자 파일 본문',
   none: '본문 없음(파일 이름·날짜만)',
 }

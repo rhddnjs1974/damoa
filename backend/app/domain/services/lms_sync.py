@@ -99,7 +99,7 @@ _SECRET_QUERY_KEYS = frozenset({"verifier", "access_token", "token", "signature"
 DEFAULT_MAX_WORKERS = 4
 
 # 본문을 받는 제출물: 글자를 뽑을 수 있는 형식, 이 크기 이하만(11/15 실측: 본인 제출물 173개 중 70개, 약 70초)
-TEXT_SUFFIXES = frozenset({".pdf", ".docx", ".pptx", ".hwpx", ".txt", ".md"})
+TEXT_SUFFIXES = frozenset({".pdf", ".docx", ".pptx", ".hwpx", ".hwp", ".txt", ".md"})  # .hwp는 11/19부터(5.0 바이너리)
 MAX_TEXT_DOWNLOAD_BYTES = 20 * 1024 * 1024
 # 본문 받기는 분류를 돕는 덤이라 실패해도 동기화 상태(성공·일부 실패)를 바꾸지 않는다.
 # 다시 받아도 안 될 실패(없음·권한 없음·주소 없음)는 빈 본문으로 기록해 다음부터 받지 않고, 일시적인 실패는 다음에 다시 받는다

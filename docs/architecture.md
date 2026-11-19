@@ -86,7 +86,7 @@
 | 학기명 정규화 | "2025년 2학기", "2026년 하계계절학기" 같은 원문을 연도·학기 구분·정렬 키로 변환 | `backend/app/domain/normalize/` | 구현됨 |
 | 동기화·중복 제거 | LMS에서 가져온 데이터를 `source + external_id` 기준으로 새로 넣거나 갱신 | `backend/app/domain/services/lms_sync.py`, `backend/app/api/sync.py` | 구현됨 (서비스·API·화면, 11/14) |
 | 자동 분류 | 업로드한 파일을 과목·주차로 분류(규칙 + 내용 유사도, AI 없음). 근거를 화면에 보여 주고 사용자가 고치면 M2에 기록 | `backend/app/domain/classify/`, `backend/app/domain/services/uploads.py`, `backend/app/api/files.py` | 구현됨 (11/14). 설명은 `docs/classification.md` |
-| 본문 추출 | 업로드 파일에서 글자 추출. PDF는 pypdf(외부, BSD-3-Clause), PPTX·DOCX·HWPX는 zip 안 XML을 직접 읽음 | `backend/app/integrations/extract/` | 구현됨 (11/14) |
+| 본문 추출 | 업로드 파일에서 글자 추출. PDF는 pypdf(외부, BSD-3-Clause), PPTX·DOCX·HWPX는 zip 안 XML을 직접 읽음, HWP 5.0은 OLE 복합 파일을 직접 읽음(11/19) | `backend/app/integrations/extract/` | 구현됨 (11/14) |
 | 검색 | 지난 학기 자료 찾기 | `backend/app/domain/services/`, `backend/app/api/` | 예정. M3 기록 테이블과 기록 함수(`metrics.py`)만 있음 |
 | 산출물 도구 | 과목에 귀속되는 단어장(퀴즈 포함), 순서도·마인드맵 | `backend/app/domain/`, `frontend/src/` | 모델만 (`artifacts`, `vocab_cards`, `quiz_attempts`) |
 | 프로필 생성 | 수상·자격증·어학 점수와 프로젝트·산출물을 모은 공개 프로필 | `backend/app/domain/`, `frontend/src/` | 모델만 (`profile_items`, `projects`, `public_profiles`, 각 `is_public`) |
