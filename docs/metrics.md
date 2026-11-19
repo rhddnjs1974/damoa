@@ -125,7 +125,7 @@
 - 서버에 `AMPLITUDE_API_KEY`가 없으면 안내도 뜨지 않고 아무것도 보내지 않는다.
 - 보내는 것
   - `page_view`: 화면 종류. 정해 둔 화면 목록의 이름만 보낸다(예: `/courses/:id`, `/tools/vocab`). 목록에 없는 주소는 `(기타)`, 주소 속 번호·검색어(`?q=`)는 보내지 않는다
-  - `ai_generate`(만든 결과의 도구 이름), `quiz_graded`(도구 이름), `search`(분류 탭 이름만, 검색어 없음), `sync_start`, `local_scan`(PC 로컬 폴더에서 훑은 파일 수·이미 있음 수·새 판 수), `local_apply`(올린 수). 파일 이름·경로는 보내지 않는다
+  - `ai_generate`(만든 결과의 도구 이름), `quiz_graded`(도구 이름), `artifact_export`(산출물 내보내기, 도구 이름과 형식 이름만. 11/19), `search`(분류 탭 이름만, 검색어 없음), `sync_start`, `local_scan`(PC 로컬 폴더에서 훑은 파일 수·이미 있음 수·새 판 수), `local_apply`(올린 수). 파일 이름·경로는 보내지 않는다
   - 사용자 번호(다모아 UUID), 브라우저가 알려 주는 브라우저·운영체제 정보(SDK가 붙이는 user agent), 화면을 열 때마다 새로 만드는 임의 기기 번호
 - 보내지 않는 것: 이메일·이름, 파일 이름·내용, 검색어, 언어 설정, IP 주소(`trackingOptions.ipAddress: false`), 세션 시작·끝, 입력 칸·클릭·파일 내려받기 자동 수집(모두 끔), Amplitude 쪽 원격 설정(꺼서 대시보드에서 자동 수집을 켜도 적용되지 않음).
 - 브라우저에 저장하지 않음: 식별값 저장소를 쓰지 않고(`identityStorage: 'none'`), 못 보낸 기록도 메모리에만 둔다.

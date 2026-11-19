@@ -2,7 +2,7 @@
 // 단어장 퀴즈와 빈칸·예상문제는 이 화면에서 규칙으로 채점한다(AI를 다시 부르지 않음).
 // 정확도 검증(11/19): 항목마다 '자료에서 찾음/못 찾음'(만들 때 규칙으로 확인한 결과)과 '틀림' 표시 버튼.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   deleteArtifact,
@@ -22,6 +22,8 @@ import {
   type VocabData,
 } from '../api/client.ts'
 import { track } from '../analytics.ts'
+import { ExportMenu, PrintSheet } from '../components/ExportMenu.tsx'
+import type { QuizPart } from '../export/blocks.ts'
 
 const TOOL_LABEL: Record<string, string> = {
   vocab: '플래시 단어장',
@@ -360,7 +362,7 @@ function MindView({ data, editing, save }: { data: MindData; editing: boolean; s
 
 // ---------------- 요약본 ----------------
 
-function SummaryView({ data, editing, save }: { data: SummaryData; editing: boolean; save: SaveData }) {
+function SummaryView({ data, editing, save, onPrint }: { data: SummaryData; editing: boolean; save: SaveData; onPrint: () => void }) {
   const [rows, setRows] = useState(data.sections.map((s) => ({ heading: s.heading, text: s.points.join('\n') })))
   // 손대지 않은 주제는 처음 그대로 보낸다(앞뒤 공백·빈 줄 정리 때문에 '바뀜'으로 세지 않게)
   const toSection = (r: { heading: string; text: string }, i: number) => {
@@ -415,7 +417,8 @@ function SummaryView({ data, editing, save }: { data: SummaryData; editing: bool
           ))}
         </p>
       )}
-      <button type="button" className="no-print" onClick={() => window.print()}>
+      {/* 위 '파일로 내려받기'의 인쇄와 같은 인쇄 꼴(11/19) */}
+      <button type="button" className="no-print" onClick={onPrint}>
         인쇄·PDF로 저장
       </button>
     </article>
@@ -561,6 +564,10 @@ function ArtifactView({ a }: { a: ArtifactItem }) {
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState(a.title)
   const [version, setVersion] = useState(0) // 내용을 저장할 때만 보기를 새로 그린다
+  // 내보내기 인쇄 꼴(11/19). n은 같은 꼴을 다시 눌러도 인쇄 창을 새로 열게(인쇄가 끝났다는 알림이 오지 않는 브라우저 대비)
+  const [printing, setPrinting] = useState<{ part: QuizPart; n: number } | null>(null)
+  const startPrint = useCallback((part: QuizPart) => setPrinting((p) => ({ part, n: (p?.n ?? 0) + 1 })), [])
+  const endPrint = useCallback(() => setPrinting(null), [])
   const tool = a.tool ?? 'vocab'
   // 다시 열기 기록(자료 재사용률). 화면을 열 때 한 번, 만든 날 바로 열린 것은 서버가 세지 않는다
   useEffect(() => {
@@ -642,7 +649,8 @@ function ArtifactView({ a }: { a: ArtifactItem }) {
           onChange={(e) => setTitle(e.target.value)}
           onBlur={() => title.trim() && title !== a.title && saveTitle.mutate(title.trim())}
         />
-        <span className="no-print">
+        <span className="no-print art-actions">
+          <ExportMenu a={a} onPrint={startPrint} />{' '}
           {editable && (
             <button type="button" onClick={() => setEditing((v) => !v)}>
               {editing ? '고치기 그만' : '고치기'}
@@ -719,7 +727,7 @@ function ArtifactView({ a }: { a: ArtifactItem }) {
           {tool === 'vocab' && <VocabView key={version} data={data as VocabData} editing={editing} save={saveData} onAttempt={onAttempt} />}
           {tool === 'flowchart' && <FlowView key={version} data={data as FlowData} editing={editing} save={saveData} />}
           {tool === 'mindmap' && <MindView key={version} data={data as MindData} editing={editing} save={saveData} />}
-          {tool === 'summary' && <SummaryView key={version} data={data as SummaryData} editing={editing} save={saveData} />}
+          {tool === 'summary' && <SummaryView key={version} data={data as SummaryData} editing={editing} save={saveData} onPrint={() => startPrint('all')} />}
           {tool === 'quiz' && <QuizView key={version} data={data as QuizData} editing={editing} save={saveData} onAttempt={onAttempt} />}
           {tool === 'compare' && <CompareView data={data as CompareData} />}
         </section>
@@ -730,6 +738,7 @@ function ArtifactView({ a }: { a: ArtifactItem }) {
         </p>
       )}
       <p className="muted no-print">AI가 만든 결과는 틀릴 수 있습니다. 넣은 자료와 맞춰 보고 필요하면 고쳐 주세요.</p>
+      {printing && <PrintSheet key={printing.n} a={a} part={printing.part} onDone={endPrint} />}
     </div>
   )
 }

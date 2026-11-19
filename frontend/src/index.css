@@ -3991,6 +3991,7 @@ button.danger {
   color: #9a5b00;
 }
 
+<<<<<<< HEAD
 /* ---- 유사 파일 홈 연동(11/19, 결정 5): 판단 창 한 줄, 정리함 과목별 묶음, 과목 화면 링크 ---- */
 .decision-similar {
   display: flex;
@@ -4148,10 +4149,68 @@ button.danger {
   padding: 12px;
   border: none;
   border-radius: var(--radius-lg);
+=======
+/* 산출물 '파일로 내려받기' 메뉴(11/19, 결정 8 내보내기) */
+.art-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.export-wrap {
+  position: relative;
+  display: inline-block;
+}
+
+.export-menu > summary {
+  display: inline-block;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.export-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.export-menu > summary::after {
+  content: ' ▾';
+  color: var(--text-muted);
+}
+
+.export-menu[open] > summary {
+  border-color: var(--accent);
+}
+
+.export-menu > summary:focus-visible {
+  outline: 2px solid var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.export-list {
+  position: absolute;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 260px;
+  margin-top: 4px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+>>>>>>> refs/heads/worktree-wf_f173937e-804-4
   background: var(--surface);
   box-shadow: var(--shadow-lg);
 }
 
+<<<<<<< HEAD
 .pf-viewer::backdrop {
   background: rgba(15, 23, 42, 0.72);
 }
@@ -4366,4 +4425,175 @@ button.danger {
 
 .storage-meta {
   font-size: 12.5px;
+=======
+.export-list button {
+  border-color: transparent;
+  text-align: left;
+}
+
+.export-list button:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.export-note {
+  margin: 4px 4px 0;
+  font-size: 12px;
+}
+
+.art-zip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .export-list {
+    position: fixed;
+    right: 16px;
+    left: 16px;
+    width: auto;
+  }
+}
+
+/* 산출물 인쇄 꼴(ExportMenu의 PrintSheet). 화면에서는 숨기고, 인쇄할 때만 body의 다른 것을 모두 숨기고 이것만 찍는다 */
+.print-sheet {
+  display: none;
+}
+
+@page {
+  size: A4;
+  margin: 15mm;
+}
+
+@media print {
+  body.print-export > :not(.print-sheet) {
+    display: none !important;
+  }
+
+  body.print-export {
+    background: #ffffff;
+  }
+
+  body.print-export > .print-sheet {
+    display: block;
+    color: #000000;
+    font-size: 10.5pt;
+    line-height: 1.55;
+  }
+
+  .print-sheet h1 {
+    margin: 0 0 4pt;
+    font-size: 17pt;
+  }
+
+  .print-sheet h2 {
+    margin: 14pt 0 6pt;
+    font-size: 13pt;
+    break-after: avoid;
+  }
+
+  .print-sheet h3 {
+    margin: 10pt 0 4pt;
+    font-size: 11pt;
+    break-after: avoid;
+  }
+
+  .print-sheet p {
+    margin: 0 0 6pt;
+  }
+
+  .print-sheet .ps-muted {
+    color: #444444;
+    font-size: 9pt;
+  }
+
+  .print-sheet .ps-list {
+    margin: 0 0 8pt;
+    padding: 0;
+    list-style: none;
+  }
+
+  .print-sheet .ps-list li {
+    display: flex;
+    gap: 6pt;
+    margin: 0 0 3pt;
+    break-inside: avoid;
+  }
+
+  .print-sheet .ps-lv1 {
+    padding-left: 18pt;
+  }
+
+  .print-sheet .ps-lv2 {
+    padding-left: 36pt;
+  }
+
+  .print-sheet .ps-lv3 {
+    padding-left: 54pt;
+  }
+
+  .print-sheet .ps-mark {
+    flex: none;
+    min-width: 14pt;
+  }
+
+  .print-sheet table {
+    width: 100%;
+    margin: 4pt 0 10pt;
+    border-collapse: collapse;
+  }
+
+  /* 쪽이 넘어가도 머리 줄을 다시 찍는다 */
+  .print-sheet thead {
+    display: table-header-group;
+  }
+
+  .print-sheet th,
+  .print-sheet td {
+    padding: 4pt 6pt;
+    border: 0.75pt solid #888888;
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .print-sheet th {
+    background: #eeeeee;
+  }
+
+  .print-sheet tr {
+    break-inside: avoid;
+  }
+
+  .print-sheet .ps-break {
+    break-before: page;
+  }
+
+  .print-sheet .ps-figure {
+    margin: 6pt 0 12pt;
+    break-inside: avoid;
+  }
+
+  .print-sheet .ps-figure svg {
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
+
+  /* 단어장: 용어 칸 굵게 */
+  .print-sheet[data-tool='vocab'] td:first-child {
+    font-weight: 700;
+  }
+
+  /* 요약본: 주제 제목 밑줄 */
+  .print-sheet[data-tool='summary'] h2 {
+    padding-bottom: 2pt;
+    border-bottom: 0.75pt solid #888888;
+  }
+
+  /* 문제지: 문제 사이를 띄워 답을 적을 자리 */
+  .print-sheet[data-part='questions'] .ps-lv0 {
+    margin-top: 10pt;
+  }
+>>>>>>> refs/heads/worktree-wf_f173937e-804-4
 }
