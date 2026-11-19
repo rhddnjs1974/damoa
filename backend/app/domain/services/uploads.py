@@ -21,7 +21,7 @@ from pathlib import Path, PurePath
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from app.domain.classify import BatchFile, Suggestion, classify_batch, load_candidates, place_in_course
+from app.domain.classify import BatchFile, Suggestion, classify_batch, load_candidates, load_prior_files, place_in_course
 from app.domain.models import (
     ClassificationEvent,
     ClassificationMethod,
@@ -199,7 +199,10 @@ def store_uploads(
     else:
         # 승인한 자리가 있는 파일은 다시 분류하지 않는다(후보 화면에서 사용자가 본 자리 그대로)
         free = [i for i, item in enumerate(uploads) if item.placement is None]
-        auto = classify_batch([batch[i] for i in free], candidates, tfidf) if free else []
+        free_batch = [batch[i] for i in free]
+        # 같은 요청 밖, 이미 과목에 넣어 둔 내 파일(수정 시각이 가깝거나 이름 꼴이 같은 것)도 근거로 쓴다(11/19)
+        prior = load_prior_files(session, user.id, free_batch)
+        auto = classify_batch(free_batch, candidates, tfidf, prior) if free else []
         by_index = dict(zip(free, auto, strict=True))
         suggestions = [by_index[i] if i in by_index else _placed(uploads[i].placement, courses) for i in range(len(uploads))]
 

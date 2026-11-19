@@ -31,6 +31,9 @@
                     제출물(같은 파일)의 본문을 빼고 잰다(같은 파일이면 본문이 같아 당연히 맞으므로). 이 옵션이면 빼지 않는다.
                     크기가 같다는 근거 자체("eClass에 제출한 파일과 같음")는 실제로도 쓰는 근거라 그대로 둔다
   --no-submission-texts  제출물 본문을 모두 빼고 잰다(제출물 본문 효과 비교용)
+  --no-prior        이전에 넣어 둔 내 파일 근거(11/19, apply_prior_context)를 끄고 잰다(전후 비교용).
+                    learn에서만 차이가 난다: 하나를 분류할 때마다 정답 과목에 넣으므로 그 파일이 다음 파일의 '이전 파일'이
+                    된다. 폴더 경로는 저장하지 않으므로 이전 파일에는 이름·수정 시각·과목만 준다(서버와 같음)
   --max-chars 20000 본문을 앞에서 이만큼만 쓴다(로컬 폴더 후보처럼, 11/16). 0이면 전부
   --drop sub|course|term  폴더를 끌어 놓는 경우(분류기에 폴더 경로를 준다). 주면 --batch는 무시한다
                     sub: 과목 폴더 아래 하위 폴더를 하나씩 끌어 놓음. 과목 폴더 이름은 주지 않는다
@@ -105,6 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--keep-identical", action="store_true")
     parser.add_argument("--no-submission-texts", action="store_true")
     parser.add_argument("--max-chars", type=int, default=0)
+    parser.add_argument("--no-prior", action="store_true")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
@@ -112,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
     import sqlalchemy as sa
 
     from app.db import SessionLocal
-    from app.domain.classify import BatchFile, TfIdf, classify_batch, load_candidates
+    from app.domain.classify import BatchFile, PriorFile, TfIdf, classify_batch, load_candidates
     from app.domain.models import File, FileOrigin
     from app.domain.models import User
     from app.domain.services.auth import normalize_email
@@ -246,8 +250,12 @@ def main(argv: list[str] | None = None) -> int:
         unclassified: list[tuple[str, str, str]] = []
         t = time.perf_counter()
         added = 0
+        prior: list[PriorFile] = []  # learn: 이미 정답 과목에 넣은 파일(다음 파일에는 '이전에 넣어 둔 내 파일')
         for batch in batches:
-            results = classify_batch([BatchFile(x["name"], x["text"], x["date"], x.get("folder"), x["size"]) for x in batch], candidates, tfidf)
+            results = classify_batch(
+                [BatchFile(x["name"], x["text"], x["date"], x.get("folder"), x["size"]) for x in batch], candidates, tfidf,
+                prior=() if args.no_prior else prior,
+            )
             for s, result in zip(batch, results, strict=True):
                 if result.course_id is None:
                     kind = "unclassified"
@@ -261,6 +269,7 @@ def main(argv: list[str] | None = None) -> int:
                 outcome[kind] += 1
                 per_course[s["truth_name"]][kind] += 1
             if mode == "learn":
+                prior += [PriorFile(s["name"], s["date"], s["truth"]) for s in batch]
                 for s in batch:
                     added += 1  # 11/14 첫 측정과 같은 주기: 파일 수로 세고, 본문 있는 파일 차례에서만 다시 계산
                     if s["text"]:
@@ -276,7 +285,8 @@ def main(argv: list[str] | None = None) -> int:
         o = r["outcome"]
         n = sum(o.values())
         placed = o["correct"] + o["wrong"]
-        print(f"\n== {label} | " + (f"폴더 놓기 {args.drop}" if args.drop != "none" else f"묶음 {args.batch}"))
+        where = f"폴더 놓기 {args.drop}" if args.drop != "none" else f"묶음 {args.batch}"
+        print(f"\n== {label} | {where} | 이전 파일 근거 {'끔' if args.no_prior else '켬'}")
         print(
             f"정답 {o['correct']}/{n} ({o['correct'] / n:.1%}) | 틀림 {o['wrong']} ({o['wrong'] / n:.1%}) | "
             f"분류 안 함 {o['unclassified']} ({o['unclassified'] / n:.1%}) | "

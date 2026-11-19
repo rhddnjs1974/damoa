@@ -501,3 +501,92 @@ def test_same_size_as_a_submission_points_to_that_course_and_week() -> None:
 def test_nul_characters_are_removed_from_extracted_text() -> None:
     out = extract_text("a.txt", "hello world".encode("utf-16"))
     assert "\x00" not in out.text
+
+
+# --- 이전에 넣어 둔 내 파일(11/19, 후보 24) ---------------------------------------
+
+
+def test_name_skeleton_keeps_series_names_and_drops_generic_ones() -> None:
+    from app.domain.classify import name_skeleton
+
+    assert name_skeleton("Lab3_clustering.ipynb") == name_skeleton("lab05-clustering.pdf") == "lab# clustering"
+    assert name_skeleton("이산수학 3주차 필기.pdf") == "이산수학 #주차 필기"
+    # 숫자가 없거나, 흔한 말과 번호뿐이거나, 카메라·캡처 이름이면 꼴로 보지 않는다
+    for name in ("report_final.docx", "HW3.pdf", "3주차.pdf", "과제 1.hwp", "Q1.png", "IMG_0001.jpg", "스크린샷 2026-09-16 101010.png",
+                 "KakaoTalk_20260916_101010.jpg"):
+        assert name_skeleton(name) is None, name
+
+
+def test_unclassified_file_follows_my_earlier_file_made_near_it() -> None:
+    """같은 요청 밖, 이미 과목에 넣어 둔 내 파일과 수정 시각이 가까우면 그 과목으로 넣는다."""
+    from app.domain.classify import PriorFile
+
+    cands, tfidf = setup_courses()
+    dm, ml = by_name(cands, "이산수학"), by_name(cands, "머신러닝")
+    prior = [
+        PriorFile("DM_강의03-증명방법.pdf", ts(2026, 9, 16, 10, 0), dm.id),
+        PriorFile("DM_강의04-집합.pdf", ts(2026, 9, 16, 10, 10), dm.id),
+        PriorFile("data.csv", ts(2026, 9, 20), ml.id),
+    ]
+    files = [BatchFile("IMG_0001.jpg", "", ts(2026, 9, 16, 10, 25)), BatchFile("IMG_0002.jpg", "", ts(2026, 9, 18))]
+    near, far = classify_batch(files, cands, tfidf, prior)
+    assert near.course_id == dm.id and near.confidence == 0.4
+    assert near.reasons == ["수정 시각이 15분 차이인 내 파일 'DM_강의04-집합.pdf' 등 2개이(가) 이산수학 01분반에 있어 함께 넣었습니다"]
+    assert near.week_reason == "파일 날짜 기준 학기 3주차"
+    assert far.course_id is None  # 가까운 파일이 없다
+    # 근거 없이 혼자 올리면 그대로 분류 안 함
+    assert classify_batch(files[:1], cands, tfidf).pop().course_id is None
+    # 가까운 파일이 하나뿐이면 쓰지 않는다(dev 실측: 같은 학기 다른 과목 파일이 3분 차이로 있었다)
+    assert classify_batch(files[:1], cands, tfidf, prior[1:]).pop().course_id is None
+
+
+def test_earlier_file_with_the_same_name_shape_points_to_its_course() -> None:
+    from app.domain.classify import PriorFile
+
+    cands, tfidf = setup_courses()
+    ml = by_name(cands, "머신러닝")
+    prior = [PriorFile("Lab3_clustering.ipynb", ts(2026, 9, 10), ml.id), PriorFile("Lab4_clustering.ipynb", None, ml.id)]
+    [s] = classify_batch([BatchFile("Lab5_clustering.ipynb", "", ts(2026, 10, 30))], cands, tfidf, prior)
+    assert s.course_id == ml.id
+    assert s.reasons == ["이름 꼴이 같은 내 파일 'Lab3_clustering.ipynb' 등 2개이(가) 머신러닝프로젝트 01분반에 있어 함께 넣었습니다"]
+
+
+def test_earlier_files_pointing_to_different_courses_are_not_used() -> None:
+    from app.domain.classify import PriorFile
+
+    cands, tfidf = setup_courses()
+    dm, ml, cg = by_name(cands, "이산수학"), by_name(cands, "머신러닝"), by_name(cands, "컴퓨터그래픽스")
+    photo = BatchFile("IMG_0001.jpg", "", ts(2026, 9, 16, 10, 0))
+    # 가까운 파일이 두 과목에 있다
+    two = [
+        PriorFile("a.pdf", ts(2026, 9, 16, 9, 50), dm.id),
+        PriorFile("a2.pdf", ts(2026, 9, 16, 9, 55), dm.id),
+        PriorFile("b.pdf", ts(2026, 9, 16, 10, 5), ml.id),
+    ]
+    assert classify_batch([photo], cands, tfidf, two)[0].course_id is None
+    # 이름 꼴과 수정 시각이 서로 다른 과목을 가리킨다
+    lab = BatchFile("Lab5_clustering.ipynb", "", ts(2026, 9, 16, 10, 0))
+    split = [
+        PriorFile("Lab3_clustering.ipynb", ts(2026, 9, 1), ml.id),
+        PriorFile("c.pdf", ts(2026, 9, 16, 10, 10), cg.id),
+        PriorFile("d.pdf", ts(2026, 9, 16, 10, 20), cg.id),
+    ]
+    assert classify_batch([lab], cands, tfidf, split)[0].course_id is None
+    assert classify_batch([lab], cands, tfidf, split[:2])[0].course_id == ml.id  # 가까운 파일 하나는 근거가 아니라 꼴만 남는다
+    # 후보에 없는 과목(종료되어 빠진 과목 등)을 가리키는 이전 파일은 쓰지 않는다
+    gone_id = uuid.uuid4()
+    gone = [PriorFile("a.pdf", ts(2026, 9, 16, 9, 50), gone_id), PriorFile("b.pdf", ts(2026, 9, 16, 9, 55), gone_id)]
+    assert classify_batch([photo], cands, tfidf, gone)[0].course_id is None
+
+
+def test_earlier_files_do_not_override_a_placement_or_the_batch_context() -> None:
+    """이전 파일 근거는 이번 요청에서 분류 못 한 파일에만 쓴다(이미 넣은 파일·묶음으로 넣은 파일은 그대로)."""
+    from app.domain.classify import PriorFile
+
+    cands, tfidf = setup_courses()
+    dm, cg = by_name(cands, "이산수학"), by_name(cands, "컴퓨터그래픽스")
+    prior = [PriorFile("x.pdf", ts(2026, 9, 16, 10, 0), cg.id), PriorFile("y.pdf", ts(2026, 9, 16, 10, 1), cg.id)]
+    files = [BatchFile("이산수학_3주차_필기.pdf", "", ts(2026, 9, 16, 10, 0)), BatchFile("Q1.png", "", ts(2026, 9, 16, 10, 5))]
+    named, photo = classify_batch(files, cands, tfidf, prior)
+    assert named.course_id == dm.id and photo.course_id == dm.id
+    assert "같이 올린 파일" in photo.reasons[0]

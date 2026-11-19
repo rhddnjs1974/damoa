@@ -204,6 +204,34 @@ def test_content_download_and_path_safety(api: TestClient, courses: dict[str, Co
     assert api.get(f"/api/files/{r['file']['id']}/content").status_code == 404
 
 
+def test_later_upload_follows_my_earlier_file_and_only_trusted_ones(
+    api: TestClient, session: Session, courses: dict[str, Course]
+) -> None:
+    """11/19 후보 24: 다른 요청에서 이미 과목에 넣어 둔 내 파일도 근거가 된다. 확신 낮게 넣고 아직 손대지 않은
+    파일(묶음·이전 파일 근거로만 들어간 것)은 근거로 쓰지 않는다."""
+    first = upload(
+        api,
+        [("이산수학_3주차_필기.txt", "귀납법 정리".encode()), ("Q1.jpg", b"\xff\xd8\xffjpeg1")],
+        [ms(2026, 9, 16, 10, 0), ms(2026, 9, 16, 10, 40)],
+    )
+    assert first[1]["suggestion"]["confidence"] == 0.4  # 묶음 근거로 넣은 사진
+
+    # 필기(60분 차이)와 사진(20분 차이)이 가깝지만 사진은 확신 0.4로만 들어가 있어 근거는 필기 하나뿐 → 넣지 않는다
+    [lone] = upload(api, [("IMG_0002.jpg", b"\xff\xd8\xffjpeg2")], [ms(2026, 9, 16, 11, 0)])
+    assert lone["file"]["course_id"] is None
+
+    # 사용자가 사진을 '맞아요'로 확정하면 근거가 된다(가까운 내 파일 2개가 모두 이산수학)
+    assert api.post(f"/api/files/{first[1]['file']['id']}/confirm").status_code == 200
+    [later] = upload(api, [("IMG_0003.jpg", b"\xff\xd8\xffjpeg3")], [ms(2026, 9, 16, 11, 0)])
+    assert later["file"]["course_id"] == str(courses["dm"].id)
+    assert later["suggestion"]["confidence"] == 0.4
+    assert later["suggestion"]["reasons"] == [
+        "수정 시각이 20분 차이인 내 파일 'Q1.jpg' 등 2개이(가) 이산수학 01분반에 있어 함께 넣었습니다"
+    ]
+    event = session.scalars(sa.select(ClassificationEvent).where(ClassificationEvent.file_id == uuid.UUID(later["file"]["id"]))).one()
+    assert (event.suggested_course_id, event.confidence) == (courses["dm"].id, 0.4)
+
+
 def test_rejects_bad_week_and_foreign_course(api: TestClient, courses: dict[str, Course]) -> None:
     [r] = upload(api, [("이산수학.txt", b"x")], [ms(2026, 9, 10)])
     fid = r["file"]["id"]
