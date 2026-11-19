@@ -4036,3 +4036,282 @@ button.danger {
 .course-similar {
   font-size: 13.5px;
 }
+
+/* ---- 수상 사진 갤러리(11/19 5번 묶음, 결정 7). 3:4 카드, 누르면 크게 ---- */
+.pf-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pf-award {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.pf-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: var(--surface-2);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.pf-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pf-photo:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+
+/* 사진 없는 예전 수상: 눈에 띄는 '사진 올리기' 칸 */
+.pf-photo-empty {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  padding: 12px;
+  text-align: center;
+  border: 2px dashed var(--warn);
+  background: var(--warn-soft);
+  color: #9a5b00;
+  cursor: pointer;
+}
+
+.pf-photo-empty:focus-within {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.pf-photo-plus {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.pf-award-nophoto {
+  border-color: var(--warn);
+}
+
+.pf-award-body {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 10px 12px 12px;
+  font-size: 13px;
+}
+
+.pf-award-title {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.pf-award-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 4px;
+  font-size: 12.5px;
+}
+
+.pf-photo-pick {
+  align-items: flex-start;
+}
+
+.pf-photo-preview {
+  width: 90px;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.pf-viewer {
+  width: min(92vw, 900px);
+  max-height: 94vh;
+  padding: 12px;
+  border: none;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.pf-viewer::backdrop {
+  background: rgba(15, 23, 42, 0.72);
+}
+
+.pf-viewer-bar,
+.pf-viewer-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pf-viewer-img {
+  display: block;
+  width: 100%;
+  max-height: calc(94vh - 150px);
+  margin: 8px 0;
+  object-fit: contain;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+
+.pf-viewer-caption {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+
+/* ---- 프로필 카드(11/19 후보 22): 포트폴리오 맨 위 ---- */
+.pf-profile {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.pf-profile-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.pf-profile-avatar {
+  width: 48px;
+  height: 48px;
+  font-size: 20px;
+}
+
+.pf-profile-who {
+  display: grid;
+  flex: 1 1 200px;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pf-profile-name {
+  font-size: 17px;
+}
+
+.pf-profile-role {
+  font-weight: 600;
+  color: var(--accent-strong);
+}
+
+.pf-profile-headline,
+.pf-profile-empty {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.pf-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pf-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 12.5px;
+}
+
+.pf-tag-x {
+  padding: 0 2px;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  line-height: 1;
+}
+
+.pf-tag-button {
+  cursor: pointer;
+  border-style: dashed;
+  background: var(--surface);
+  color: var(--accent);
+}
+
+.pf-profile-form {
+  max-width: 620px;
+}
+
+.pf-tag-edit {
+  display: grid;
+  gap: 6px;
+}
+
+.pf-tag-label {
+  font-weight: 600;
+}
+
+.pf-tag-add {
+  display: flex;
+  gap: 6px;
+}
+
+.pf-tag-add input {
+  flex: 1;
+  min-width: 0;
+}
+
+.pf-tag-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pf-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 10px 0 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+
+.pf-stats li {
+  display: grid;
+  justify-items: center;
+}
+
+.pf-stats strong {
+  font-size: 18px;
+}
+
+.pp-tags {
+  margin-top: 8px;
+}
+
+@media (max-width: 640px) {
+  .pf-gallery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

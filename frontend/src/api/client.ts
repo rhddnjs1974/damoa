@@ -798,6 +798,7 @@ export type ProfileItem = {
   days_left: number | null
   expiry_state: ExpiryState
   evidence: { id: string; filename: string; has_content: boolean } | null
+  photo: ProfilePhoto | null // 수상 사진(11/19). 내 화면에서만
   created_at: string
 }
 
@@ -810,6 +811,7 @@ export type ProfileItemInput = {
   score: string | null
   notify: boolean
   is_public: boolean
+  photo_file_id?: string | null // 새 수상은 필수(uploadProfilePhoto로 먼저 올림)
 }
 
 export const getProfileItems = (): Promise<ProfileItem[]> => fetchJson('/api/profile-items')
@@ -860,6 +862,8 @@ export type PublicProfileView = {
   name: string
   affiliation: string | null
   headline: string | null
+  desired_role: string | null
+  skill_tags: string[]
   projects: {
     title: string
     kind_label: string
@@ -1264,3 +1268,37 @@ export function deleteCalendarEvent(id: string): Promise<void> {
 // duplicate_of.pair_id로 온다. 판단 창 카드는 고르지 않아도 되는 '비슷한 파일 있음' 한 줄만 보인다
 export type SimilarKindName = 'same' | 'similar' | 'name'
 export type SimilarHint = { pair_id: string; file_id: string; filename: string; kind: SimilarKindName }
+
+
+// ---- 수상 사진 갤러리와 프로필 카드(11/19 5번 묶음, 결정 7·후보 22) ------------------------------
+
+export type ProfilePhoto = { id: string; filename: string; content_type: string | null; size_bytes: number | null; has_content: boolean }
+
+// 사진은 화면에서 줄이고 촬영 정보를 지운 JPEG(frontend/src/portfolio/photo.ts)를 올린다. 등록·바꾸기 전에 먼저 올린다
+export async function uploadProfilePhoto(file: File, mode: 'blob' | 'direct', userId: string): Promise<ProfilePhoto> {
+  if (mode === 'blob') {
+    const safe = file.name.replace(/[^\w.\-가-힣]/g, '_').slice(-120) || 'photo.jpg'
+    const blob = await putBlob(`u/${userId}/photo-${safe}`, file, false)
+    return fetchJson('/api/profile-photos/register', jsonInit('POST', { pathname: blob.pathname, filename: file.name }))
+  }
+  const form = new FormData()
+  form.append('file', file, file.name)
+  return fetchJson('/api/profile-photos', { method: 'POST', body: form })
+}
+
+export const setProfilePhoto = (itemId: string, photoFileId: string): Promise<ProfileItem> =>
+  fetchJson(`/api/profile-items/${itemId}/photo`, jsonInit('PUT', { photo_file_id: photoFileId }))
+
+export type ProfileCard = {
+  name: string
+  desired_role: string | null
+  headline: string | null
+  skill_tags: string[]
+  tag_suggestions: string[] // 프로젝트 '사용 기술'에서 모은 후보
+  counts: { awards: number; certifications: number; languages: number; projects: number }
+  is_public: boolean
+}
+
+export const getProfileCard = (): Promise<ProfileCard> => fetchJson('/api/profile-card')
+export const saveProfileCard = (body: Partial<{ desired_role: string | null; headline: string | null; skill_tags: string[] }>): Promise<ProfileCard> =>
+  fetchJson('/api/profile-card', jsonInit('PUT', body))

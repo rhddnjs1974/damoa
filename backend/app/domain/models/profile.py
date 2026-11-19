@@ -2,13 +2,13 @@
 
 import uuid
 from datetime import date, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
-from app.domain.models.base import IdMixin, TimestampMixin, UTCDateTime, enum_type
+from app.domain.models.base import IdMixin, JSONList, TimestampMixin, UTCDateTime, enum_type
 from app.domain.models.enums import ProfileItemKind
 
 if TYPE_CHECKING:
@@ -46,11 +46,16 @@ class ProfileItem(IdMixin, TimestampMixin, Base):
     evidence_file_id: Mapped[uuid.UUID | None] = mapped_column(
         sa.ForeignKey("files.id", ondelete="SET NULL")
     )
+    # 수상 사진(11/19 결정 7): 내 화면 갤러리에만 보인다. 증빙과 같은 files 행(origin=PROFILE_EVIDENCE)
+    photo_file_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("files.id", ondelete="SET NULL")
+    )
     notify_days_before: Mapped[int | None] = mapped_column(sa.Integer)  # None이면 알림 안 함
     expiry_notified_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     is_public: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())
 
-    evidence_file: Mapped["File | None"] = relationship()
+    evidence_file: Mapped["File | None"] = relationship(foreign_keys=[evidence_file_id])
+    photo_file: Mapped["File | None"] = relationship(foreign_keys=[photo_file_id])
 
 
 class PublicProfile(IdMixin, TimestampMixin, Base):
@@ -70,3 +75,6 @@ class PublicProfile(IdMixin, TimestampMixin, Base):
     headline: Mapped[str | None] = mapped_column(sa.String(255))  # 한 줄 소개
     public_name: Mapped[str | None] = mapped_column(sa.String(100))  # 공개 화면에 쓸 이름(비우면 가입 이름)
     affiliation: Mapped[str | None] = mapped_column(sa.String(255))  # 학교·학과(사용자가 적음)
+    # 프로필 카드(11/19 후보 22). 공개 화면 머리에도 나온다(링크를 켰을 때만)
+    desired_role: Mapped[str | None] = mapped_column(sa.String(100))  # 희망 직무
+    skill_tags: Mapped[list[Any]] = mapped_column(JSONList, default=list, server_default=sa.text("'[]'"))

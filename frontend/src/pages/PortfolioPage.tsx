@@ -1,7 +1,8 @@
 // 포트폴리오(C안, 11/16). 프로젝트·대외활동 / 수상·자격·어학 / 공개 프로필 세 탭.
 // 공개 프로필에는 '공개'로 표시한 프로젝트·항목만 나온다(11/16 결정). 과목·점수·파일·이메일은 나오지 않는다.
+// 11/19: 맨 위 프로필 카드(후보 22), '수상' 칸은 사진 갤러리이고 새 수상은 사진 필수(결정 7, 사진은 내 화면에서만).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   createProfileItem,
@@ -25,8 +26,11 @@ import {
   type ProfileItemKind,
   type ProjectSummary,
 } from '../api/client.ts'
+import AwardGallery, { PhotoPreview } from '../components/AwardGallery.tsx'
 import ExpiryAlerts from '../components/ExpiryAlerts.tsx'
+import ProfileCard from '../components/ProfileCard.tsx'
 import SourceBadge from '../components/SourceBadge.tsx'
+import { PHOTO_ACCEPT, photoProblem, sendPhoto } from '../portfolio/photo.ts'
 import { usePending } from '../ui/pending.ts'
 
 const STATUS_LABEL: Record<string, string> = { PLANNED: '계획', IN_PROGRESS: '진행 중', COMPLETED: '완료', ARCHIVED: '보관' }
@@ -239,6 +243,11 @@ function ItemForm({ me, group, label, onDone }: { me: Me; group: ItemGroup; labe
   const [v, setV] = useState<ProfileItemInput>(empty)
   const [autoExpiry, setAutoExpiry] = useState(true)
   const [file, setFile] = useState<File | null>(null)
+  // 수상 사진(11/19 결정 7: 새 수상은 사진 필수). 올린 사진 id는 같은 사진으로 다시 저장할 때(예: 409 뒤) 다시 올리지 않으려고 둔다
+  const needsPhoto = group === 'award'
+  const [photo, setPhoto] = useState<File | null>(null)
+  const [photoProblemText, setPhotoProblemText] = useState<string | null>(null)
+  const uploaded = useRef<{ file: File; id: string } | null>(null)
   const set = (patch: Partial<ProfileItemInput>) => setV((old) => ({ ...old, ...patch }))
   // 어학 성적은 응시일 + 2년을 만료일로 채운다(고치면 자동 채우기를 멈춤)
   const setAcquired = (d: string) => {
@@ -247,7 +256,13 @@ function ItemForm({ me, group, label, onDone }: { me: Me; group: ItemGroup; labe
   const save = useMutation({
     mutationFn: async () => {
       if (file && file.size > EVIDENCE_MAX) throw new Error('증빙 파일은 20MB까지 올릴 수 있습니다')
-      const item = await createProfileItem({ ...v, title: v.title.trim() })
+      let photoId: string | null = null
+      if (needsPhoto) {
+        if (!photo) throw new Error('수상 사진을 골라 주세요')
+        if (uploaded.current?.file !== photo) uploaded.current = { file: photo, id: (await sendPhoto(queryClient, photo, me.id)).id }
+        photoId = uploaded.current.id
+      }
+      const item = await createProfileItem({ ...v, title: v.title.trim(), ...(photoId ? { photo_file_id: photoId } : {}) })
       if (file) {
         if (file.size > EVIDENCE_MAX) throw new Error('증빙 파일은 20MB까지 올릴 수 있습니다')
         // 서버 설정을 꼭 받은 뒤 방식을 정한다(11/15 업로드 버그와 같은 실수를 피함)
@@ -261,6 +276,8 @@ function ItemForm({ me, group, label, onDone }: { me: Me; group: ItemGroup; labe
       await queryClient.invalidateQueries({ queryKey: ['public-settings'] })
       setV(empty)
       setFile(null)
+      setPhoto(null)
+      uploaded.current = null
       onDone()
     },
   })
@@ -270,7 +287,7 @@ function ItemForm({ me, group, label, onDone }: { me: Me; group: ItemGroup; labe
       aria-label={label}
       onSubmit={(e) => {
         e.preventDefault()
-        if (v.title.trim()) save.mutate()
+        if (v.title.trim() && (!needsPhoto || photo)) save.mutate()
       }}
     >
       <div className="pf-form-row">
@@ -342,6 +359,29 @@ function ItemForm({ me, group, label, onDone }: { me: Me; group: ItemGroup; labe
           </label>
         )}
       </div>
+      {needsPhoto && (
+        <div className="pf-form-row pf-photo-pick">
+          <label>
+            수상 사진(필수, 내 화면에만 보임)
+            <input
+              type="file"
+              accept={PHOTO_ACCEPT}
+              onChange={(e) => {
+                const f = e.target.files?.[0] ?? null
+                const why = f ? photoProblem(f) : null
+                setPhotoProblemText(why)
+                setPhoto(why ? null : f)
+                if (why) e.target.value = ''
+              }}
+            />
+            <span className="hint">
+              JPG·PNG·WebP. 긴 변 1600px로 줄이고 위치 등 촬영 정보를 지운 뒤 올립니다. 공개 프로필에는 나오지 않습니다.
+            </span>
+          </label>
+          {photo && <PhotoPreview file={photo} alt="고른 수상 사진 미리 보기" />}
+          {photoProblemText && <p className="status status-error">{photoProblemText}</p>}
+        </div>
+      )}
       <div className="pf-form-row pf-checks">
         {v.kind !== 'AWARD' && (
           <label className="check">
@@ -358,7 +398,7 @@ function ItemForm({ me, group, label, onDone }: { me: Me; group: ItemGroup; labe
       </div>
       {save.error && <p className="status status-error">{save.error.message}</p>}
       <div className="pf-form-actions">
-        <button type="submit" className="primary" disabled={save.isPending || !v.title.trim()}>
+        <button type="submit" className="primary" disabled={save.isPending || !v.title.trim() || (needsPhoto && !photo)}>
           {save.isPending ? '저장 중…' : '저장'}
         </button>
         <button type="button" onClick={onDone}>
@@ -526,7 +566,8 @@ function AwardsTab({ me }: { me: Me }) {
               )}
               {open === g.key && <ItemForm me={me} group={g.key} label={label} onDone={() => setOpen(null)} />}
               {rows.length === 0 && open !== g.key && <p className="placeholder">{g.empty}</p>}
-              {rows.length > 0 && (
+              {rows.length > 0 && g.key === 'award' && <AwardGallery items={rows} me={me} />}
+              {rows.length > 0 && g.key === 'cert' && (
                 <ul className="card pf-items">
                   {rows.map((i) => (
                     <ItemRow key={i.id} item={i} me={me} />
@@ -571,6 +612,7 @@ function ProfileTab() {
       }),
     onSuccess: (data, p) => {
       queryClient.setQueryData(['public-settings'], data)
+      void queryClient.invalidateQueries({ queryKey: ['profile-card'] }) // 이름·한 줄 소개·공개 여부가 카드에도 보인다
       if (p.fromForm) setDraft(null)
     },
     onSettled: () => pending.settle('enabled'),
@@ -744,6 +786,7 @@ function PortfolioPage({ me }: { me: Me }) {
     <div className="page">
       <h1>포트폴리오</h1>
       <p className="lead">프로젝트·수상·자격을 모아 두고, 고른 것만 공개 프로필로 보여 줍니다.</p>
+      <ProfileCard />
       <div className="tabs" role="tablist" aria-label="포트폴리오">
         {TABS.map((t) => (
           <button
