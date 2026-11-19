@@ -19,7 +19,7 @@ import re
 import unicodedata
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path, PurePath
 
@@ -58,7 +58,7 @@ from app.domain.models import (
 from app.domain.normalize.term import MAX_WEEK_NO, MIN_WEEK_NO
 from app.domain.services.course_weeks import week_of_day
 from app.domain.services.metrics import decide_classification, record_classification
-from app.domain.services.similar_files import find_new_pairs_safely
+from app.domain.services.similar_files import NewPair, PairHint, find_new_pairs_safely, hints_for
 from app.integrations.extract import extract_text
 
 __all__ = [
@@ -122,6 +122,10 @@ class UploadResult:
     duplicate_of: File | None
     # 달력 날짜 칸에 놓은 날짜. 과목을 못 찾았을 때 판단 창에서 과목을 고르면 이 날짜로 주차를 정한다(correct_file의 drop_date)
     drop_date: date | None = None
+    # 이 파일로 새로 생긴 유사 쌍(11/19, 결정 5: 판단 창의 고르지 않아도 되는 한 줄). duplicate_of와 같은 쌍은 빼고
+    # duplicate_pair_id로 옮긴다(같은 상대를 두 번 알리지 않게)
+    similar: list[PairHint] = field(default_factory=list)
+    duplicate_pair_id: uuid.UUID | None = None  # duplicate_of와의 '같은 내용' 쌍(정리함에서 보기 링크)
 
 
 def clean_filename(name: str) -> str:
@@ -343,8 +347,23 @@ def store_uploads(
         results.append(UploadResult(file, extracted.method, extracted.char_count, event, suggestion, duplicate, drop_date))
     session.commit()
     # 9절: 올릴 때 묻지 않는다. 유사한 쌍만 정리함에 쌓아 두고, 실패해도 올리기는 그대로 둔다
-    find_new_pairs_safely(session, user.id)
+    new_pairs = find_new_pairs_safely(session, user.id)
+    _attach_hints(session, results, new_pairs)
     return results
+
+
+def _attach_hints(session: Session, results: list[UploadResult], new_pairs: Sequence[NewPair]) -> None:
+    """새 쌍을 결과마다 붙인다. duplicate_of와 같은 상대의 쌍은 similar에서 빼고 duplicate_pair_id로(겹쳐 알리지 않게)."""
+    if not new_pairs:
+        return
+    hints = hints_for(session, new_pairs, [r.file.id for r in results])
+    for r in results:
+        mine = hints.get(r.file.id, [])
+        if r.duplicate_of is not None:
+            dup_id = r.duplicate_of.id
+            r.duplicate_pair_id = next((h.pair_id for h in mine if h.file_id == dup_id), None)
+            mine = [h for h in mine if h.file_id != dup_id]
+        r.similar = mine
 
 
 _KST = timezone(timedelta(hours=9))

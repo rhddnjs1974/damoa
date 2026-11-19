@@ -9,6 +9,9 @@
 
 올릴 때 자리 정하기(11/19 4번 묶음): course_id(과목 카드), course_id + week_no(과목 화면 주차 칸),
 drop_date(달력 날짜 칸: 과목은 자동, 주차는 날짜로). Blob 등록(/api/files/register)도 같은 칸을 받는다.
+
+올리기 응답(두 경로 모두, 11/19 결정 5): 결과마다 similar(이 파일로 새로 생긴 유사 쌍의 상대 파일)와
+duplicate_of.pair_id. 판단 창이 '비슷한 파일 있음' 한 줄과 정리함 링크를 보인다. 올리기는 묻지 않는다(9절).
 """
 
 from __future__ import annotations
@@ -91,6 +94,17 @@ class SuggestionOut(BaseModel):
 class DuplicateOut(BaseModel):
     id: uuid.UUID
     filename: str
+    # 이 파일과의 '같은 내용' 쌍(정리함에서 보기 링크, 11/19). 빈 파일이거나 쌍 찾기가 실패했으면 None
+    pair_id: uuid.UUID | None = None
+
+
+class SimilarHintOut(BaseModel):
+    """이 파일로 새로 생긴 유사 쌍의 상대 파일(11/19, 결정 5). 판단 창에 고르지 않아도 되는 한 줄로 보인다."""
+
+    pair_id: uuid.UUID
+    file_id: uuid.UUID  # 상대 파일
+    filename: str
+    kind: str  # same 같은 내용 / similar 판만 다름 / name 이름이 같음
 
 
 class UploadResultOut(BaseModel):
@@ -99,6 +113,8 @@ class UploadResultOut(BaseModel):
     text_method: str
     text_chars: int
     duplicate_of: DuplicateOut | None
+    # duplicate_of와 같은 상대는 여기 넣지 않는다(겹쳐 알리지 않게). 점수 높은 순
+    similar: list[SimilarHintOut] = []
 
 
 class UploadResponse(BaseModel):
@@ -387,9 +403,10 @@ def _result_out(session: Session, r: UploadResult) -> UploadResultOut:
         ),
         text_method=r.text_method,
         text_chars=r.text_chars,
-        duplicate_of=DuplicateOut(id=r.duplicate_of.id, filename=r.duplicate_of.filename)
+        duplicate_of=DuplicateOut(id=r.duplicate_of.id, filename=r.duplicate_of.filename, pair_id=r.duplicate_pair_id)
         if r.duplicate_of is not None
         else None,
+        similar=[SimilarHintOut(pair_id=h.pair_id, file_id=h.file_id, filename=h.filename, kind=h.kind) for h in r.similar],
     )
 
 

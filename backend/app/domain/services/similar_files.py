@@ -10,6 +10,8 @@
     '다시 정리함에'(reopen)로 되돌린다. 이 표시를 모아 판별 기준의 오탐률을 잰다(similar_quality)
 - 옛 판(11/19, 팀원 피드백 4-3): 버전으로 묶은 판과 덮어쓰기로 밀려난 백업본을 모두 대표 파일 아래 '옛 판'으로
   보여 준다(versions_of, old_versions_in_course). 백업함 탭은 그대로 둔다(결정 12 기본값).
+- 판단 창 한 줄(11/19, 팀원 피드백 4-2·결정 5): 올리기 응답에 그 파일로 새로 생긴 쌍을 싣는다(find_new_pairs_safely가
+  돌려준 새 쌍 → hints_for). 판단 창 카드는 고르지 않아도 되는 '비슷한 파일 있음' 한 줄만 보인다. 올리기는 여전히 묻지 않는다.
 - 아무것도 지우지 않는다(9절 "삭제하지 않고 백업본으로 둠"). 실물·본문·분류 기록이 그대로 남는다.
 - 대상은 내가 올린 파일(USER_UPLOAD)뿐. eClass 제출물은 실물이 없고 지울·바꿀 수 있는 것이 아니다.
 """
@@ -67,8 +69,31 @@ def _pending_ids(session: Session, user_id: uuid.UUID) -> list[uuid.UUID]:
     )
 
 
-def find_new_pairs(session: Session, user_id: uuid.UUID) -> int:
-    """아직 비교하지 않은 파일마다 스케치를 만들고, 보이는 내 파일과 비교해 새 쌍을 쌓는다. 새 쌍 수를 돌려준다.
+@dataclass(frozen=True)
+class NewPair:
+    """이번에 새로 만든 쌍(commit 뒤에도 쓸 수 있게 값만 담는다)."""
+
+    id: uuid.UUID
+    file_a_id: uuid.UUID
+    file_b_id: uuid.UUID
+    kind: str  # same / similar / name
+    score: float
+
+
+@dataclass(frozen=True)
+class PairHint:
+    """올리기 응답의 '비슷한 파일 있음' 한 줄(11/19, 결정 5). 올린 파일 쪽에서 본 상대 파일."""
+
+    pair_id: uuid.UUID
+    file_id: uuid.UUID  # 상대 파일
+    filename: str
+    kind: str  # same 같은 내용 / similar 판만 다름 / name 이름이 같음
+    score: float
+
+
+def find_new_pairs(session: Session, user_id: uuid.UUID) -> list[NewPair]:
+    """아직 비교하지 않은 파일마다 스케치를 만들고, 보이는 내 파일과 비교해 새 쌍을 쌓는다. 새 쌍을 돌려준다(11/19부터,
+    전에는 새 쌍 수). 올리기 응답이 판단 창에 '비슷한 파일 있음'을 싣는 데 쓴다.
 
     commit은 하지 않는다(부른 쪽이 한다). 같은 쌍은 한 번만 만든다(이미 처리한 쌍도 다시 만들지 않는다).
     11/16 검토에서 고친 것:
@@ -79,7 +104,7 @@ def find_new_pairs(session: Session, user_id: uuid.UUID) -> int:
     """
     pending = _pending_ids(session, user_id)
     if not pending:
-        return 0
+        return []
     pending_set = set(pending)
     for text_row in session.scalars(sa.select(FileText).where(FileText.file_id.in_(pending))).all():
         text_row.sketch = sketch(text_row.text) or []
@@ -103,7 +128,7 @@ def find_new_pairs(session: Session, user_id: uuid.UUID) -> int:
             sa.select(SimilarPair.file_a_id, SimilarPair.file_b_id).where(SimilarPair.user_id == user_id)
         ).all()
     }
-    added = 0
+    added: list[SimilarPair] = []
     done: set[uuid.UUID] = set()
     for file_id, cand in candidates:
         if file_id not in pending_set:
@@ -122,14 +147,13 @@ def find_new_pairs(session: Session, user_id: uuid.UUID) -> int:
                 continue
             if kind == "name" and textless_names[name_key(cand.filename)] > 2:
                 continue
-            session.add(
-                SimilarPair(user_id=user_id, file_a_id=key[0], file_b_id=key[1], kind=SimilarKind(kind), score=round(score, 3))
-            )
+            pair = SimilarPair(user_id=user_id, file_a_id=key[0], file_b_id=key[1], kind=SimilarKind(kind), score=round(score, 3))
+            session.add(pair)
             seen.add(key)
-            added += 1
+            added.append(pair)
         done.add(file_id)
     session.flush()
-    return added
+    return [NewPair(p.id, p.file_a_id, p.file_b_id, str(p.kind), p.score) for p in added]
 
 
 def _mark_for_recheck(session: Session, file_id: uuid.UUID) -> None:
@@ -137,14 +161,48 @@ def _mark_for_recheck(session: Session, file_id: uuid.UUID) -> None:
     session.execute(sa.update(FileText).where(FileText.file_id == file_id).values(sketch=sa.null()))
 
 
-def find_new_pairs_safely(session: Session, user_id: uuid.UUID) -> None:
-    """올리기 뒤에 부른다. 유사 파일 찾기가 실패해도 올리기는 성공으로 둔다(다음에 정리함을 열 때 다시 훑음)."""
+def find_new_pairs_safely(session: Session, user_id: uuid.UUID) -> list[NewPair]:
+    """올리기 뒤에 부른다. 유사 파일 찾기가 실패해도 올리기는 성공으로 둔다(다음에 정리함을 열 때 다시 훑음).
+
+    새 쌍을 돌려준다. 실패하면 빈 목록(판단 창에 한 줄이 안 뜰 뿐, 쌍은 정리함을 열 때 생긴다).
+    """
     try:
-        find_new_pairs(session, user_id)
+        pairs = find_new_pairs(session, user_id)
         session.commit()
+        return pairs
     except Exception:
         logger.exception("유사 파일 찾기 실패(올리기는 저장됨)")
         session.rollback()
+        return []
+
+
+# 같은 점수면 같은 내용 → 판만 다름 → 이름이 같음 순으로 앞에 둔다
+_KIND_ORDER = {str(SimilarKind.SAME): 0, str(SimilarKind.SIMILAR): 1, str(SimilarKind.NAME): 2}
+
+
+def hints_for(
+    session: Session, pairs: Sequence[NewPair], file_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, list[PairHint]]:
+    """새 쌍을 file_ids의 파일마다 상대 파일 목록으로 바꾼다(점수 높은 순). 쌍이 없는 파일은 넣지 않는다.
+
+    같은 묶음에서 함께 올린 두 파일이 쌍이면 두 파일 모두에 서로가 들어간다.
+    """
+    wanted = set(file_ids)
+    by_file: dict[uuid.UUID, list[tuple[NewPair, uuid.UUID]]] = {}
+    for pair in pairs:
+        for mine, other in ((pair.file_a_id, pair.file_b_id), (pair.file_b_id, pair.file_a_id)):
+            if mine in wanted:
+                by_file.setdefault(mine, []).append((pair, other))
+    if not by_file:
+        return {}
+    others = {o for items in by_file.values() for _, o in items}
+    names = dict(session.execute(sa.select(File.id, File.filename).where(File.id.in_(others))).all())
+    out: dict[uuid.UUID, list[PairHint]] = {}
+    for mine, items in by_file.items():
+        hints = [PairHint(p.id, other, names.get(other, ""), p.kind, p.score) for p, other in items]
+        hints.sort(key=lambda h: (-h.score, _KIND_ORDER.get(h.kind, 9), h.filename))
+        out[mine] = hints
+    return out
 
 
 def open_pairs(session: Session, user_id: uuid.UUID) -> list[SimilarPair]:

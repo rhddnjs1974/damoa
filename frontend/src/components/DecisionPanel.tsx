@@ -3,10 +3,12 @@
 // 판단 근거·확신은 '왜 여기로 넣었나요?' 안에 접어 둔다(시연에서 펼쳐 보일 수 있게 지우지는 않음).
 // 파일은 올릴 때 이미 저장돼 있다(인수인계 9절 '올릴 때 묻지 않고 전부 저장'). 창을 닫아도 파일은 그대로다.
 // 확정·고침은 언제나 처음 놓인 자리와 비교한다(서버 M2 기록과 같은 기준, upload/state.ts outcomeOf).
+// 유사 파일(11/19, 결정 5): 카드에 고르지 않아도 되는 '비슷한 파일 있음' 한 줄과 정리함 링크만. 판단을 막지 않는다.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { confirmFile, getUnclassifiedFiles, patchFile, type FileItem, type UploadResult } from '../api/client.ts'
+import { HINT_KIND_LABEL, pairLink } from '../similar/groups.ts'
 import { makeWithFileUrl, placement } from '../upload/place.ts'
 import { refreshAfterDecision, useUpload, type Decision, type Place } from '../upload/state.ts'
 import { CourseSelect, WeekInput } from './CourseSelect.tsx'
@@ -100,6 +102,29 @@ function EditRow({
   )
 }
 
+// 올리기 응답의 유사 쌍 한 줄. 같은 내용(duplicate_of)이 있으면 그것을, 없으면 점수가 가장 높은 쌍을 보이고 나머지는 '외 N개'.
+// 링크는 정리함의 그 쌍으로(정리함이 그 쌍으로 스크롤·강조). 쌍이 없는 같은 내용(빈 파일 등)은 링크 없이 알리기만
+function SimilarNote({ result }: { result: UploadResult }) {
+  const hints = result.similar ?? []
+  const dup = result.duplicate_of
+  if (!dup && hints.length === 0) return null
+  const label = dup ? '같은 내용 파일이 이미 있음' : '비슷한 파일 있음'
+  const name = dup ? dup.filename : hints[0].filename
+  const kind = dup ? null : HINT_KIND_LABEL[hints[0].kind]
+  const rest = dup ? hints.length : hints.length - 1
+  const pairId = dup?.pair_id ?? hints[0]?.pair_id ?? null
+  return (
+    <p className="decision-similar">
+      <span>
+        {label}: <b className="decision-similar-name">{name}</b>
+        {kind && <span className="muted"> ({kind})</span>}
+        {rest > 0 && <span className="muted"> 외 {rest}개</span>}
+      </span>
+      {pairId && <Link to={pairLink(pairId)}>정리함에서 보기</Link>}
+    </p>
+  )
+}
+
 function DecisionCard({ item, onDecided }: { item: Item; onDecided: (key: string) => void }) {
   const { result, file, path } = item
   const unclassified = file.course_id === null
@@ -135,8 +160,8 @@ function DecisionCard({ item, onDecided }: { item: Item; onDecided: (key: string
         {unclassified && <span className="badge badge-warn">분류 못 함</span>}
         {low && <span className="badge badge-warn">확인 필요</span>}
         {result?.text_method === 'none' && <span className="badge badge-muted">본문을 못 읽어 이름·날짜로만 판단</span>}
-        {result?.duplicate_of && <span className="badge badge-muted">같은 내용 파일이 이미 있음: {result.duplicate_of.filename}</span>}
       </div>
+      {result && <SimilarNote result={result} />}
 
       {editing ? (
         <EditRow

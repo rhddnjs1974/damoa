@@ -127,3 +127,47 @@ test('유사 파일 정리함: 비슷하지 않음 → 다시 정리함에', asy
   await row.getByRole('button', { name: '다시 정리함에' }).click()
   await expect(pairCard(page, `메모_다른날_${stamp}.txt`)).toBeVisible()
 })
+
+// 11/19(팀원 피드백 4-2·4-4, 결정 5): 올리기는 묻지 않고 저장하고, 판단 창 카드에 고르지 않아도 되는 '비슷한 파일 있음'
+// 한 줄과 '정리함에서 보기' 링크만 보인다(판단 버튼은 그대로). 링크는 정리함의 그 쌍으로 스크롤·강조하고,
+// 정리함은 쌍을 과목별로 묶는다. 아직 돌려 보지 않았다(11/19, 다른 작업과 서버 포트가 겹쳐 브라우저 시험을 돌리지 않음)
+test('유사 파일 홈 연동: 판단 창 한 줄 → 정리함의 그 쌍, 과목별 묶음', async ({ page }) => {
+  await signIn(page)
+  const stamp = new Date().toISOString().replace(/[-:.TZ]/g, '')
+  const lab = document(`lab-${stamp}`)
+  const day = Date.UTC(2026, 9, 1)
+  await uploadText(page, `실험_${stamp}.txt`, lab, day)
+  await uploadText(page, `실험_고침_${stamp}.txt`, nextVersion(lab, 6), day + 86_400_000)
+
+  const panel = page.getByRole('region', { name: '올린 파일 확인' })
+  const card = panel.locator('.decision-card').filter({ hasText: `실험_고침_${stamp}.txt` })
+  await expect(card).toBeVisible()
+  const note = card.locator('.decision-similar')
+  await expect(note).toContainText('비슷한 파일 있음')
+  await expect(note).toContainText(`실험_${stamp}.txt`)
+  await expect(note).toContainText('판만 다름')
+  // 한 줄은 판단을 막지 않는다: 분류한 파일이면 '맞아요', 분류 못 한 파일이면 넣기 칸이 그대로 있다
+  await expect(card.getByRole('button', { name: /맞아요|넣기/ })).toBeVisible()
+
+  await note.getByRole('link', { name: '정리함에서 보기' }).click()
+  await expect(page).toHaveURL(/\/similar\?pair=/)
+  const focused = page.locator('.similar-card.similar-card-focus')
+  await expect(focused).toHaveCount(1)
+  await expect(focused).toContainText(`실험_고침_${stamp}.txt`)
+  await expect(focused).toBeFocused()
+  // 쌍은 과목별 묶음 안에 있다(같은 과목 / 과목이 다른 쌍 / 분류 안 된 파일이 낀 쌍 중 하나)
+  await expect(page.locator('.similar-group').filter({ has: focused }).locator('.similar-group-title')).toBeVisible()
+
+  // 과목으로 거르기: 쌍 한쪽의 과목으로 열면 그 쌍이 보인다(분류 안 된 쌍이면 건너뜀)
+  const pairs = (await (await page.request.get('/api/similar')).json()) as {
+    pairs: { id: string; a: { filename: string; course_id: string | null }; b: { filename: string; course_id: string | null } }[]
+  }
+  const mine = pairs.pairs.find((p) => [p.a.filename, p.b.filename].includes(`실험_고침_${stamp}.txt`))
+  const courseId = mine?.a.course_id ?? mine?.b.course_id ?? null
+  if (courseId) {
+    await page.goto(`/similar?course=${courseId}`)
+    await expect(pairCard(page, `실험_고침_${stamp}.txt`)).toBeVisible()
+    await page.goto(`/courses/${courseId}`)
+    await expect(page.locator('.course-similar')).toContainText('정리할 유사 쌍')
+  }
+})

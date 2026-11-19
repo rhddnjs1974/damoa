@@ -3,8 +3,11 @@
 // 쌍마다: 한쪽만 남기기(덮어쓰기, 다른 쪽은 백업함) / 버전으로 묶기(합치기) / 둘 다 남기기(이름 바꾸기) /
 // 비슷하지 않음(11/19, 잘못 묶인 쌍. 파일은 그대로 두고 다시 묻지 않음, 맨 아래 칸에서 되돌림).
 // 아무것도 지우지 않는다. 좌우 비교는 뽑아 둔 본문을 줄 단위로 맞대어 보여 준다(그림은 그림 둘을 나란히).
+// 과목별 묶음(11/19, 팀원 피드백 4-4, 결정 5): 같은 과목 쌍은 그 과목 아래, 과목이 다른 쌍, 분류 안 된 파일이 낀 쌍.
+// 주소 ?course=<id>면 그 과목 파일이 낀 쌍만, ?pair=<id>면 그 쌍으로 스크롤하고 강조한다(판단 창 '정리함에서 보기').
 import { useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   comparePair,
   fileContentUrl,
@@ -18,6 +21,7 @@ import {
   type SimilarFile,
   type SimilarPair,
 } from '../api/client.ts'
+import { courseLink, groupPairs, involvesCourse } from '../similar/groups.ts'
 import { refreshAfterDecision } from '../upload/state.ts'
 
 const KIND_LABEL = {
@@ -137,7 +141,7 @@ function CompareView({ pair }: { pair: SimilarPair }) {
   )
 }
 
-function PairCard({ pair }: { pair: SimilarPair }) {
+function PairCard({ pair, focused = false }: { pair: SimilarPair; focused?: boolean }) {
   const queryClient = useQueryClient()
   const [comparing, setComparing] = useState(false)
   const [renaming, setRenaming] = useState(false)
@@ -153,7 +157,7 @@ function PairCard({ pair }: { pair: SimilarPair }) {
   const kindLabel = KIND_LABEL[pair.kind](pair.score)
 
   return (
-    <li className="card similar-card">
+    <li id={`pair-${pair.id}`} className={`card similar-card${focused ? ' similar-card-focus' : ''}`} tabIndex={focused ? -1 : undefined}>
       <div className="similar-head">
         <strong>{kindLabel}</strong>
         <button type="button" className="link-button" onClick={() => setComparing((v) => !v)}>
@@ -302,9 +306,86 @@ function Backups() {
   )
 }
 
+// 정리할 쌍을 과목별로 묶어 보인다. courseId가 있으면 그 과목 파일이 낀 쌍만, focusId 쌍은 늘 보이고 강조한다
+function PairGroups({ pairs, courseId, focusId }: { pairs: SimilarPair[]; courseId: string | null; focusId: string | null }) {
+  const shown = courseId ? pairs.filter((p) => involvesCourse(p, courseId) || p.id === focusId) : pairs
+  const groups = groupPairs(shown)
+  // 과목 거르기 칸: 같은 과목 쌍이 있는 과목, 또는 쌍 한쪽이 그 과목인 과목(과목이 다른 쌍만 있는 과목도 거를 수 있게)
+  const chips = new Map<string, string>()
+  for (const p of pairs) {
+    for (const f of [p.a, p.b]) if (f.course_id && f.course_name && !chips.has(f.course_id)) chips.set(f.course_id, f.course_name)
+  }
+  const courseName = courseId ? (chips.get(courseId) ?? null) : null
+  const focusMissing = focusId !== null && !pairs.some((p) => p.id === focusId)
+
+  // 판단 창에서 온 쌍으로 한 번만 스크롤하고 초점을 둔다(목록이 다시 그려져도 다시 움직이지 않게)
+  const scrolled = useRef<string | null>(null)
+  useEffect(() => {
+    if (!focusId || scrolled.current === focusId) return
+    const el = document.getElementById(`pair-${focusId}`)
+    if (!el) return
+    scrolled.current = focusId
+    el.scrollIntoView({ block: 'center' })
+    el.focus({ preventScroll: true })
+  })
+
+  return (
+    <>
+      {focusMissing && <p className="notice">그 쌍은 이미 정리했거나 지금 정리함에 없습니다.</p>}
+      {chips.size > 1 || courseId ? (
+        <nav className="similar-filter" aria-label="과목으로 거르기">
+          {courseId ? (
+            <Link to="/similar">전체 보기</Link>
+          ) : (
+            <span className="similar-filter-on" aria-current="true">
+              전체
+            </span>
+          )}
+          {[...chips.entries()]
+            .sort((x, y) => x[1].localeCompare(y[1], 'ko'))
+            .map(([id, name]) =>
+              id === courseId ? (
+                <span key={id} className="similar-filter-on" aria-current="true">
+                  {name}
+                </span>
+              ) : (
+                <Link key={id} to={courseLink(id)}>
+                  {name}
+                </Link>
+              ),
+            )}
+        </nav>
+      ) : null}
+      {courseId && shown.length === 0 ? (
+        <p className="placeholder">
+          {courseName ? `${courseName}에` : '고른 과목에'} 정리할 유사 파일이 없습니다. <Link to="/similar">전체 보기</Link>
+        </p>
+      ) : (
+        groups.map((g) => (
+          <section key={g.key} className="similar-group" aria-label={g.title}>
+            <h2 className="similar-group-title">
+              {g.courseId ? <Link to={`/courses/${g.courseId}`}>{g.title}</Link> : g.title}
+              {g.termName && <span className="muted"> · {g.termName}</span>}
+              <span className="muted"> {g.pairs.length}쌍</span>
+            </h2>
+            <ul className="similar-list">
+              {g.pairs.map((p) => (
+                <PairCard key={p.id} pair={p} focused={p.id === focusId} />
+              ))}
+            </ul>
+          </section>
+        ))
+      )}
+    </>
+  )
+}
+
 function SimilarPage() {
   const [tab, setTab] = useState<'pairs' | 'backups'>('pairs')
   const similar = useQuery({ queryKey: ['similar'], queryFn: getSimilar })
+  const [params] = useSearchParams()
+  const courseId = params.get('course') || null
+  const focusId = params.get('pair') || null
 
   return (
     <div className="page">
@@ -329,13 +410,9 @@ function SimilarPage() {
       ) : similar.error ? (
         <p className="status status-error">{similar.error.message}</p>
       ) : similar.data.pairs.length === 0 ? (
-        <p className="placeholder">정리할 유사 파일이 없습니다.</p>
+        <p className="placeholder">{focusId ? '그 쌍은 이미 정리했습니다. ' : ''}정리할 유사 파일이 없습니다.</p>
       ) : (
-        <ul className="similar-list">
-          {similar.data.pairs.map((p) => (
-            <PairCard key={p.id} pair={p} />
-          ))}
-        </ul>
+        <PairGroups pairs={similar.data.pairs} courseId={courseId} focusId={focusId} />
       )}
       {tab === 'pairs' && <Dismissed />}
     </div>

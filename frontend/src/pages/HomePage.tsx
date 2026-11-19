@@ -1005,7 +1005,7 @@ function CourseRowView({ c, color }: { c: CourseRow; color: string }) {
         {week}
       </span>
       {c.similar_count > 0 ? (
-        <Link className="crow-similar" to="/similar">
+        <Link className="crow-similar" to={`/similar?course=${encodeURIComponent(c.id)}`}>
           정리할 유사 파일 {c.similar_count}쌍
         </Link>
       ) : (

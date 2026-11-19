@@ -334,7 +334,8 @@ export type UploadResult = {
   suggestion: Suggestion
   text_method: string
   text_chars: number
-  duplicate_of: { id: string; filename: string } | null
+  duplicate_of: { id: string; filename: string; pair_id?: string | null } | null
+  similar?: SimilarHint[] // 이 파일로 새로 생긴 유사 쌍(11/19, 결정 5). 형식은 파일 끝 SimilarHint
 }
 
 // path: 폴더를 놓았을 때 상대 경로("proj01/report_images/a.png"). 서버는 폴더 이름을 분류 근거로만 쓴다
@@ -1257,3 +1258,9 @@ export function updateCalendarEvent(id: string, body: Partial<CalendarEventInput
 export function deleteCalendarEvent(id: string): Promise<void> {
   return fetchJson(`/api/calendar/events/${id}`, { method: 'DELETE' })
 }
+
+// --- 유사 파일 홈 연동(11/19, 팀원 피드백 4-2·4-4, 결정 5) ---
+// 올리기 응답의 결과마다 그 파일로 새로 생긴 유사 쌍의 상대 파일. duplicate_of(같은 내용)와 같은 상대는 여기 없고
+// duplicate_of.pair_id로 온다. 판단 창 카드는 고르지 않아도 되는 '비슷한 파일 있음' 한 줄만 보인다
+export type SimilarKindName = 'same' | 'similar' | 'name'
+export type SimilarHint = { pair_id: string; file_id: string; filename: string; kind: SimilarKindName }

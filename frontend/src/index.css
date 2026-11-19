@@ -3990,3 +3990,49 @@ button.danger {
   margin: 4px 0 0;
   color: #9a5b00;
 }
+
+/* ---- 유사 파일 홈 연동(11/19, 결정 5): 판단 창 한 줄, 정리함 과목별 묶음, 과목 화면 링크 ---- */
+.decision-similar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.decision-similar-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.similar-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 0 0 14px;
+  font-size: 13.5px;
+}
+
+.similar-filter-on {
+  font-weight: 600;
+}
+
+.similar-group + .similar-group {
+  margin-top: 22px;
+}
+
+.similar-group-title {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+
+.similar-card-focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.course-similar {
+  font-size: 13.5px;
+}

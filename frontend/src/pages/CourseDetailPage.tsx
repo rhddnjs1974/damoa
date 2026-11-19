@@ -3,6 +3,7 @@
 // 주차 화면: 왼쪽(좁은 화면은 위) 주차 목록, 오른쪽 고른 주차의 eClass 항목(항목마다 내 필기)·그 주 마감 과제·내 파일·
 // AI 산출물·도구 버튼. 아래에 '주차 미정'과 '옛 판' 칸('내 자료' 탭은 없앰). 주차 목록 항목과 주차 칸에 파일을 놓으면
 // 그 과목·주차로 들어간다. 상태는 주소 ?tab=(assignments|artifacts, 없으면 주차)와 ?week=N에 남는다.
+// 머리에 '정리할 유사 쌍 N개'(11/19, 결정 5): 이 과목 파일이 낀 정리함 쌍, 누르면 정리함을 이 과목으로 걸러 연다.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
@@ -13,6 +14,7 @@ import {
   getArtifacts,
   getCourse,
   getCourseOldVersions,
+  getSimilar,
   getVersions,
   patchFile,
   recordReuse,
@@ -32,6 +34,7 @@ import { CourseSelect, WeekInput } from '../components/CourseSelect.tsx'
 import FilePreview from '../components/FilePreview.tsx'
 import RelatedCourses from '../components/RelatedCourses.tsx'
 import SourceBadge from '../components/SourceBadge.tsx'
+import { courseLink, involvesCourse } from '../similar/groups.ts'
 import { refreshAfterDecision, useUpload, type DropTarget } from '../upload/state.ts'
 import { placeHint, useDropZone } from '../upload/zone.ts'
 
@@ -892,6 +895,18 @@ function CreditControl({ c }: { c: CourseDetail }) {
   )
 }
 
+// 이 과목 파일이 낀 정리할 유사 쌍 수. 메뉴의 정리함 숫자와 같은 요청(['similar'])을 함께 쓴다
+function CourseSimilarLink({ courseId }: { courseId: string }) {
+  const similar = useQuery({ queryKey: ['similar'], queryFn: getSimilar, staleTime: 60_000 })
+  const count = similar.data?.pairs.filter((p) => involvesCourse(p, courseId)).length ?? 0
+  if (count === 0) return null
+  return (
+    <Link className="course-similar" to={courseLink(courseId)}>
+      정리할 유사 쌍 {count}개
+    </Link>
+  )
+}
+
 const TABS: Tab[] = ['weeks', 'assignments', 'artifacts']
 
 function CourseView({ courseId }: { courseId: string }) {
@@ -982,6 +997,7 @@ function CourseView({ courseId }: { courseId: string }) {
           {c.is_current && <span className="badge">이번 학기</span>}
           {age !== null && <span className="pill">{age <= 0 ? '올해' : `${age}년 전`}</span>}
           <span className="muted">내가 올린 파일 {c.upload_count}개</span>
+          <CourseSimilarLink courseId={c.id} />
           <CreditControl c={c} />
           {c.html_url && (
             <a href={c.html_url} target="_blank" rel="noreferrer">
