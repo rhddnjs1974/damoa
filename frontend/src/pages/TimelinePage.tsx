@@ -1,4 +1,5 @@
-// 학기 타임라인(A안 ②, 11/16). 2021년부터 학기를 오래된 순으로, 연도마다 묶고, 기록이 없는 기간을 보인다.
+// 학기 타임라인(A안 ②, 11/16). 학기를 연도마다 묶고, 기록이 없는 기간을 보인다.
+// 화면 기본은 최신 학기가 위(11/19, 팀원 피드백). '오래된순'(?order=old)으로 바꿀 수 있다. 서버는 오래된 순으로 준다.
 // '학점 과목만'은 eClass가 주지 않는 정보라 다모아가 판단한다(분반 규칙 + 사용자가 과목 화면에서 고침).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
@@ -86,7 +87,13 @@ function GapRow({ gap }: { gap: { from_label: string; to_label: string; missing:
   )
 }
 
-// 연도별 묶음. 빈 기간은 바로 앞 학기의 연도 묶음 끝에 붙는다
+// 화면에 놓을 순서. 서버는 오래된 순이고 빈 기간을 그다음 학기 바로 앞에 둔다.
+// 통째로 뒤집으면 빈 기간은 더 최근 학기 바로 뒤, 더 오래된 학기 앞에 와서 두 학기 사이 자리가 그대로 맞는다.
+function orderEntries(entries: TimelineEntry[], newestFirst: boolean): TimelineEntry[] {
+  return newestFirst ? [...entries].reverse() : entries
+}
+
+// 연도별 묶음. 빈 기간은 화면에서 바로 위 학기의 연도 묶음 끝에 붙는다
 function byYear(entries: TimelineEntry[]): { year: number; entries: TimelineEntry[] }[] {
   const groups: { year: number; entries: TimelineEntry[] }[] = []
   for (const e of entries) {
@@ -157,14 +164,18 @@ function FullSyncNotice() {
 function TimelinePage() {
   const [params, setParams] = useSearchParams()
   const creditOnly = params.get('view') === 'credit'
+  const newestFirst = params.get('order') !== 'old'
   const timeline = useQuery({ queryKey: ['timeline'], queryFn: getTimeline })
 
-  const setView = (credit: boolean) => {
+  // 주소의 다른 값(?view=credit 등)은 그대로 두고 하나만 바꾼다
+  const setParam = (key: string, value: string | null) => {
     const p = new URLSearchParams(params)
-    if (credit) p.set('view', 'credit')
-    else p.delete('view')
+    if (value) p.set(key, value)
+    else p.delete(key)
     setParams(p, { replace: true })
   }
+  const setView = (credit: boolean) => setParam('view', credit ? 'credit' : null)
+  const setOrder = (newest: boolean) => setParam('order', newest ? null : 'old')
 
   let body
   if (timeline.isPending) {
@@ -175,7 +186,7 @@ function TimelinePage() {
     body = <p className="placeholder">아직 가져온 과목이 없습니다. 설정에서 eClass 토큰을 넣고 동기화해 주세요.</p>
   } else {
     const t = timeline.data
-    const groups = byYear(t.entries)
+    const groups = byYear(orderEntries(t.entries, newestFirst))
     const undated = t.undated.filter((u) => !creditOnly || visible(u, true).length > 0)
     const undatedHidden = t.undated.reduce((n, u) => n + u.courses.length - visible(u, creditOnly).length, 0)
     body = (
@@ -233,13 +244,23 @@ function TimelinePage() {
             <SourceBadge kind="damoa" /> 학기 이름 정리, 비교과 구분, 빈 기간
           </span>
         </div>
-        <div className="segmented" role="group" aria-label="과목 보기 방식">
-          <button type="button" aria-pressed={!creditOnly} onClick={() => setView(false)}>
-            전체
-          </button>
-          <button type="button" aria-pressed={creditOnly} onClick={() => setView(true)}>
-            학점 과목만
-          </button>
+        <div className="tl-switches">
+          <div className="segmented" role="group" aria-label="과목 보기 방식">
+            <button type="button" aria-pressed={!creditOnly} onClick={() => setView(false)}>
+              전체
+            </button>
+            <button type="button" aria-pressed={creditOnly} onClick={() => setView(true)}>
+              학점 과목만
+            </button>
+          </div>
+          <div className="segmented" role="group" aria-label="학기 순서">
+            <button type="button" aria-pressed={newestFirst} onClick={() => setOrder(true)}>
+              최신순
+            </button>
+            <button type="button" aria-pressed={!newestFirst} onClick={() => setOrder(false)}>
+              오래된순
+            </button>
+          </div>
         </div>
       </div>
       <p className="muted tl-hint">

@@ -10,7 +10,18 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.api import dashboard as dashboard_api
-from app.domain.models import Assignment, ClassificationEvent, Course, Source, Submission, SubmissionState, User
+from app.domain.models import (
+    Assignment,
+    ClassificationEvent,
+    Course,
+    File,
+    FileOrigin,
+    Source,
+    Submission,
+    SubmissionFile,
+    SubmissionState,
+    User,
+)
 from tests.test_api_files import api, courses, ms, upload  # noqa: F401  (픽스처 재사용)
 
 NOW = datetime(2026, 10, 14, 3, 0, tzinfo=UTC)  # 2026-10-14(수) 12시 KST
@@ -63,6 +74,37 @@ def test_dashboard_week_calendar_and_cards(
     # 이번 주 미제출: 과제 2(아직) + 미제출 0점(기한 지남)
     assert cards["이산수학"]["todo_this_week"] == 2 and cards["이산수학"]["next_due"]["title"] == "과제 2"
     assert cards["머신러닝프로젝트"]["next_due"]["title"] == "출석"
+
+
+def test_course_card_file_count_matches_course_upload_count(
+    api: TestClient, session: Session, courses: dict[str, Course], user: User, at_now: datetime  # noqa: F811
+) -> None:
+    """홈 과목 카드의 '저장된 파일'은 과목 화면의 '내 자료'(upload_count)와 같은 수다. eClass 제출 파일은 세지 않는다."""
+    dm = courses["dm"]
+    res = api.post(
+        "/api/files",
+        files=[("files", ("필기.txt", "명제".encode(), "text/plain"))],
+        data={"modified_at": [str(ms(2026, 9, 10))], "course_id": str(dm.id)},
+    )
+    assert res.status_code == 201
+    a = add_assignment(session, dm, "과제 1", datetime(2026, 10, 13, 14, tzinfo=UTC), done=True, user=user)
+    session.flush()
+    sub = session.scalars(sa.select(Submission).where(Submission.assignment_id == a.id)).one()
+    for ext, linked in [("att-1", True), ("att-old", False)]:  # 지금 제출본 첨부, 다시 내기 전 첨부
+        f = File(user_id=user.id, origin=FileOrigin.LMS_SUBMISSION, source=Source.CANVAS, external_id=ext,
+                 filename=f"{ext}.pdf", course_id=dm.id)
+        session.add(f)
+        session.flush()
+        if linked:
+            session.add(SubmissionFile(submission_id=sub.id, file_id=f.id))
+    session.commit()
+
+    body = api.get("/api/dashboard", params={"start": "2026-10-01", "end": "2026-11-01"}).json()
+    cards = {c["base_name"]: c for c in body["courses"]}
+    detail = api.get(f"/api/courses/{dm.id}").json()
+    assert detail["upload_count"] == 1
+    assert cards["이산수학"]["file_count"] == 1
+    assert cards["머신러닝프로젝트"]["file_count"] == 0
 
 
 def test_dashboard_rejects_too_long_range(api: TestClient, courses: dict[str, Course]) -> None:  # noqa: F811
