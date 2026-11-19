@@ -3320,6 +3320,7 @@ button.danger {
 
 .metric-scroll .metric-table {
   min-width: 560px;
+}
 
 /* ---- 유사 파일 판단 검증·옛 판(11/19, 팀원 피드백 4-1, 4-3) ---- */
 .similar-dismissed,
@@ -3336,6 +3337,7 @@ button.danger {
 
 .version-list .pill {
   margin-left: 4px;
+}
 
 /* AI 결과 정확도 검증(11/19): 항목마다 근거 확인 결과와 '틀림' 표시(ArtifactPage) */
 .item-check {
@@ -3391,6 +3393,7 @@ button.danger {
 
 .ground-summary p {
   margin: 6px 0 0;
+}
 
 /* 11/19 3번 묶음: 타임라인 보기·순서 버튼 묶음, 포트폴리오의 수상과 자격·어학 칸 */
 .tl-switches {

@@ -1001,6 +1001,24 @@ export function previewLocal(items: LocalPreviewItem[]): Promise<{ items: LocalP
   return fetchJson('/api/local/preview', jsonInit('POST', { items }))
 }
 
+// --- 유사 파일 판단 검증·옛 판(11/19, 팀원 피드백 4-1, 4-3) ---
+
+// 과목 화면 '내 자료' 맨 아래 옛 판 칸: 묶은 판과 덮어쓴 판, 대신 남은 대표 파일
+export type OldVersion = SimilarFile & { kept_id: string; kept_filename: string }
+
+export function getCourseOldVersions(courseId: string): Promise<OldVersion[]> {
+  return fetchJson(`/api/courses/${courseId}/old-versions`)
+}
+
+// '비슷하지 않음'으로 처리한 쌍과 되돌리기
+export function getDismissedPairs(): Promise<SimilarPair[]> {
+  return fetchJson('/api/similar/dismissed')
+}
+
+export async function reopenPair(id: string): Promise<void> {
+  await fetchJson<unknown>(`/api/similar/${id}/reopen`, { method: 'POST' })
+}
+
 // ---------------------------------------------------------------------------
 // 관리자 지표: M2 자동 분류 수정률, M3 자료 탐색, M4 비용(11/19, 서비스 전체 집계만. 사람별 목록 없음)
 // ---------------------------------------------------------------------------
@@ -1065,25 +1083,9 @@ export type ServiceSummary = {
 
 export function getServiceSummary(days: 7 | 30 | 90): Promise<ServiceSummary> {
   return fetchJson(`/api/metrics/summary?days=${days}&scope=all`)
-
-// --- 유사 파일 판단 검증·옛 판(11/19, 팀원 피드백 4-1, 4-3) ---
-
-// 과목 화면 '내 자료' 맨 아래 옛 판 칸: 묶은 판과 덮어쓴 판, 대신 남은 대표 파일
-export type OldVersion = SimilarFile & { kept_id: string; kept_filename: string }
-
-export function getCourseOldVersions(courseId: string): Promise<OldVersion[]> {
-  return fetchJson(`/api/courses/${courseId}/old-versions`)
 }
 
-// '비슷하지 않음'으로 처리한 쌍과 되돌리기
-export function getDismissedPairs(): Promise<SimilarPair[]> {
-  return fetchJson('/api/similar/dismissed')
-}
-
-export async function reopenPair(id: string): Promise<void> {
-  await fetchJson<unknown>(`/api/similar/${id}/reopen`, { method: 'POST' })
-}
-
+// ---------------------------------------------------------------------------
 // AI 결과 정확도 검증(11/19): 근거 확인(1층), 사용자 수정·틀림 표시(2층). docs/ai-tools.md
 // 항목 키(cards.0, nodes.12 등)는 늘 처음 만든 결과 기준이다
 // ---------------------------------------------------------------------------
