@@ -318,3 +318,15 @@ def test_public_header_shows_card_fields_only_when_enabled(api: TestClient, anon
 def test_profile_card_needs_login(anon_client: TestClient) -> None:
     assert anon_client.get("/api/profile-card").status_code == 401
     assert anon_client.put("/api/profile-card", json={"desired_role": "x"}).status_code == 401
+
+
+def test_photo_and_evidence_count_toward_the_storage_limit(
+    api: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """11/19 합친 뒤: 수상 사진·증빙도 1인 저장 상한(결정 11)에 든다. 넘으면 413과 한국어 안내."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "STORAGE_LIMIT_BYTES", 10)
+    res = _upload(api, jpeg())
+    assert res.status_code == 413 and "저장 공간" in res.json()["detail"]["message"]
+    assert session.scalar(sa.select(sa.func.count()).select_from(File)) == 0

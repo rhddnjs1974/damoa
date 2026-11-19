@@ -12,14 +12,11 @@
 올릴 때 자리 정하기(11/19 4번 묶음): course_id(과목 카드), course_id + week_no(과목 화면 주차 칸),
 drop_date(달력 날짜 칸: 과목은 자동, 주차는 날짜로). Blob 등록(/api/files/register)도 같은 칸을 받는다.
 
-<<<<<<< HEAD
 올리기 응답(두 경로 모두, 11/19 결정 5): 결과마다 similar(이 파일로 새로 생긴 유사 쌍의 상대 파일)와
 duplicate_of.pair_id. 판단 창이 '비슷한 파일 있음' 한 줄과 정리함 링크를 보인다. 올리기는 묻지 않는다(9절).
-=======
 1인 저장 상한(11/19 결정 11, STORAGE_LIMIT_BYTES 기본 200MB): 바로 올리기(/api/files)는 받은 크기로, Blob 경로는
 업로드 토큰을 줄 때(남은 칸이 없으면 거절, 토큰의 최대 크기를 남은 칸으로 줄임) 미리 막고 등록 때 다시 확인한다.
 등록 때 넘으면 이미 올라간 실물을 지우고 거절한다.
->>>>>>> refs/heads/worktree-wf_f173937e-804-3
 """
 
 from __future__ import annotations

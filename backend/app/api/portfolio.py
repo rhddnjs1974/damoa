@@ -69,7 +69,9 @@ from app.domain.services.portfolio import (
 from app.domain.services.profile_photos import MAX_PHOTO_BYTES, PhotoError, clean_photo
 from app.domain.services.timeline import term_label
 from app.domain.services.uploads import MAX_UPLOAD_BYTES, _storage_key, _write_blob, clean_filename
-from app.integrations.blob_store import BLOB_KEY_PREFIX, BlobReadError, blob_enabled, read_blob
+from app.config import settings
+from app.domain.services.my_files import MyFileError, check_room
+from app.integrations.blob_store import BLOB_KEY_PREFIX, BlobReadError, blob_enabled, delete_blob, read_blob
 
 router = APIRouter(tags=["portfolio"])
 
@@ -640,11 +642,25 @@ def delete_item(item_id: uuid.UUID, session: Session = Depends(get_session), use
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+def _room_for(session: Session, user: User, incoming: int, blob_key: str | None = None) -> None:
+    """1인 저장 상한(결정 11). 증빙·수상 사진도 내 파일 용량에 든다. 넘으면 이미 올라간 Blob 실물은 지우고 413."""
+    try:
+        check_room(session, user.id, incoming, int(settings.STORAGE_LIMIT_BYTES))
+    except MyFileError as exc:
+        if blob_key and blob_key.startswith(BLOB_KEY_PREFIX):
+            try:
+                delete_blob([blob_key[len(BLOB_KEY_PREFIX):]])
+            except BlobReadError:
+                pass  # 실물 정리는 실패해도 거절은 그대로
+        raise HTTPException(status_code=exc.status, detail={"message": exc.message}) from None
+
+
 def _save_evidence(session: Session, user: User, item: ProfileItem, filename: str, content_type: str | None,
                    data: bytes, key: str | None, storage_dir: Any) -> ProfileItemOut:
     if len(data) > MAX_EVIDENCE_BYTES:
         raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                             detail={"message": f"증빙 파일은 {MAX_EVIDENCE_BYTES // (1024 * 1024)}MB까지 올릴 수 있습니다"})
+    _room_for(session, user, len(data), key)
     name = clean_filename(filename)
     sha = hashlib.sha256(data).hexdigest()
     if key is None:
@@ -767,6 +783,7 @@ def upload_photo(
     except PhotoError as exc:
         raise _photo_error(exc) from None
     name = _photo_name(file.filename or "", kind.ext)
+    _room_for(session, user, len(clean))
     key = _storage_key(hashlib.sha256(clean).hexdigest(), name)
     _write_blob(storage_dir, key, clean)
     return _new_photo(session, user, name, kind.content_type, clean, key)
@@ -799,6 +816,7 @@ def register_photo(
         raise _photo_error(exc) from None
     if clean != data:
         raise _bad("사진에 위치 등 촬영 정보가 남아 있습니다. 화면을 새로고침한 뒤 다시 올려 주세요")
+    _room_for(session, user, len(data), BLOB_KEY_PREFIX + body.pathname)
     return _new_photo(session, user, _photo_name(body.filename, kind.ext), kind.content_type, data,
                       BLOB_KEY_PREFIX + body.pathname)
 

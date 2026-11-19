@@ -3991,7 +3991,6 @@ button.danger {
   color: #9a5b00;
 }
 
-<<<<<<< HEAD
 /* ---- 유사 파일 홈 연동(11/19, 결정 5): 판단 창 한 줄, 정리함 과목별 묶음, 과목 화면 링크 ---- */
 .decision-similar {
   display: flex;
@@ -4149,68 +4148,10 @@ button.danger {
   padding: 12px;
   border: none;
   border-radius: var(--radius-lg);
-=======
-/* 산출물 '파일로 내려받기' 메뉴(11/19, 결정 8 내보내기) */
-.art-actions {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 6px;
-}
-
-.export-wrap {
-  position: relative;
-  display: inline-block;
-}
-
-.export-menu > summary {
-  display: inline-block;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text);
-  cursor: pointer;
-  list-style: none;
-  user-select: none;
-}
-
-.export-menu > summary::-webkit-details-marker {
-  display: none;
-}
-
-.export-menu > summary::after {
-  content: ' ▾';
-  color: var(--text-muted);
-}
-
-.export-menu[open] > summary {
-  border-color: var(--accent);
-}
-
-.export-menu > summary:focus-visible {
-  outline: 2px solid var(--accent-soft);
-  border-color: var(--accent);
-}
-
-.export-list {
-  position: absolute;
-  right: 0;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 260px;
-  margin-top: 4px;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
->>>>>>> refs/heads/worktree-wf_f173937e-804-4
   background: var(--surface);
   box-shadow: var(--shadow-lg);
 }
 
-<<<<<<< HEAD
 .pf-viewer::backdrop {
   background: rgba(15, 23, 42, 0.72);
 }
@@ -4425,7 +4366,67 @@ button.danger {
 
 .storage-meta {
   font-size: 12.5px;
-=======
+}
+
+/* 산출물 '파일로 내려받기' 메뉴(11/19, 결정 8 내보내기) */
+.art-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.export-wrap {
+  position: relative;
+  display: inline-block;
+}
+
+.export-menu > summary {
+  display: inline-block;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.export-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.export-menu > summary::after {
+  content: ' ▾';
+  color: var(--text-muted);
+}
+
+.export-menu[open] > summary {
+  border-color: var(--accent);
+}
+
+.export-menu > summary:focus-visible {
+  outline: 2px solid var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.export-list {
+  position: absolute;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 260px;
+  margin-top: 4px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
 .export-list button {
   border-color: transparent;
   text-align: left;
@@ -4595,5 +4596,4 @@ button.danger {
   .print-sheet[data-part='questions'] .ps-lv0 {
     margin-top: 10pt;
   }
->>>>>>> refs/heads/worktree-wf_f173937e-804-4
 }

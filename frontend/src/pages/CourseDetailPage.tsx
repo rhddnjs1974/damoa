@@ -35,13 +35,10 @@ import DeleteFileButton from '../components/DeleteFileButton.tsx'
 import FilePreview from '../components/FilePreview.tsx'
 import RelatedCourses from '../components/RelatedCourses.tsx'
 import SourceBadge from '../components/SourceBadge.tsx'
-<<<<<<< HEAD
 import { courseLink, involvesCourse } from '../similar/groups.ts'
-=======
 import { courseZip } from '../export/course.ts'
 import { MIME, downloadData } from '../export/download.ts'
 import { safeFileName } from '../export/names.ts'
->>>>>>> refs/heads/worktree-wf_f173937e-804-4
 import { refreshAfterDecision, useUpload, type DropTarget } from '../upload/state.ts'
 import { placeHint, useDropZone } from '../upload/zone.ts'
 
