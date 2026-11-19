@@ -1,5 +1,6 @@
 // 공개 프로필(C안 ⑤, 11/16). 로그인 없이 /p/{주소}로 연다. 켜져 있는 프로필의 '공개'로 표시한 것만 보인다.
 // 검색 엔진에 올리지 않도록 noindex를 단다(서버 응답에도 X-Robots-Tag).
+// 머리: 이름, 희망 직무·소속, 한 줄 소개, 기술 태그(11/19 프로필 카드). 수상 사진은 내 화면에서만이라 여기 없다(결정 7).
 import { useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { useParams } from 'react-router-dom'
@@ -73,8 +74,19 @@ function PublicProfilePage() {
           </div>
           <div>
             <h1>{p.name}</h1>
-            {p.affiliation && <p className="muted">{p.affiliation}</p>}
+            {(p.desired_role || p.affiliation) && (
+              <p className="muted">{[p.desired_role && `희망 직무 ${p.desired_role}`, p.affiliation].filter(Boolean).join(' · ')}</p>
+            )}
             {p.headline && <p>{p.headline}</p>}
+            {p.skill_tags.length > 0 && (
+              <ul className="pf-tags pp-tags" aria-label="기술 태그">
+                {p.skill_tags.map((t) => (
+                  <li key={t} className="pf-tag">
+                    {t}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </header>
         {p.projects.length > 0 && (

@@ -440,6 +440,11 @@ def list_files(
     return [file_out(session, f) for f in files]
 
 
+# 원본 열기 응답: 내 브라우저에만 1시간 둔다(private: 공용 캐시·CDN에는 남기지 않음). 같은 id의 실물은 바뀌지 않는다
+# (새 판·새 사진은 새 id). 수상 사진 갤러리가 탭을 오갈 때마다 다시 받지 않게(11/19 5번 묶음)
+CONTENT_CACHE = "private, max-age=3600"
+
+
 @router.get("/files/{file_id}/content")
 def file_content(
     file_id: uuid.UUID,
@@ -459,13 +464,14 @@ def file_content(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "파일을 찾을 수 없습니다"}) from None
         disposition = f"inline; filename*=UTF-8''{quote(file.filename)}"
         return Response(data, media_type=file.content_type or "application/octet-stream",
-                        headers={"Content-Disposition": disposition})
+                        headers={"Content-Disposition": disposition, "Cache-Control": CONTENT_CACHE})
     root = storage_dir.resolve()
     path = (root / file.storage_key).resolve()
     if root not in path.parents or not path.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "파일을 찾을 수 없습니다"})
     return FileResponse(
-        path, media_type=file.content_type or None, filename=file.filename, content_disposition_type="inline"
+        path, media_type=file.content_type or None, filename=file.filename, content_disposition_type="inline",
+        headers={"Cache-Control": CONTENT_CACHE},
     )
 
 

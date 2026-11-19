@@ -72,6 +72,15 @@ def course(session: Session, user: User) -> dict[str, Any]:
     return {"course": c, "sub_file": sub_file, "upload": upload}
 
 
+def _photo_id(api: TestClient) -> str:
+    """새 수상은 사진이 있어야 저장된다(11/19). 합성 JPEG 조각을 올린다(tests/test_profile_photos.py와 같은 꼴)."""
+    jpeg = b"\xff\xd8" + b"\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" \
+        + b"\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00" + b"\x12\x34\x56" + b"\xff\xd9"
+    res = api.post("/api/profile-photos", files={"file": ("상장.jpg", jpeg, "image/jpeg")})
+    assert res.status_code == 201, res.text
+    return str(res.json()["id"])
+
+
 def test_slug_rules() -> None:
     assert check_slug("  Kim-Dev01 ") == "kim-dev01"
     for bad in ("ab", "-abc", "abc-", "a--b", "한글이름", "api", "x" * 31):
@@ -145,7 +154,8 @@ def test_profile_items_expiry_dedupe_and_evidence(api: TestClient, session: Sess
     assert soon["expiry_state"] == "notify" and soon["days_left"] == 15
     gone = api.post("/api/profile-items", json={"kind": "CERTIFICATION", "title": "자격 B", "expires_on": "2026-11-01"}).json()
     assert gone["expiry_state"] == "expired"
-    award = api.post("/api/profile-items", json={"kind": "AWARD", "title": "해커톤", "acquired_on": "2026-05-01", "score": "무시"}).json()
+    award = api.post("/api/profile-items", json={"kind": "AWARD", "title": "해커톤", "acquired_on": "2026-05-01", "score": "무시",
+                                                 "photo_file_id": _photo_id(api)}).json()
     assert (award["expires_on"], award["expiry_state"], award["notify"], award["score"]) == (None, "none", False, None)
     # 같은 종류·이름·날짜·기관은 덮어쓰지 않고 409
     again = api.post("/api/profile-items", json={"kind": "LANGUAGE_SCORE", "title": "TOEIC", "acquired_on": "2025-03-09", "score": "950"})
@@ -185,7 +195,7 @@ def test_public_profile_shows_only_marked_items_without_private_data(
     api.post(f"/api/projects/{pid}/files", json={"file_id": str(course["sub_file"].id)})
     api.post("/api/projects", json={"template_key": "team_project_v1", "title": "비공개 프로젝트"})
     api.post("/api/profile-items", json={"kind": "LANGUAGE_SCORE", "title": "TOEIC", "acquired_on": "2025-03-09", "score": "900", "is_public": True})
-    api.post("/api/profile-items", json={"kind": "AWARD", "title": "비공개 상"})
+    api.post("/api/profile-items", json={"kind": "AWARD", "title": "비공개 상", "photo_file_id": _photo_id(api)})
 
     saved = api.put("/api/public-profile", json={"slug": "dev-kim", "is_enabled": False, "headline": "백엔드를 공부합니다", "affiliation": "소프트웨어학부"}).json()
     assert (saved["public_projects"], saved["public_items"], saved["hidden"]) == (1, 1, 2)

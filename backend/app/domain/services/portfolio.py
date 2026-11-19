@@ -22,11 +22,14 @@ __all__ = [
     "TEMPLATES",
     "ExpiryState",
     "SlugError",
+    "TagError",
     "Template",
     "check_slug",
+    "clean_tags",
     "expiry_of",
     "progress_of",
     "random_slug",
+    "tag_suggestions",
     "template_for",
 ]
 
@@ -184,3 +187,63 @@ def clean_sections(template: Template, incoming: list[dict[str, Any]]) -> list[d
         for s in template.sections
         if s.source == "text"
     ]
+
+
+# ---------- 프로필 카드 기술 태그(11/19 후보 22) ----------
+
+MAX_TAGS = 20
+MAX_TAG_CHARS = 30
+MAX_SUGGESTIONS = 15
+TECH_SECTION = "tech"  # 팀·개인 프로젝트 템플릿의 '사용 기술' 항목 키
+
+# '사용 기술' 글을 나누는 기준: 쉼표, 줄바꿈, 빗금, 가운뎃점, 세로줄, 쌍반점, 글머리표
+_TAG_SPLIT = re.compile(r"[,\n\r/·|;、•]+")
+_TAG_LEAD = re.compile(r"^[\s\-*#·•]+")
+
+
+class TagError(ValueError):
+    pass
+
+
+def _tidy_tag(raw: str) -> str:
+    return " ".join(_TAG_LEAD.sub("", raw or "").split())
+
+
+def clean_tags(raw: list[str]) -> list[str]:
+    """앞뒤 공백·글머리표·# 정리, 대소문자 무시 중복 제거, 빈 값 버림. 30자 넘는 태그와 20개 넘는 목록은 거절."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for value in raw:
+        tag = _tidy_tag(value)
+        if not tag:
+            continue
+        if len(tag) > MAX_TAG_CHARS:
+            raise TagError(f"기술 태그는 {MAX_TAG_CHARS}자까지입니다: {tag[:MAX_TAG_CHARS]}…")
+        if tag.casefold() in seen:
+            continue
+        seen.add(tag.casefold())
+        out.append(tag)
+    if len(out) > MAX_TAGS:
+        raise TagError(f"기술 태그는 {MAX_TAGS}개까지 넣을 수 있습니다")
+    return out
+
+
+def tag_suggestions(projects: list[Project], have: list[str]) -> list[str]:
+    """프로젝트 '사용 기술' 글에서 태그 후보를 모은다. 여러 프로젝트에 나온 것이 앞, 같으면 먼저 나온 것이 앞.
+    이미 넣은 태그와 문장처럼 긴 조각(30자 넘음)은 뺀다."""
+    have_keys = {t.casefold() for t in have}
+    count: dict[str, int] = {}
+    first: dict[str, tuple[int, str]] = {}
+    for project in projects:
+        body = section_texts(project).get(TECH_SECTION, "")
+        in_this: set[str] = set()
+        for piece in _TAG_SPLIT.split(body):
+            tag = _tidy_tag(piece)
+            key = tag.casefold()
+            if not tag or len(tag) > MAX_TAG_CHARS or key in have_keys or key in in_this:
+                continue
+            in_this.add(key)
+            count[key] = count.get(key, 0) + 1
+            first.setdefault(key, (len(first), tag))
+    ranked = sorted(count, key=lambda k: (-count[k], first[k][0]))
+    return [first[k][1] for k in ranked[:MAX_SUGGESTIONS]]

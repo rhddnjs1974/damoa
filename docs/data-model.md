@@ -72,6 +72,7 @@ erDiagram
   projects ||--o{ project_links : "링크"
   users ||--o{ profile_items : "소유"
   files |o--o{ profile_items : "증빙"
+  files |o--o{ profile_items : "수상 사진"
   users ||--o| public_profiles : "공개 설정"
   courses ||--o{ course_relations : "from / to"
   users ||--o{ calendar_events : "일정"
@@ -157,6 +158,7 @@ erDiagram
     date expires_on
     int notify_days_before
     uuid evidence_file_id FK
+    uuid photo_file_id FK
   }
 ```
 
@@ -367,7 +369,7 @@ erDiagram
 | 컬럼 | 타입 | 의미 |
 |---|---|---|
 | `user_id` | → users (CASCADE) | |
-| `origin` | enum `FileOrigin` | `LMS_SUBMISSION`(과제 제출 첨부) / `USER_UPLOAD`(필기 등 학습 자료) / `PROFILE_EVIDENCE`(자격증 증빙) / `PROJECT` |
+| `origin` | enum `FileOrigin` | `LMS_SUBMISSION`(과제 제출 첨부) / `USER_UPLOAD`(필기 등 학습 자료) / `PROFILE_EVIDENCE`(자격증·수상 증빙, 11/19부터 수상 사진도) / `PROJECT` |
 | `filename` | VARCHAR(255) | 표시용 이름 |
 | `content_type` | VARCHAR(255)? | MIME 타입 |
 | `size_bytes` | BIGINT? | 크기. **M4 저장 용량 계산에 사용** |
@@ -480,13 +482,14 @@ erDiagram
 | `expires_on` | DATE? (인덱스) | 만료일. 없으면 NULL |
 | `score` | VARCHAR(50)? | 점수·등급. "900", "IH"처럼 숫자가 아닐 수 있어 문자열 |
 | `evidence_file_id` | → files (SET NULL)? | 증빙 파일(`origin=PROFILE_EVIDENCE`) |
+| `photo_file_id` | → files (SET NULL)? | 11/19(5번 묶음, 결정 7). 수상 사진. 증빙과 같은 `origin=PROFILE_EVIDENCE`, 과목 없음이라 내 자료 목록·과목·검색·유사 파일 정리함·자동 분류에 나오지 않는다. 수상(`AWARD`)에만 붙고, 새로 등록하는 수상은 필수(`POST /api/profile-items`가 확인), 그 전부터 있던 수상은 비어 있어도 된다. 내 화면 갤러리에서만 보이고 공개 화면에는 나오지 않는다. 사진을 바꿔도 옛 사진 파일 행은 남는다. 마이그레이션 `c9d0e1f2a3b4` |
 | `notify_days_before` | INTEGER? | 만료 며칠 전에 알릴지. NULL이면 알림 없음 |
 | `expiry_notified_at` | TIMESTAMPTZ? | 만료 알림을 보낸 시각(중복 알림 방지). 만료일을 고치면 NULL로 되돌린다 |
 | `is_public` | BOOLEAN | 공개 프로필 표시 여부 |
 
 만료 알림 대상: `expires_on - notify_days_before일 <= 오늘` 이고 `expiry_notified_at IS NULL`. 날짜 빼기 문법이 DB마다 달라서, 후보(`expires_on`, `notify_days_before`가 있고 아직 알리지 않은 행)만 DB에서 고르고 마지막 비교는 파이썬에서 합니다(`test_profile_expiry_notification_rule` 참고).
 
-**public_profiles** — 공개 프로필 링크(사용자당 하나). 무엇을 보일지는 각 항목의 `is_public`이 정합니다: `profile_items`(수상·자격증·어학), `projects`, `artifacts`(산출물). 과목·제출 파일은 아직 공개 대상이 아닙니다(9절 13번). 11/16 결정: 공개는 '공개'로 표시한 항목만(과목 이름·제출 파일은 공개하지 않음). 11/16 `public_name`(공개 이름, 비우면 가입 이름)·`affiliation`(학교·학과) 추가.
+**public_profiles** — 공개 프로필 링크(사용자당 하나). 무엇을 보일지는 각 항목의 `is_public`이 정합니다: `profile_items`(수상·자격증·어학), `projects`, `artifacts`(산출물). 과목·제출 파일은 아직 공개 대상이 아닙니다(9절 13번). 11/16 결정: 공개는 '공개'로 표시한 항목만(과목 이름·제출 파일은 공개하지 않음). 11/16 `public_name`(공개 이름, 비우면 가입 이름)·`affiliation`(학교·학과) 추가. 11/19 프로필 카드용 `desired_role`·`skill_tags` 추가. 카드를 처음 저장할 때 이 행이 없으면 꺼진 상태(`is_enabled=false`, 무작위 추천 주소)로 만든다.
 
 **project_files** (11/16 추가) — 프로젝트의 '산출물'로 고른 파일. 유니크 `(project_id, file_id)`, 프로젝트·파일을 지우면 같이 지움. 공개 화면에는 나오지 않는다(`docs/portfolio.md`).
 
@@ -495,7 +498,9 @@ erDiagram
 | `user_id` | → users (CASCADE), 유니크 | |
 | `slug` | VARCHAR(64), 유니크 | 공개 주소의 일부. 예: `/p/{slug}` |
 | `is_enabled` | BOOLEAN | 공개 여부(기본 false) |
-| `headline` | VARCHAR(255)? | 한 줄 소개 |
+| `headline` | VARCHAR(255)? | 한 줄 소개. 공개 프로필 탭과 프로필 카드(11/19)가 같은 칸을 고친다 |
+| `desired_role` | VARCHAR(100)? | 11/19(5번 묶음, 후보 22). 프로필 카드의 희망 직무. 공개 링크가 켜져 있으면 공개 화면 머리에도 보인다. 마이그레이션 `c9d0e1f2a3b4` |
+| `skill_tags` | JSON 문자열 목록 (DB 기본값 `[]`) | 11/19(후보 22). 프로필 카드의 기술 태그. 20개까지, 하나에 30자까지, 대소문자를 무시하고 겹치지 않게 저장한다. 직접 넣거나 프로젝트 '사용 기술'(`projects.sections`의 `tech`)에서 모은 제안을 눌러 넣는다. 공개 링크가 켜져 있으면 공개 화면 머리에도 보인다. 마이그레이션 `c9d0e1f2a3b4` |
 
 ### 4.7 지표 로그
 

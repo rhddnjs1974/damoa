@@ -4,6 +4,9 @@
           GET /api/projects/{id}/candidates, POST·DELETE /api/projects/{id}/files[/{file_id}]
 수상·자격·어학: GET/POST /api/profile-items, PATCH/DELETE /api/profile-items/{id},
           POST /api/profile-items/{id}/evidence(내 PC) · /evidence/register(배포 서버 Blob) · DELETE …/evidence
+수상 사진(11/19): POST /api/profile-photos(내 PC) · /api/profile-photos/register(배포 서버 Blob) → 새 수상 등록에 photo_file_id,
+          PUT /api/profile-items/{id}/photo(바꾸기·사진 없던 수상에 붙이기). 사진은 내 화면에서만(공개 화면에 없음)
+프로필 카드(11/19 후보 22): GET/PUT /api/profile-card(이름·희망 직무·한 줄 소개·기술 태그·개수)
 공개 프로필: GET/PUT /api/public-profile(내 설정), GET /api/public/{slug}(로그인 없이, 켜져 있고 '공개'로 표시한 것만)
 """
 
@@ -51,15 +54,19 @@ from app.domain.services.portfolio import (
     DEFAULT_NOTIFY_DAYS,
     TEMPLATES,
     SlugError,
+    TagError,
     check_slug,
     clean_sections,
+    clean_tags,
     default_expiry,
     expiry_of,
     progress_of,
     random_slug,
     section_texts,
+    tag_suggestions,
     template_for,
 )
+from app.domain.services.profile_photos import MAX_PHOTO_BYTES, PhotoError, clean_photo
 from app.domain.services.timeline import term_label
 from app.domain.services.uploads import MAX_UPLOAD_BYTES, _storage_key, _write_blob, clean_filename
 from app.integrations.blob_store import BLOB_KEY_PREFIX, BlobReadError, blob_enabled, read_blob
@@ -453,6 +460,16 @@ class EvidenceOut(BaseModel):
     has_content: bool
 
 
+class PhotoOut(BaseModel):
+    """수상 사진. 화면은 /api/files/{id}/content로 연다(본인만)."""
+
+    id: uuid.UUID
+    filename: str
+    content_type: str | None
+    size_bytes: int | None
+    has_content: bool
+
+
 class ProfileItemOut(BaseModel):
     id: uuid.UUID
     kind: str
@@ -468,6 +485,7 @@ class ProfileItemOut(BaseModel):
     days_left: int | None
     expiry_state: str  # none / ok / soon / notify / expired
     evidence: EvidenceOut | None
+    photo: PhotoOut | None  # 수상만. 사진 없는 기존 수상은 None('사진 올리기' 카드)
     created_at: datetime
 
 
@@ -480,6 +498,7 @@ class ProfileItemIn(BaseModel):
     score: str | None = Field(default=None, max_length=50)
     notify: bool = True
     is_public: bool = False
+    photo_file_id: uuid.UUID | None = None  # 새 수상은 필수(먼저 /api/profile-photos로 올린 사진)
 
 
 class ProfileItemPatch(BaseModel):
@@ -492,9 +511,15 @@ class ProfileItemPatch(BaseModel):
     is_public: bool | None = None
 
 
+def _photo_out(file: File) -> PhotoOut:
+    return PhotoOut(id=file.id, filename=file.filename, content_type=file.content_type, size_bytes=file.size_bytes,
+                    has_content=file.storage_key is not None)
+
+
 def _item_out(session: Session, item: ProfileItem) -> ProfileItemOut:
     exp = expiry_of(item, _today())
     evidence = session.get(File, item.evidence_file_id) if item.evidence_file_id is not None else None
+    photo = session.get(File, item.photo_file_id) if item.photo_file_id is not None else None
     return ProfileItemOut(
         id=item.id, kind=str(item.kind), kind_label=_KIND_LABEL[ProfileItemKind(item.kind)], title=item.title,
         issuer=item.issuer, acquired_on=item.acquired_on, expires_on=item.expires_on, score=item.score,
@@ -502,6 +527,7 @@ def _item_out(session: Session, item: ProfileItem) -> ProfileItemOut:
         is_public=bool(item.is_public), days_left=exp.days_left, expiry_state=exp.state,
         evidence=EvidenceOut(id=evidence.id, filename=evidence.filename, has_content=evidence.storage_key is not None)
         if evidence is not None else None,
+        photo=_photo_out(photo) if photo is not None else None,
         created_at=item.created_at,
     )
 
@@ -534,6 +560,14 @@ def create_item(body: ProfileItemIn, session: Session = Depends(get_session), us
         raise _bad("이름을 적어 주세요")
     expires = body.expires_on if "expires_on" in body.model_fields_set else default_expiry(body.kind, body.acquired_on)
     _check_dates(body.acquired_on, expires)
+    # 새 수상은 사진이 있어야 저장한다(11/19 결정 7). 사진은 먼저 /api/profile-photos로 올린다
+    photo: File | None = None
+    if body.kind == ProfileItemKind.AWARD:
+        if body.photo_file_id is None:
+            raise _bad("수상은 사진을 함께 올려야 저장됩니다")
+        photo = _own_photo(session, user, body.photo_file_id)
+    elif body.photo_file_id is not None:
+        raise _bad("사진은 수상에만 붙입니다")
     # 같은 종류·이름·날짜·기관이 이미 있으면 덮어쓰지 않는다(11/16 검토: 다시 등록하면 공개 표시가 몰래 꺼지던 문제)
     issuer = (body.issuer or "").strip() or None
     same = session.scalars(
@@ -559,9 +593,11 @@ def create_item(body: ProfileItemIn, session: Session = Depends(get_session), us
     item.score = (body.score or "").strip() or None if body.kind == ProfileItemKind.LANGUAGE_SCORE else None
     item.notify_days_before = DEFAULT_NOTIFY_DAYS if body.notify and expires is not None else None
     item.is_public = body.is_public
+    item.photo_file_id = photo.id if photo is not None else None
     session.flush()
     if created:
-        log_event(session, "portfolio.profile_item_created", user_id=user.id, props={"kind": str(body.kind)})
+        log_event(session, "portfolio.profile_item_created", user_id=user.id,
+                  props={"kind": str(body.kind), "with_photo": photo is not None})
     session.commit()
     return _item_out(session, item)
 
@@ -666,6 +702,120 @@ def register_evidence(
 def unlink_evidence(item_id: uuid.UUID, session: Session = Depends(get_session), user: User = Depends(get_current_user)) -> ProfileItemOut:
     item = _own_item(session, user, item_id)
     item.evidence_file_id = None
+    session.commit()
+    return _item_out(session, item)
+
+
+# ---------------------------------------------------------------------------
+# 수상 사진(11/19 5번 묶음, 결정 7: 내 화면에서만 갤러리, 새 수상은 사진 필수)
+# ---------------------------------------------------------------------------
+
+_PHOTO_TYPES = ("image/jpeg", "image/png", "image/webp")
+
+
+def _own_photo(session: Session, user: User, file_id: uuid.UUID) -> File:
+    """내가 /api/profile-photos로 올린 사진인지. 남의 파일, 내 학습 자료, 사진이 아닌 증빙은 받지 않는다."""
+    file = session.get(File, file_id)
+    if (file is None or file.user_id != user.id or file.origin != FileOrigin.PROFILE_EVIDENCE
+            or file.content_type not in _PHOTO_TYPES):
+        raise _bad("고른 사진이 없습니다. 사진을 다시 올려 주세요")
+    return file
+
+
+def _photo_error(exc: PhotoError) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail={"message": str(exc)})
+
+
+def _too_big_photo() -> HTTPException:
+    return HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                         detail={"message": f"수상 사진은 {MAX_PHOTO_BYTES // (1024 * 1024)}MB까지 올릴 수 있습니다"})
+
+
+def _photo_name(filename: str, ext: str) -> str:
+    stem = os.path.splitext(clean_filename(filename))[0] or "수상 사진"
+    return f"{stem[:200]}{ext}"
+
+
+def _new_photo(session: Session, user: User, name: str, content_type: str, data: bytes, key: str) -> PhotoOut:
+    """증빙 파일과 같은 방식으로 files에 넣는다(origin=PROFILE_EVIDENCE, 과목 없음). 그래서 내 자료 목록·과목·검색·
+    유사 파일 정리함·자동 분류에 나오지 않는다(그 목록들은 USER_UPLOAD·eClass 제출물·과목으로 고른다)."""
+    file = File(
+        user_id=user.id, origin=FileOrigin.PROFILE_EVIDENCE, source=Source.MANUAL, filename=name,
+        content_type=content_type, size_bytes=len(data), storage_key=key, sha256=hashlib.sha256(data).hexdigest(),
+    )
+    session.add(file)
+    session.flush()
+    log_event(session, "portfolio.photo_uploaded", user_id=user.id, props={"type": content_type, "bytes": len(data)})
+    session.commit()
+    return _photo_out(file)
+
+
+@router.post("/profile-photos", response_model=PhotoOut, status_code=status.HTTP_201_CREATED)
+def upload_photo(
+    file: UploadFile, session: Session = Depends(get_session),
+    user: User = Depends(get_current_user), storage_dir: Any = Depends(get_storage_dir),
+) -> PhotoOut:
+    """내 PC: 수상 사진을 이 서버에 바로 올린다. 형식을 확인하고 위치 등 촬영 정보를 한 번 더 지운 뒤 저장한다."""
+    if os.environ.get("VERCEL"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail={"message": "배포 서버는 파일을 이 경로로 받지 않습니다. 화면을 새로고침한 뒤 다시 올려 주세요"})
+    data = file.file.read(MAX_PHOTO_BYTES + 1)
+    if len(data) > MAX_PHOTO_BYTES:
+        raise _too_big_photo()
+    try:
+        kind, clean = clean_photo(data)
+    except PhotoError as exc:
+        raise _photo_error(exc) from None
+    name = _photo_name(file.filename or "", kind.ext)
+    key = _storage_key(hashlib.sha256(clean).hexdigest(), name)
+    _write_blob(storage_dir, key, clean)
+    return _new_photo(session, user, name, kind.content_type, clean, key)
+
+
+class PhotoRegister(BaseModel):
+    pathname: str = Field(max_length=900)
+    filename: str = Field(max_length=500)
+
+
+@router.post("/profile-photos/register", response_model=PhotoOut, status_code=status.HTTP_201_CREATED)
+def register_photo(
+    body: PhotoRegister, session: Session = Depends(get_session), user: User = Depends(get_current_user),
+) -> PhotoOut:
+    """배포 서버: 브라우저가 Blob에 올린 사진을 등록한다. 서버가 Blob 실물을 다시 쓰지 못하므로 촬영 정보(EXIF 등)가
+    남아 있으면 받지 않는다(화면은 늘 canvas로 다시 그려 올리므로 정상 흐름에서는 남아 있지 않다)."""
+    if not blob_enabled():
+        raise _bad("이 서버는 Blob 올리기를 쓰지 않습니다")
+    if not _own_blob_path(user, body.pathname):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"message": "내가 올린 파일이 아닙니다"})
+    try:
+        data = read_blob(body.pathname, MAX_PHOTO_BYTES + 1)
+    except BlobReadError as exc:
+        raise _bad(str(exc)) from None
+    if len(data) > MAX_PHOTO_BYTES:
+        raise _too_big_photo()
+    try:
+        kind, clean = clean_photo(data)
+    except PhotoError as exc:
+        raise _photo_error(exc) from None
+    if clean != data:
+        raise _bad("사진에 위치 등 촬영 정보가 남아 있습니다. 화면을 새로고침한 뒤 다시 올려 주세요")
+    return _new_photo(session, user, _photo_name(body.filename, kind.ext), kind.content_type, data,
+                      BLOB_KEY_PREFIX + body.pathname)
+
+
+class PhotoRef(BaseModel):
+    photo_file_id: uuid.UUID
+
+
+@router.put("/profile-items/{item_id}/photo", response_model=ProfileItemOut)
+def set_photo(
+    item_id: uuid.UUID, body: PhotoRef, session: Session = Depends(get_session), user: User = Depends(get_current_user)
+) -> ProfileItemOut:
+    """사진 바꾸기, 사진 없던 기존 수상에 붙이기. 빼기는 없다(새 수상은 사진 필수라 바꾸기만). 옛 사진 파일은 남는다."""
+    item = _own_item(session, user, item_id)
+    if item.kind != ProfileItemKind.AWARD:
+        raise _bad("사진은 수상에만 붙입니다")
+    item.photo_file_id = _own_photo(session, user, body.photo_file_id).id
     session.commit()
     return _item_out(session, item)
 
@@ -784,6 +934,8 @@ class PublicProfileOut(BaseModel):
     name: str
     affiliation: str | None
     headline: str | None
+    desired_role: str | None  # 프로필 카드의 희망 직무(11/19)
+    skill_tags: list[str]  # 프로필 카드의 기술 태그(11/19)
     projects: list[PublicProject]
     items: list[PublicItem]
     updated_at: datetime
@@ -832,6 +984,106 @@ def public_profile(slug: str, response: Response, session: Session = Depends(get
     session.commit()
     return PublicProfileOut(
         name=profile.public_name or user.display_name, affiliation=profile.affiliation, headline=profile.headline,
+        desired_role=profile.desired_role, skill_tags=_tags_of(profile),
         projects=out_projects, items=out_items, updated_at=max(s for s in stamps if s is not None),
     )
+
+
+# ---------------------------------------------------------------------------
+# 프로필 카드(11/19 후보 22): 포트폴리오 맨 위. 희망 직무·기술 태그는 public_profiles에 둔다(한 줄 소개와 같은 행)
+# ---------------------------------------------------------------------------
+
+
+class CardCounts(BaseModel):
+    awards: int
+    certifications: int
+    languages: int
+    projects: int  # 보관(ARCHIVED)은 빼고 센다
+
+
+class ProfileCardOut(BaseModel):
+    name: str  # 공개 이름(없으면 가입 이름)
+    desired_role: str | None
+    headline: str | None
+    skill_tags: list[str]
+    tag_suggestions: list[str]  # 프로젝트 '사용 기술'에서 모은 후보(이미 넣은 것은 뺌)
+    counts: CardCounts
+    is_public: bool  # 공개 링크가 켜져 있으면 희망 직무·한 줄 소개·기술 태그가 공개 화면 머리에도 나온다
+
+
+class ProfileCardIn(BaseModel):
+    desired_role: str | None = Field(default=None, max_length=100)
+    headline: str | None = Field(default=None, max_length=255)
+    skill_tags: list[str] | None = Field(default=None, max_length=100)
+
+
+def _tags_of(profile: PublicProfile | None) -> list[str]:
+    return [str(t) for t in (profile.skill_tags or []) if isinstance(t, str)] if profile is not None else []
+
+
+def _card_out(session: Session, user: User, profile: PublicProfile | None) -> ProfileCardOut:
+    kinds = dict(session.execute(
+        sa.select(ProfileItem.kind, sa.func.count()).where(ProfileItem.user_id == user.id).group_by(ProfileItem.kind)
+    ).all())
+    projects = session.scalars(
+        sa.select(Project).where(Project.user_id == user.id).order_by(Project.updated_at.desc())
+    ).all()
+    tags = _tags_of(profile)
+    return ProfileCardOut(
+        name=(profile.public_name if profile else None) or user.display_name,
+        desired_role=profile.desired_role if profile else None,
+        headline=profile.headline if profile else None,
+        skill_tags=tags,
+        tag_suggestions=tag_suggestions(list(projects), tags),
+        counts=CardCounts(
+            awards=kinds.get(ProfileItemKind.AWARD, 0), certifications=kinds.get(ProfileItemKind.CERTIFICATION, 0),
+            languages=kinds.get(ProfileItemKind.LANGUAGE_SCORE, 0),
+            projects=sum(1 for p in projects if p.status != ProjectStatus.ARCHIVED),
+        ),
+        is_public=bool(profile and profile.is_enabled),
+    )
+
+
+def _my_profile(session: Session, user: User) -> PublicProfile | None:
+    return session.scalars(sa.select(PublicProfile).where(PublicProfile.user_id == user.id)).first()
+
+
+@router.get("/profile-card", response_model=ProfileCardOut)
+def get_profile_card(session: Session = Depends(get_session), user: User = Depends(get_current_user)) -> ProfileCardOut:
+    return _card_out(session, user, _my_profile(session, user))
+
+
+@router.put("/profile-card", response_model=ProfileCardOut)
+def save_profile_card(
+    body: ProfileCardIn, session: Session = Depends(get_session), user: User = Depends(get_current_user)
+) -> ProfileCardOut:
+    """보낸 칸만 고친다. 공개 프로필 설정이 아직 없으면 꺼진 상태로 만든다(주소는 무작위 추천값, 켤 때 바꿀 수 있음)."""
+    given = body.model_fields_set
+    tags: list[str] | None = None
+    if "skill_tags" in given:
+        try:
+            tags = clean_tags(body.skill_tags or [])
+        except TagError as exc:
+            raise _bad(str(exc)) from None
+    profile = _my_profile(session, user)
+    if profile is None:
+        slug = random_slug()
+        while session.scalar(sa.select(PublicProfile.id).where(PublicProfile.slug == slug)) is not None:
+            slug = random_slug()
+        profile = PublicProfile(user_id=user.id, slug=slug, is_enabled=False, skill_tags=[])
+        session.add(profile)
+    if "desired_role" in given:
+        profile.desired_role = (body.desired_role or "").strip() or None
+    if "headline" in given:
+        profile.headline = (body.headline or "").strip() or None
+    if tags is not None:
+        profile.skill_tags = tags
+    try:
+        session.flush()
+    except IntegrityError:  # 같은 사용자가 두 탭에서 동시에 처음 저장
+        session.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail={"message": "다른 창에서 먼저 저장했습니다. 새로고침한 뒤 다시 저장해 주세요"}) from None
+    session.commit()
+    return _card_out(session, user, profile)
 
