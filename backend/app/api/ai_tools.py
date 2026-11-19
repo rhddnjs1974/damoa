@@ -72,8 +72,20 @@ def get_llm_client() -> LlmClient | None:
     return AnthropicLlmClient(settings.ANTHROPIC_API_KEY, settings.LLM_MODEL or DEFAULT_MODEL)
 
 
+def demo_reserve_for(user: User) -> float:
+    """이 사용자가 쓸 수 없는 시연 몫(USD, 11/19 결정 11). 관리자(ADMIN_EMAILS)와 시연 계정(표시 이름
+    SEED_DEMO_DISPLAY_NAME)은 예산 끝까지 쓰므로 0, 다른 사용자는 AI_DEMO_RESERVE_USD."""
+    from app.api.auth import is_admin
+    from app.api.metrics import SEED_DEMO_DISPLAY_NAME
+
+    if is_admin(user) or user.display_name == SEED_DEMO_DISPLAY_NAME:
+        return 0.0
+    return max(0.0, float(settings.AI_DEMO_RESERVE_USD))
+
+
 def _quota(session: Session, user: User):  # noqa: ANN202
-    return quota_state(session, user, daily_limit=settings.AI_DAILY_CALLS, monthly_budget_usd=settings.AI_MONTHLY_BUDGET_USD)
+    return quota_state(session, user, daily_limit=settings.AI_DAILY_CALLS, monthly_budget_usd=settings.AI_MONTHLY_BUDGET_USD,
+                       reserve_usd=demo_reserve_for(user))
 
 
 class StatusOut(BaseModel):
@@ -83,6 +95,9 @@ class StatusOut(BaseModel):
     used_today: int
     monthly_budget_usd: float
     spent_month_usd: float
+    # 이 사용자가 멈추는 서비스 전체 비용(예산 - 시연 몫). 관리자·시연 계정은 monthly_budget_usd와 같다(11/19 결정 11)
+    budget_for_user_usd: float
+    demo_reserve_usd: float  # 이 사용자에게 적용한 시연 몫(관리자·시연 계정은 0)
     blocked_reason: str | None
     max_input_chars: int
     typical_seconds: dict[str, int]  # 도구별 보통 걸리는 시간(서비스 전체 성공 호출의 중앙값, 기록 없으면 빠짐)
@@ -95,6 +110,7 @@ def ai_status(session: Session = Depends(get_session), user: User = Depends(get_
     return StatusOut(
         enabled=client is not None, model=getattr(client, "model", None), daily_limit=q.daily_limit, used_today=q.used_today,
         monthly_budget_usd=q.monthly_budget_usd, spent_month_usd=round(q.spent_month_usd, 4),
+        budget_for_user_usd=q.budget_for_user_usd, demo_reserve_usd=q.reserve_usd,
         blocked_reason=None if client is None else q.blocked_reason, max_input_chars=MAX_INPUT_CHARS,
         typical_seconds=typical_seconds(session),
     )
@@ -196,6 +212,7 @@ def ai_generate(body: GenerateIn, session: Session = Depends(get_session), user:
             session, user, client, tool_key=body.tool, course=course, week_from=body.week_from, week_to=body.week_to,
             source_keys=body.source_keys, note_keys=body.note_keys, count=body.count,
             daily_limit=settings.AI_DAILY_CALLS, monthly_budget_usd=settings.AI_MONTHLY_BUDGET_USD,
+            reserve_usd=demo_reserve_for(user),
         )
     except AiToolError as exc:
         session.rollback()

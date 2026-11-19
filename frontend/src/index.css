@@ -4315,3 +4315,55 @@ button.danger {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* 설정 '내가 쓴 용량'(11/19 결정 11): 막대와 큰 파일 목록 */
+.storage-figure {
+  margin: 4px 0 8px;
+}
+
+.storage-bar {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.storage-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.storage-bar.near > span {
+  background: var(--warn);
+}
+
+.storage-bar.full > span {
+  background: var(--error);
+}
+
+.storage-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.storage-files li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.storage-name {
+  flex: 1 1 220px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.storage-meta {
+  font-size: 12.5px;
+}

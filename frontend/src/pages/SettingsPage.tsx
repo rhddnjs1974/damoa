@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { deleteLmsToken, getSyncState, saveLmsToken, type Me } from '../api/client.ts'
 import SyncPanel from '../components/SyncPanel.tsx'
 import { AnalyticsCard } from '../components/AnalyticsConsent.tsx'
+import StorageCard from '../components/StorageCard.tsx'
 
 // 설정: 내 eClass 토큰(각자 자기 데이터, 11/15 결정)과 동기화
 function TokenCard({ me }: { me: Me }) {
@@ -98,6 +99,7 @@ function SettingsPage({ me }: { me: Me }) {
       </div>
       <TokenCard me={me} />
       <SyncPanel />
+      <StorageCard />
       <AnalyticsCard me={me} />
     </div>
   )

@@ -9,6 +9,7 @@
   (그 SDK는 Node 전용이라 백엔드에서 직접 만든다. 11/15 검토에서 Services 구성은 frontend/api 함수를 빌드하지
   않는다는 것을 찾음). 형식: "vercel_blob_client_<저장소 id>_" + base64("<서명 hex>.<설정 base64>"),
   서명 = HMAC-SHA256(키=BLOB_READ_WRITE_TOKEN, 내용=설정 base64).
+- delete_blob: 사용자가 내 파일을 지울 때 실물을 지운다(11/19 결정 11). 실패하면 BlobReadError(호출하는 쪽이 기록만 하고 넘어감).
 - 인증은 환경변수(BLOB_READ_WRITE_TOKEN)로만 한다. 값을 로그·응답에 넣지 않는다.
 - DB를 건드리지 않는다(integrations 규칙).
 """
@@ -27,6 +28,7 @@ __all__ = [
     "BlobReadError",
     "blob_enabled",
     "blob_size",
+    "delete_blob",
     "make_client_token",
     "read_blob",
 ]
@@ -93,3 +95,16 @@ def read_blob(pathname: str, max_bytes: int) -> bytes:
     if len(body) > max_bytes:
         raise BlobReadError(f"파일이 {max_bytes // (1024 * 1024)}MB를 넘습니다")
     return body
+
+
+def delete_blob(pathnames: list[str]) -> None:
+    """비공개 Blob 여러 개를 지운다(한 번에 1000개까지). 실패하면 BlobReadError."""
+    from vercel.blob.sync import BlobError
+    from vercel.blob.sync import delete_blob as _delete
+
+    targets = [p for p in pathnames if p]
+    for start in range(0, len(targets), 1000):
+        try:
+            _delete(targets[start:start + 1000])
+        except BlobError as exc:
+            raise BlobReadError(f"파일 저장소에서 지우지 못했습니다({type(exc).__name__})") from None

@@ -31,6 +31,7 @@ import {
   type SimilarFile,
 } from '../api/client.ts'
 import { CourseSelect, WeekInput } from '../components/CourseSelect.tsx'
+import DeleteFileButton from '../components/DeleteFileButton.tsx'
 import FilePreview from '../components/FilePreview.tsx'
 import RelatedCourses from '../components/RelatedCourses.tsx'
 import SourceBadge from '../components/SourceBadge.tsx'
@@ -190,7 +191,7 @@ function MyFiles({ files, onOpen, selectedId }: { files: FileItem[]; onOpen: Ope
       {files.map((f) => (
         <li key={f.id}>
           <FileChip file={f} onOpen={onOpen} selected={selectedId === f.id} /> <SourceBadge kind="user" />
-          {f.version_count > 0 && <Versions file={f} />} <MoveFile file={f} />
+          {f.version_count > 0 && <Versions file={f} />} <MoveFile file={f} /> <DeleteFileButton file={f} />
         </li>
       ))}
     </ul>

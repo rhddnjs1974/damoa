@@ -256,6 +256,8 @@ function Maker({ menu }: { menu: Menu }) {
           <span className="muted">
             AI 호출 1회 · 오늘 {st.used_today}/{st.daily_limit}회 · 이번 달 서비스 전체 ${st.spent_month_usd.toFixed(2)} / $
             {st.monthly_budget_usd.toFixed(0)}
+            {st.demo_reserve_usd > 0 &&
+              ` (그중 $${st.demo_reserve_usd.toFixed(0)}는 시연 몫이라 $${st.budget_for_user_usd.toFixed(0)}까지 씁니다)`}
           </span>
         )}
       </div>
