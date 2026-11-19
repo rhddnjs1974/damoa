@@ -187,8 +187,79 @@ AI 결과가 맞는지 세 층으로 본다. 1·2층은 LLM을 새로 부르지 
 - 브라우저 자동 시험 `frontend/e2e/ai-tools.spec.ts`에 근거율 표시, 카드 4장의 근거 표시, 틀림 표시(고친 표시 없음), 카드를 하나 뺀 뒤 '처음 결과와 비교' 문구 확인을 더했다. 이번에는 돌리지 않았다.
 - 실제 산출물로 근거율이 얼마나 나오는지는 아직 재지 않았다(실제 Claude API를 부르지 않음).
 
+## 내보내기 (11/19, 팀원 피드백 5-4·6-5, 결정 8)
+
+결정 8: 새 의존성 없는 형식 전부 + HWPX, PPTX는 제외(인수인계 9절 'PPT 제작 제외', `LICENSES.md`의 'JSZip 안 씀'). 압축은 이미 있는 fflate(MIT)만 쓴다. 파일은 브라우저에서 만들어 바로 내려받고 서버에는 저장하지 않는다. 서버는 바꾸지 않았다(목록 API `GET /api/artifacts?course_id=`가 이미 `content.data`를 준다).
+
+### 화면
+
+- 산출물 화면(`frontend/src/pages/ArtifactPage.tsx`) 제목 옆 '파일로 내려받기' 메뉴(`frontend/src/components/ExportMenu.tsx`). 메뉴 밖을 누르거나 Esc로 닫힌다. 고치는 중이어도 저장한 내용으로 만든다.
+- 과목 화면 산출물 탭(`frontend/src/pages/CourseDetailPage.tsx`)에 '이 과목 산출물 모두 내려받기(ZIP)'. 산출물이 있을 때만 보인다. 산출물마다 Markdown 파일 하나, ZIP 이름은 '과목 이름 산출물.zip'.
+
+| 종류 | 인쇄(PDF로 저장) | Markdown | Word | 한글 | 더 |
+| --- | --- | --- | --- | --- | --- |
+| 플래시 단어장 | 용어·뜻·예 표(쪽이 넘어가면 머리 줄 다시) | 표 | 표 | 줄마다 문단(용어 굵게) | CSV(UTF-8 BOM), Anki 가져오기(TSV) |
+| 순서도 | 상자·화살표 그림 + 단계 목록 | 번호 목록, 판단의 예·아니오 | 같음 | 같음 | 그림 SVG, PNG |
+| 마인드맵 | 가지 그림 + 들여쓴 목록 | 들여쓴 목록 | 같음 | 같음 | 그림 SVG, PNG |
+| 단권화 요약본 | 주제 제목(밑줄)과 요점 | 주제별 제목·목록, 꼭 외울 용어 | 같음 | 같음 | |
+| 빈칸·예상문제 | 문제지와 정답·해설을 따로 인쇄 | 문제지, 쪽 나눔(`---`), 정답·해설 | 문제지, 쪽 나눔, 정답·해설 | 같음 | |
+| 교차분석 | 네 칸(빠진 개념, 강조점, 다르게 적은 곳, 잘 정리된 개념) | 칸마다 제목·목록 | 같음 | 같음 | |
+
+모든 문서 앞에 제목, '도구 · 과목 · N주차 · 만든 날 · AI가 만듦(모델)[, 직접 고침]', AI 메모, 끝에 넣은 자료 목록과 'AI가 만든 결과는 틀릴 수 있습니다' 한 줄이 붙는다. 근거 표시·틀림 표시·풀이 기록은 넣지 않는다.
+
+### 코드 (`frontend/src/export/`, 컴포넌트 밖, `download.ts` 말고는 브라우저 없이 Node에서 돌아가는 순수 함수)
+
+| 파일 | 하는 일 |
+| --- | --- |
+| `blocks.ts` | 산출물 → 문서 조각(제목, 문단, 목록, 표, 쪽 나눔). 도구마다 내보낼 내용과 순서는 여기 한 곳. 칸이 빠진 예전 저장분도 멈추지 않는다. 마인드맵은 화면처럼 가운데에서 닿지 않는 노드를 가운데 아래에 둔다 |
+| `markdown.ts` | 조각 → Markdown(표는 GFM 꼴). 글 안의 서식 기호는 꼭 필요한 곳만 `\`로 막는다 |
+| `docx.ts` | 조각 → Word(.docx) |
+| `hwpx.ts` | 조각 → 한글(.hwpx) |
+| `vocab.ts` | 단어장 CSV·Anki |
+| `figure.ts` | 순서도·마인드맵 → SVG 글 |
+| `course.ts` | 과목 ZIP(제목이 같으면 만든 차례로 ' (2)', ' (3)') |
+| `names.ts` | 파일 이름: 제목에서 역슬래시·슬래시·콜론·별표·물음표·큰따옴표·꺾쇠·세로줄과 제어 문자를 빼고, 앞뒤 점·공백을 지우고, 80자(확장자 빼고)로 자르고, CON·NUL 같은 Windows 예약 이름은 앞에 `_`, 비면 '산출물' |
+| `xml.ts` | XML 1.0에 넣을 수 없는 제어 문자 빼기와 이스케이프(Word·한글·SVG 공용) |
+| `download.ts` | Blob으로 내려받기, SVG를 canvas에 그려 PNG(2배 크기, 흰 바탕) |
+
+### 인쇄 꼴
+
+화면을 그대로 찍지 않는다. 메뉴에서 인쇄를 고르면 문서 조각으로 그린 인쇄 꼴(`PrintSheet`)을 `body` 바로 아래에 붙이고 `body.print-export`를 단 뒤 `window.print()`를 부른다. `index.css` 끝의 `@media print`가 그동안 `body`의 다른 것(메뉴·버튼이 있는 화면 전체)을 숨기고 인쇄 꼴만 찍는다. A4, 여백 15mm, 제목 뒤 쪽 나눔 피하기, 목록 항목·표 줄은 쪽 사이에서 자르지 않기, 빈칸·예상문제 문제지는 문제 사이를 띄운다. `afterprint`가 오면 인쇄 꼴을 치운다. 요약본 본문 아래의 '인쇄·PDF로 저장' 버튼도 같은 인쇄 꼴을 쓴다. PDF는 브라우저 인쇄 창의 'PDF로 저장'으로 만든다(PDF를 직접 쓰지 않음).
+
+### Word(.docx) 최소 구조
+
+ECMA-376(ISO/IEC 29500) WordprocessingML에서 Word가 여는 데 필요한 부분과 제목 표시용만 넣는다.
+
+- `[Content_Types].xml`(document, styles, core 형식), `_rels/.rels`(본문, 문서 정보), `docProps/core.xml`(제목), `word/document.xml`(본문), `word/styles.xml`(기본 글꼴 맑은 고딕 10.5pt, Title·Heading1~3), `word/_rels/document.xml.rels`(본문 → 스타일)
+- 본문: 제목은 Title, 도구의 큰 제목은 Heading1, 넣은 자료는 Heading2 스타일이라 Word 탐색 창에 보인다. 표는 테두리·머리 줄 음영·머리 줄 반복(`w:tblHeader`)·줄 안 자르기. 쪽 나눔은 `w:br w:type="page"`. 쪽은 A4 세로.
+- 목록은 Word 번호 매기기(`numbering.xml`)를 쓰지 않고 '1.', '•', '①'를 글로 넣고 내어쓰기·탭으로 맞춘다. 그래서 다른 프로그램에서도 번호가 같게 보이지만, Word에서 항목을 더해도 번호가 저절로 다시 매겨지지 않는다.
+- 그림·머리글·꼬리글·각주는 없다(순서도·마인드맵 그림은 SVG·PNG로 따로 내려받는다).
+
+### 한글(.hwpx) 최소 구조와 형식 근거
+
+HWPX는 한컴이 공개한 OWPML(KS X 6101) 문서를 OCF(EPUB 꾸러미와 같은 꼴) ZIP에 담은 형식이다. 이름공간은 한글 2014 이후 파일이 쓰는 2011판(`http://www.hancom.co.kr/hwpml/2011/...`)이다. 각 부분은 `hwpx.ts` 맨 위 주석에도 적었다.
+
+- `mimetype`: 첫 항목, 압축하지 않음(STORED), 내용 `application/hwp+zip`
+- `version.xml`: `hv:HCFVersion`(문서 종류 WORDPROCESSOR, xmlVersion 1.4. 속성 이름 `tagetApplication`은 표준의 철자 그대로)
+- `META-INF/container.xml`: `Contents/content.hpf`(본 꾸러미)와 `Preview/PrvText.txt`(미리 보기 글), `META-INF/manifest.xml`: 빈 목록(암호 없음)
+- `Contents/content.hpf`: OPF 꾸러미(제목, 언어 ko, header·section0·settings, 읽는 차례 header → section0)
+- `Contents/header.xml`: 글꼴(7개 언어 모두 맑은 고딕), 테두리 1개, 글자 모양 6개(본문 10pt, 굵게, 제목 16pt, 큰 제목 13pt, 작은 제목 11pt, 흐린 9pt), 탭 1개, 개요 번호 1개(구역이 가리킴), 문단 모양 6개(본문, 제목 앞뒤 띄움·다음 문단과 함께, 목록 3단계 내어쓰기, 문서 제목), 스타일 '바탕글' 1개
+- `Contents/section0.xml`: 첫 문단 첫 run에 구역 설정 `hp:secPr`(A4 세로, 여백 왼오 30mm·위 20mm·아래 15mm)과 1단 `hp:colPr`, 그다음 `hp:p > hp:run > hp:t`. 쪽 나눔은 문단의 `pageBreak="1"`, 줄바꿈은 `hp:lineBreak`
+- `settings.xml`: 커서 위치
+- 표는 한글 표(`hp:tbl`)로 만들지 않는다. 표 하나가 잘못 들어가면 파일 전체가 열리지 않을 수 있어, 최소 구조에서는 머리 줄을 흐린 글 한 줄로, 줄마다 첫 칸 굵게 + 나머지 칸을 ' · '로 이은 문단으로 쓴다. 목록 번호도 글로 넣는다.
+
+**사람이 확인할 것(아직 안 함)**: 이 PC에는 한글·Word가 없어 실제로 열어 보지 않았다. 한글 2020 이후와 한컴오피스 뷰어에서 여섯 종류의 .hwpx가 열리는지, 쪽 나눔(빈칸·예상문제)과 목록 내어쓰기가 보이는지, Word와 한글에서 .docx가 열리는지(표·제목 스타일), 엑셀에서 CSV를 두 번 눌러 열 때 한글이 깨지지 않는지, Anki '파일 가져오기'에서 TSV가 앞면·뒷면으로 들어가는지, Windows 기본 압축 풀기에서 과목 ZIP 안의 한글 파일 이름(UTF-8 표시를 넣음)이 깨지지 않는지. 열리지 않으면 `hwpx.ts`의 `headerXml`·`sectionXml`부터 본다.
+
+### 확인 (11/19, 내 PC)
+
+- `npx tsc -b`, `npm run lint`, `npm run build` 통과.
+- 단위 시험 도구가 없어 저장소에는 확인 스크립트를 두지 않았다. 대신 가짜 LLM의 예시 결과(`backend/app/integrations/llm/fake.py`)와 같은 꼴의 data에 쉼표·따옴표·줄바꿈·탭·`<`·`&`·`=`로 시작하는 용어, 가운데에서 닿지 않는 노드와 고리를 넣어 내보내기 함수를 Node(24.14)로 직접 돌렸다. 여섯 종류 모두 docx·hwpx가 'PK'로 시작하고, docx 안에 `word/document.xml`, hwpx 첫 항목이 압축 안 한 `mimetype`이었다. 풀어 낸 XML·rels·hpf와 SVG 74개가 모두 Python `xml.etree`로 읽혔다(잘 짜인 XML). CSV는 BOM으로 시작하고 `=`로 시작하는 칸 앞에 작은따옴표가 붙었다. 빈칸·예상문제 문제지에는 '답:'이 없었다. 과목 ZIP은 같은 제목 두 개를 ' (2)'로 나눴다. 그때 만든 크기는 docx 2,994~3,388바이트, hwpx 5,798~6,161바이트.
+- 브라우저 자동 시험 `frontend/e2e/export.spec.ts`(E2E_FAKE_AI=1에서만): 여섯 종류를 만들고 형식마다 내려받기 이벤트로 파일 이름과 형식(zip 서명 PK, docx 안 `word/document.xml`, hwpx의 `mimetype`, CSV BOM, PNG 서명, SVG 머리), 인쇄 매체에서 인쇄 꼴만 보이는지(문제지에 답 없음, 정답·해설 따로, 순서도·마인드맵 그림), 과목 ZIP의 .md 이름을 본다. 이번에는 돌리지 않았다.
+- 사용 통계: 내려받을 때 `artifact_export`(도구 이름, 형식 이름)를 보낸다(동의한 사람만, 파일 이름 없음, `docs/metrics.md`).
+
 ## 한계
 
+- 내보내기: Word·한글 파일은 위의 최소 구조라 목록 번호가 글이고 한글 파일에는 표가 없다. 실제 Word·한글에서 열리는지는 사람이 확인해야 한다. 그림(SVG·PNG)의 글자 너비는 글꼴 없이 어림해 줄을 바꾸므로 글꼴에 따라 상자 안 여백이 조금 다를 수 있다. 아주 큰 마인드맵은 인쇄할 때 쪽 너비에 맞춰 줄어들고, 한 쪽보다 길면 잘릴 수 있다(확인 안 함). 과목 ZIP은 목록 API가 주는 최근 200개까지다.
 - 실제 Claude API로는 짧은 합성 자료(892자)로 도구마다 1번씩만 확인했다(위 표). 긴 자료와 배포 서버에서의 실행은 아직이다.
 - 결과는 고른 자료만큼만 좋다. 이 PC의 실제 데이터에는 올린 파일이 없고 제출물 본문이 있는 과목이 17개뿐이다(`docs/timeline.md`).
 - AI가 만든 결과는 틀릴 수 있어, 화면에 맞춰 보고 고치라는 안내를 둔다. 11/19부터 규칙 근거 확인(1층)과 사용자 수정·틀림 표시(2층)를 기록하지만, 사람이 채점한 정확도(3층)는 아직 없다.

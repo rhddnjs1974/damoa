@@ -32,6 +32,9 @@ import { CourseSelect, WeekInput } from '../components/CourseSelect.tsx'
 import FilePreview from '../components/FilePreview.tsx'
 import RelatedCourses from '../components/RelatedCourses.tsx'
 import SourceBadge from '../components/SourceBadge.tsx'
+import { courseZip } from '../export/course.ts'
+import { MIME, downloadData } from '../export/download.ts'
+import { safeFileName } from '../export/names.ts'
 import { refreshAfterDecision, useUpload, type DropTarget } from '../upload/state.ts'
 import { placeHint, useDropZone } from '../upload/zone.ts'
 
@@ -830,13 +833,32 @@ function WeeksTab({
 type Tab = 'weeks' | 'assignments' | 'artifacts'
 
 // 이 과목에 쌓인 AI 산출물(주차별). 만들기는 AI 학습 도구 화면에서 이 과목을 골라 둔 채로
-function ArtifactsTab({ courseId, items }: { courseId: string; items: { isPending: boolean; data?: ArtifactItem[] } }) {
+// 11/19(결정 8): '이 과목 산출물 모두 내려받기(ZIP)'. 산출물마다 Markdown 하나, 브라우저에서 바로 묶어 내려받는다(서버 저장 없음)
+function ArtifactsTab({ courseId, courseName, items }: { courseId: string; courseName: string; items: { isPending: boolean; data?: ArtifactItem[] } }) {
+  const [zipError, setZipError] = useState('')
+  const downloadAll = () => {
+    setZipError('')
+    try {
+      downloadData(courseZip(items.data ?? []), safeFileName(`${courseName} 산출물`, 'zip'), MIME.zip)
+    } catch (e) {
+      setZipError(`ZIP을 만들지 못했습니다. ${e instanceof Error ? e.message : ''}`)
+    }
+  }
   return (
     <>
       <p className="muted">
         자료로 단어장·순서도·요약본·예상문제·교차분석을 만들면 여기에 쌓입니다.{' '}
         <Link to={`/tools/vocab?course=${courseId}`}>이 과목 자료로 만들기</Link>
       </p>
+      {(items.data?.length ?? 0) > 0 && (
+        <p className="art-zip">
+          <button type="button" onClick={downloadAll}>
+            이 과목 산출물 모두 내려받기(ZIP)
+          </button>{' '}
+          <span className="muted">산출물 {items.data?.length}개를 하나씩 Markdown(.md)으로 묶습니다. Word·한글·인쇄는 산출물 화면에서 하나씩 내려받습니다.</span>
+          {zipError && <span className="status status-error"> {zipError}</span>}
+        </p>
+      )}
       {items.isPending && <p className="placeholder">불러오는 중…</p>}
       {items.data?.length === 0 && <p className="placeholder">아직 쌓인 산출물이 없습니다.</p>}
       <ul className="file-list plain">
@@ -1032,7 +1054,7 @@ function CourseView({ courseId }: { courseId: string }) {
             {tab === 'assignments' && (
               <AssignmentsTab c={c} onOpen={open} selectedId={selectedId} choice={onlyMine} setChoice={setOnlyMine} />
             )}
-            {tab === 'artifacts' && <ArtifactsTab courseId={c.id} items={artifacts} />}
+            {tab === 'artifacts' && <ArtifactsTab courseId={c.id} courseName={c.name} items={artifacts} />}
           </div>
         </section>
       </div>
