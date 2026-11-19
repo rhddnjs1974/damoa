@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState, type CSSProperties, type DragEvent, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   createCalendarEvent,
@@ -20,8 +20,8 @@ import {
 import ExpiryAlerts from '../components/ExpiryAlerts.tsx'
 import UploadDrop from '../components/UploadDrop.tsx'
 import { colorOf, courseColors, dday, isoDate, kstDate, monthRange, pad, shortDate, shortName } from '../ui/format.ts'
-import { isFileDrag, useUpload } from '../upload/state.ts'
-import { useDropZone } from '../upload/zone.ts'
+import { useUpload } from '../upload/state.ts'
+import { placeHint, useDropZone } from '../upload/zone.ts'
 
 // 홈(11/15 팀원 목업, 11/19 4번 묶음): 자료 올리기 + 달력(월/주) + 고른 날 목록·이번 주·다가오는 7일 + 이번 학기 과목 줄.
 // 달력에는 eClass 과제 마감, 직접 넣은 일정(개인·팀플·시험·수업, 수업은 매주 반복), eClass 일정·공지(제목과 링크만)가 나온다.
@@ -54,7 +54,8 @@ const KIND_LABEL = Object.fromEntries(FILTERS.map((f) => [f.key, f.label])) as R
 const KIND_COLOR = Object.fromEntries(FILTERS.map((f) => [f.key, f.color])) as Record<Filter, string>
 const MANUAL_KINDS: ManualCalendarKind[] = ['personal', 'team', 'exam', 'class']
 
-// 주 보기 시각 칸: 8시부터 23시 전까지, 한 시간 36px
+// 주 보기 시각 칸: 기본 8시부터 23시 전까지, 한 시간 36px.
+// 그 주에 이 범위 밖에서 시작하거나 끝나는 일정이 있으면 그 일정이 든 시간까지 칸을 넓힌다(제자리에 그린다, 0시~24시 안)
 const HOUR_FROM = 8
 const HOUR_TO = 23
 const HOUR_PX = 36
@@ -84,6 +85,11 @@ function addDays(day: string, n: number): string {
 function jsWeekday(day: string): number {
   const [y, m, d] = day.split('-').map(Number)
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+}
+
+// 서버의 반복 요일 번호(월=0). 날짜가 비었거나 덜 적혔으면 null
+function monFirstDay(day: string): number | null {
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? (jsWeekday(day) + 6) % 7 : null
 }
 
 function dayLabel(day: string): string {
@@ -309,10 +315,11 @@ function MonthGrid({
 }
 
 type Block = { item: Item; top: number; height: number; lane: number }
+type Timed = { item: Item; from: number; to: number } // 그 날 0시부터 분. to는 다음 날로 넘으면 1440보다 크다
 
-// 시각 일정을 그 날 칸에 놓는다. 겹치면 옆으로 나눈다
-function layoutDay(list: Item[]): { blocks: Block[]; lanes: number } {
-  const timed = list
+// 시각 칸에 그릴 일정(그 날 시작하는 시각 일정). 나머지는 종일·마감 줄에 나온다
+function timedOf(list: Item[]): Timed[] {
+  return list
     .filter((i) => i.event && !i.event.all_day && i.event.kind !== 'lms_announcement' && i.day === kstDate(i.event.start_at))
     .map((i) => {
       const e = i.event as HomeEvent
@@ -321,10 +328,28 @@ function layoutDay(list: Item[]): { blocks: Block[]; lanes: number } {
       return { item: i, from, to }
     })
     .sort((x, y) => x.from - y.from)
+}
+
+// 그 주 시각 칸의 시간 범위. 기본 범위 밖 일정이 있으면 그 시간까지 넓힌다(블록 최소 높이 20분 포함)
+function hourSpan(days: string[], items: Map<string, Item[]>): { from: number; to: number } {
+  let from = HOUR_FROM
+  let to = HOUR_TO
+  for (const day of days) {
+    for (const t of timedOf(items.get(day) ?? [])) {
+      from = Math.min(from, Math.floor(t.from / 60))
+      to = Math.max(to, Math.min(24, Math.ceil(Math.max(t.to, t.from + 20) / 60)))
+    }
+  }
+  return { from, to }
+}
+
+// 시각 일정을 그 날 칸에 놓는다. 겹치면 옆으로 나눈다
+function layoutDay(list: Item[], span: { from: number; to: number }): { blocks: Block[]; lanes: number } {
+  const timed = timedOf(list)
   const laneEnds: number[] = []
   const blocks: Block[] = []
-  const min = HOUR_FROM * 60
-  const max = HOUR_TO * 60
+  const min = span.from * 60
+  const max = span.to * 60
   for (const t of timed) {
     let lane = laneEnds.findIndex((end) => end <= t.from)
     if (lane < 0) {
@@ -355,7 +380,8 @@ function WeekGrid({
 }) {
   const { start } = weekRangeOf(anchor)
   const days = Array.from({ length: 7 }, (_, i) => isoDate(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)))
-  const hours = Array.from({ length: HOUR_TO - HOUR_FROM }, (_, i) => HOUR_FROM + i)
+  const span = hourSpan(days, items)
+  const hours = Array.from({ length: span.to - span.from }, (_, i) => span.from + i)
   return (
     <div className="wk">
       <div className="wk-row wk-head">
@@ -385,20 +411,20 @@ function WeekGrid({
           </DayDrop>
         ))}
       </div>
-      <div className="wk-row wk-body" style={{ height: (HOUR_TO - HOUR_FROM) * HOUR_PX }}>
+      <div className="wk-row wk-body" style={{ height: (span.to - span.from) * HOUR_PX }}>
         <div className="wk-hours">
           {hours.map((h) => (
-            <span key={h} style={{ top: (h - HOUR_FROM) * HOUR_PX }}>
+            <span key={h} style={{ top: (h - span.from) * HOUR_PX }}>
               {pad(h)}:00
             </span>
           ))}
         </div>
         {days.map((day) => {
-          const { blocks, lanes } = layoutDay(items.get(day) ?? [])
+          const { blocks, lanes } = layoutDay(items.get(day) ?? [], span)
           return (
             <div key={day} className="wk-col" data-date={day} onClick={() => onSelect(day)}>
               {hours.map((h) => (
-                <i key={h} className="wk-line" style={{ top: (h - HOUR_FROM) * HOUR_PX }} />
+                <i key={h} className="wk-line" style={{ top: (h - span.from) * HOUR_PX }} />
               ))}
               {blocks.map((b) => {
                 const e = b.item.event as HomeEvent
@@ -441,6 +467,8 @@ function Calendar({
   onMode,
   onToggle,
   onAdd,
+  loading,
+  error,
 }: {
   mode: 'month' | 'week'
   anchor: Date
@@ -452,7 +480,9 @@ function Calendar({
   onMove: (delta: number | null) => void
   onMode: (mode: 'month' | 'week') => void
   onToggle: (filter: Filter) => void
-  onAdd: () => void
+  onAdd: (opener: HTMLElement) => void
+  loading: boolean // 보는 달·주의 응답을 아직 받지 못함(칸이 비어 있어도 일정이 없는 것이 아님)
+  error: string | null // 보는 달·주의 요청이 실패함
 }) {
   const week = weekRangeOf(anchor)
   const title =
@@ -461,7 +491,7 @@ function Calendar({
       : `${dayLabel(isoDate(week.start))} ~ ${dayLabel(addDays(isoDate(week.start), 6))}`
   const unit = mode === 'month' ? '달' : '주'
   return (
-    <div className="cal">
+    <div className="cal" aria-busy={loading}>
       <div className="cal-toolbar">
         <button type="button" onClick={() => onMove(-1)} aria-label={`이전 ${unit}`}>
           ‹
@@ -481,7 +511,7 @@ function Calendar({
             주
           </button>
         </div>
-        <button type="button" className="primary cal-add" onClick={onAdd}>
+        <button type="button" className="primary cal-add" onClick={(e) => onAdd(e.currentTarget)}>
           + 일정
         </button>
       </div>
@@ -499,6 +529,17 @@ function Calendar({
           </button>
         ))}
       </div>
+      {error ? (
+        <p className="status status-error cal-state" role="alert">
+          이 {unit} 일정을 불러오지 못했습니다: {error}
+        </p>
+      ) : (
+        loading && (
+          <p className="status status-pending cal-state" role="status">
+            이 {unit} 일정을 불러오는 중…
+          </p>
+        )
+      )}
       {mode === 'month' ? (
         <MonthGrid anchor={anchor} items={items} today={today} selected={selected} onSelect={onSelect} />
       ) : (
@@ -531,7 +572,15 @@ function DueItem({ a, today, colors }: { a: DashboardAssignment; today: string; 
   )
 }
 
-function EventItem({ e, onEdit, onDelete }: { e: HomeEvent; onEdit: (e: HomeEvent) => void; onDelete: (e: HomeEvent) => void }) {
+function EventItem({
+  e,
+  onEdit,
+  onDelete,
+}: {
+  e: HomeEvent
+  onEdit: (e: HomeEvent, opener: HTMLElement) => void
+  onDelete: (e: HomeEvent) => void
+}) {
   return (
     <li className="due event-item" style={cc(KIND_COLOR[e.kind])}>
       <div className="due-course">
@@ -550,7 +599,7 @@ function EventItem({ e, onEdit, onDelete }: { e: HomeEvent; onEdit: (e: HomeEven
         )}
         {e.editable && (
           <span className="event-actions">
-            <button type="button" className="link-button" onClick={() => onEdit(e)}>
+            <button type="button" className="link-button" onClick={(ev) => onEdit(e, ev.currentTarget)}>
               고치기
             </button>
             <button type="button" className="link-button link-danger" onClick={() => onDelete(e)}>
@@ -568,6 +617,8 @@ function SidePanel({
   data,
   day,
   dayItems,
+  dayLoading,
+  dayError,
   colors,
   onAdd,
   onEdit,
@@ -576,9 +627,11 @@ function SidePanel({
   data: HomeDashboard | undefined
   day: string
   dayItems: Item[]
+  dayLoading: boolean // 고른 날이 든 달·주 응답을 아직 받지 못함
+  dayError: string | null // 고른 날이 든 달·주 요청이 실패함
   colors: Map<string, string>
-  onAdd: (day: string) => void
-  onEdit: (e: HomeEvent) => void
+  onAdd: (day: string, opener: HTMLElement) => void
+  onEdit: (e: HomeEvent, opener: HTMLElement) => void
   onDelete: (e: HomeEvent) => void
 }) {
   if (!data) return <div className="side muted">불러오는 중…</div>
@@ -600,7 +653,11 @@ function SidePanel({
         <h3>
           {day === today ? '오늘' : '고른 날'} <small>{dayLabel(day)}</small>
         </h3>
-        {list.length ? (
+        {dayError ? (
+          <p className="status status-error">이 날 일정을 불러오지 못했습니다: {dayError}</p>
+        ) : dayLoading ? (
+          <p className="muted">이 날 일정을 불러오는 중…</p>
+        ) : list.length ? (
           <ul className="due-list">
             {list.map((i) =>
               i.assignment ? (
@@ -613,7 +670,7 @@ function SidePanel({
         ) : (
           <p className="muted">이 날은 마감·일정이 없습니다</p>
         )}
-        <button type="button" className="link-button" onClick={() => onAdd(day)}>
+        <button type="button" className="link-button" onClick={(e) => onAdd(day, e.currentTarget)}>
           + 이 날에 일정 넣기
         </button>
       </section>
@@ -675,7 +732,7 @@ function newForm(day: string): FormInit {
     end: '10:00',
     endDate: '',
     repeat: false,
-    days: [(jsWeekday(day) + 6) % 7],
+    days: [monFirstDay(day) ?? 0],
     until: '',
     courseId: '',
     memo: '',
@@ -707,6 +764,11 @@ function toInput(f: FormInit): CalendarEventInput | string {
   if (!f.allDay && f.end && f.end <= f.start) return '끝 시각이 시작보다 늦어야 합니다'
   if (f.allDay && f.endDate && f.endDate < f.date) return '끝 날짜가 시작 날짜보다 빠릅니다'
   if (f.repeat && f.days.length === 0) return '반복할 요일을 고르세요'
+  // 서버는 시작 날짜부터 반복 요일에만 펼친다. 시작 날짜의 요일이 빠지면 고른 날에는 아무것도 보이지 않는다
+  const startDay = monFirstDay(f.date)
+  if (f.repeat && startDay !== null && !f.days.includes(startDay)) {
+    return `시작 날짜(${dayLabel(f.date)})의 요일이 반복 요일에 없습니다. 반복 요일에 ${MON_FIRST[startDay]}을(를) 넣거나 날짜를 고치세요`
+  }
   if (f.repeat && f.until && f.until < f.date) return '반복 끝 날짜가 시작 날짜보다 빠릅니다'
   return {
     kind: f.kind,
@@ -741,35 +803,60 @@ function EventForm({
   const queryClient = useQueryClient()
   const [f, setF] = useState(initial)
   const [error, setError] = useState<string | null>(null)
+  // 반복 요일을 사용자가 정했는지. 정하기 전(새 일정, 또는 시작 날짜의 요일 하나뿐인 일정)에는 날짜를 바꾸면 요일이 따라간다
+  const [daysTouched, setDaysTouched] = useState(() => initial.days.length !== 1 || initial.days[0] !== monFirstDay(initial.date))
+  const dialog = useRef<HTMLDivElement>(null)
   const save = useMutation({
     mutationFn: (body: CalendarEventInput) => (f.id ? updateCalendarEvent(f.id, body) : createCalendarEvent(body)),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-      onClose()
-    },
+    // 목록 새로고침만 여기서 한다. 창 닫기는 save.mutate의 콜백에 둔다(이 창이 떠 있을 때만 불려 나중에 연 창을 닫지 않는다)
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
   })
+  const pending = save.isPending
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      // 저장하는 중에는 닫지 않는다(요청은 되돌릴 수 없어 닫아도 일정이 생긴다)
+      if (e.key === 'Escape' && !pending) onClose()
+      // 창 안에서만 Tab이 돈다(aria-modal). 초점이 창 밖에 있으면 창의 처음으로 데려온다
+      if (e.key !== 'Tab' || !dialog.current) return
+      const box = dialog.current
+      const list = Array.from(box.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href]')).filter(
+        (el) => !(el as HTMLButtonElement).disabled && el.tabIndex >= 0,
+      )
+      if (!list.length) return
+      const first = list[0]
+      const last = list[list.length - 1]
+      const at = document.activeElement
+      if (!at || !box.contains(at)) {
+        e.preventDefault()
+        ;(e.shiftKey ? last : first).focus()
+      } else if (e.shiftKey && at === first) {
+        e.preventDefault()
+        last.focus()
+      } else if (!e.shiftKey && at === last) {
+        e.preventDefault()
+        first.focus()
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, pending])
   const set = (patch: Partial<FormInit>) => setF((prev) => ({ ...prev, ...patch }))
   const submit = (e: FormEvent) => {
     e.preventDefault()
+    if (pending) return
     const body = toInput(f)
     if (typeof body === 'string') {
       setError(body)
       return
     }
     setError(null)
-    save.mutate(body)
+    save.mutate(body, { onSuccess: () => onClose() })
   }
+  const startDay = monFirstDay(f.date)
   const label = f.id ? '일정 고치기' : '일정 넣기'
   return (
     <div className="ev-dialog-backdrop">
-      <div className="ev-dialog" role="dialog" aria-modal="true" aria-label={label}>
+      <div className="ev-dialog" role="dialog" aria-modal="true" aria-label={label} ref={dialog}>
         <form className="form" onSubmit={submit}>
           <h2>{label}</h2>
           <div className="segmented" role="group" aria-label="종류">
@@ -791,7 +878,17 @@ function EventForm({
           <div className="ev-form-row">
             <label>
               날짜
-              <input type="date" value={f.date} onChange={(e) => set({ date: e.target.value })} required />
+              <input
+                type="date"
+                value={f.date}
+                onChange={(e) => {
+                  const date = e.target.value
+                  const day = monFirstDay(date)
+                  // 반복 요일을 직접 정하기 전이면 새 날짜의 요일로 맞춘다(수업을 다른 요일에 저장하지 않게)
+                  set(daysTouched || day === null ? { date } : { date, days: [day] })
+                }}
+                required
+              />
             </label>
             <label className="check">
               <input type="checkbox" checked={f.allDay} onChange={(e) => set({ allDay: e.target.checked })} /> 하루 종일
@@ -826,15 +923,23 @@ function EventForm({
                     key={name}
                     type="button"
                     aria-pressed={f.days.includes(i)}
-                    onClick={() => set({ days: f.days.includes(i) ? f.days.filter((d) => d !== i) : [...f.days, i] })}
+                    onClick={() => {
+                      setDaysTouched(true)
+                      set({ days: f.days.includes(i) ? f.days.filter((d) => d !== i) : [...f.days, i] })
+                    }}
                   >
                     {name}
                   </button>
                 ))}
               </div>
+              {startDay !== null && f.days.length > 0 && !f.days.includes(startDay) && (
+                <p className="hint ev-days-warn">
+                  시작 날짜({dayLabel(f.date)})의 요일이 반복 요일에 없습니다. 이대로는 그날에 보이지 않아 저장하지 않습니다
+                </p>
+              )}
               <label>
                 반복 끝 날짜{' '}
-                <span className="hint">비우면 학기 끝까지{termEnd ? `(${dayLabel(termEnd)})` : ''}</span>
+                <span className="hint">{termEnd ? `비우면 학기 끝까지(${dayLabel(termEnd)})` : '비우면 시작 날짜가 든 학기 끝까지, 학기 밖이면 끝 없이'}</span>
                 <input type="date" value={f.until} min={f.date} onChange={(e) => set({ until: e.target.value })} />
               </label>
               {f.id && <p className="hint">반복 일정은 고치면 모든 주가 함께 바뀝니다</p>}
@@ -856,13 +961,18 @@ function EventForm({
             메모 <span className="hint">(선택)</span>
             <textarea value={f.memo} maxLength={2000} rows={2} onChange={(e) => set({ memo: e.target.value })} />
           </label>
-          {(error || save.error) && <p className="status status-error">{error ?? save.error?.message}</p>}
+          {(error || save.error) && (
+            <p className="status status-error" role="alert">
+              {error ?? save.error?.message}
+            </p>
+          )}
+          {pending && <p className="hint">저장하는 중에는 닫을 수 없습니다. 끝나면 창이 닫힙니다</p>}
           <div className="ev-form-actions">
-            <button type="button" onClick={onClose}>
+            <button type="button" onClick={onClose} disabled={pending}>
               취소
             </button>
-            <button type="submit" className="primary" disabled={save.isPending}>
-              {save.isPending ? '저장하는 중…' : '저장'}
+            <button type="submit" className="primary" disabled={pending}>
+              {pending ? '저장하는 중…' : '저장'}
             </button>
           </div>
         </form>
@@ -873,16 +983,10 @@ function EventForm({
 
 // ---- 이번 학기 과목 줄(결정 2: 카드를 한 줄로, 놓기 자리는 남김) -----------------------
 
+// 줄에 놓으면 그 과목으로 넣는다(주차는 서버가 이름·날짜로 찾음). 날짜 칸과 같은 놓기 훅이라 페이지 덮개도 이 과목 안내로 바뀐다
 function CourseRowView({ c, color }: { c: CourseRow; color: string }) {
-  const { busy, dropFrom } = useUpload()
-  const [over, setOver] = useState(false)
-  const onDrop = (e: DragEvent) => {
-    if (!isFileDrag(e.dataTransfer)) return
-    e.preventDefault()
-    e.stopPropagation() // 페이지 전체 놓기(자동 분류)가 받지 않게
-    setOver(false)
-    dropFrom(e.dataTransfer, c.id) // 결과는 판단 창에 뜬다
-  }
+  const { busy } = useUpload()
+  const { over, zone } = useDropZone({ courseId: c.id }, placeHint(c.base_name, null))
   const week =
     c.week_item_count === 0
       ? '이번 주 eClass 항목 없음'
@@ -890,21 +994,7 @@ function CourseRowView({ c, color }: { c: CourseRow; color: string }) {
         ? `이번 주 eClass: ${c.week_first_item}`
         : `이번 주 eClass ${c.week_item_count}개 · ${c.week_first_item}`
   return (
-    <li
-      className={`crow ${over ? 'drop' : ''}`}
-      style={cc(color)}
-      onDragOver={(e) => {
-        if (!isFileDrag(e.dataTransfer)) return
-        e.preventDefault()
-        e.stopPropagation()
-        setOver(true)
-      }}
-      onDragLeave={(e) => {
-        // 줄 안의 다른 칸으로 옮겨 갈 때도 dragleave가 온다. 줄 밖으로 나갈 때만 끈다
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false)
-      }}
-      onDrop={onDrop}
-    >
+    <li className={`crow ${over ? 'drop' : ''}`} style={cc(color)} {...zone}>
       <Link className="crow-name" to={`/courses/${c.id}`} title={c.name}>
         {c.base_name}
       </Link>
@@ -963,6 +1053,24 @@ function HomePage({ me }: { me: Me }) {
   const inShown = day >= isoDate(range.start) && day < isoDate(range.end)
   const items = buildItems(shown.data, colors, hidden)
   const dayItems = buildItems(inShown ? shown.data : thisMonth.data, colors, NO_FILTER).get(day) ?? []
+  // 보는 달·주를 옮기면 새 응답이 올 때까지 칸이 빈다. 빈 칸을 '일정 없음'으로 보이지 않게 불러오는 중·실패를 따로 알린다.
+  // 이번 달과 같은 요청이면 실패는 위쪽 오류 한 줄로 충분하다
+  const shownError = shown.error && shown.error !== thisMonth.error ? shown.error.message : null
+  const daySource = inShown ? shown : thisMonth
+  // 창을 연 버튼. 닫으면 그 버튼으로 초점을 돌린다(사이드바 서랍의 closeMenu와 같은 방식)
+  const opener = useRef<HTMLElement | null>(null)
+  const openForm = (init: FormInit, from: HTMLElement) => {
+    opener.current = from
+    setForm(init)
+  }
+  const closeForm = () => {
+    setForm(null)
+    const from = opener.current
+    opener.current = null
+    window.setTimeout(() => {
+      if (from?.isConnected) from.focus()
+    }, 0)
+  }
 
   const remove = useMutation({
     mutationFn: (e: HomeEvent) => deleteCalendarEvent(e.id),
@@ -1024,15 +1132,19 @@ function HomePage({ me }: { me: Me }) {
           onMove={move}
           onMode={changeMode}
           onToggle={toggle}
-          onAdd={() => setForm(newForm(day))}
+          onAdd={(from) => openForm(newForm(day), from)}
+          loading={shown.isPending}
+          error={shownError}
         />
         <SidePanel
           data={thisMonth.data}
           day={day}
           dayItems={dayItems}
+          dayLoading={daySource.isPending}
+          dayError={daySource.error && !daySource.data ? daySource.error.message : null}
           colors={colors}
-          onAdd={(d) => setForm(newForm(d))}
-          onEdit={(e) => setForm(editForm(e))}
+          onAdd={(d, from) => openForm(newForm(d), from)}
+          onEdit={(e, from) => openForm(editForm(e), from)}
           onDelete={askDelete}
         />
       </div>
@@ -1042,7 +1154,7 @@ function HomePage({ me }: { me: Me }) {
           initial={form}
           courses={courses}
           termEnd={thisMonth.data?.term_end ?? null}
-          onClose={() => setForm(null)}
+          onClose={closeForm}
         />
       )}
 

@@ -43,7 +43,7 @@ function placeOf(file: FileItem): Place {
 }
 
 // 확정('맞아요')과 고침(과목·주차 저장). 결과는 처음 자리와 비교해 record가 확정·고침을 정한다
-function useSave(fileId: string, original: Place, onDone?: (file: FileItem) => void) {
+function useSave(fileId: string, original: Place, onDone?: (file: FileItem) => void, dropDate?: string | null) {
   const queryClient = useQueryClient()
   const { record } = useUpload()
   const done = (f: FileItem) => {
@@ -54,7 +54,7 @@ function useSave(fileId: string, original: Place, onDone?: (file: FileItem) => v
   const confirm = useMutation({ mutationFn: () => confirmFile(fileId), onSuccess: done })
   const save = useMutation({
     mutationFn: ({ courseId, week }: { courseId: string; week: string }) =>
-      patchFile(fileId, courseId || null, week === '' ? null : Number(week)),
+      patchFile(fileId, courseId || null, week === '' ? null : Number(week), dropDate),
     onSuccess: done,
   })
   return { confirm, save, error: confirm.error ?? save.error, pending: confirm.isPending || save.isPending }
@@ -106,7 +106,8 @@ function DecisionCard({ item, onDecided }: { item: Item; onDecided: (key: string
   const manual = result ? isManual(result) : false
   const hint = result?.suggestion.ranking.find((r) => r.score > 0)
   const [editing, setEditing] = useState(unclassified)
-  const { confirm, save, error, pending } = useSave(file.id, item.original, () => onDecided(item.key))
+  // 날짜 칸에 놓았는데 과목을 못 찾은 파일: 과목만 고르면 놓은 날짜로 주차를 정한다
+  const { confirm, save, error, pending } = useSave(file.id, item.original, () => onDecided(item.key), result?.suggestion.drop_date)
   const low = result !== null && !manual && !unclassified && result.suggestion.confidence < LOW_CONFIDENCE
   const make = makeWithFileUrl(file)
   const folder = folderOf(path)

@@ -5,6 +5,8 @@
 - 매주 반복: start_at의 KST 날짜부터 repeat_until(KST, 그날 포함)까지, repeat_days 요일(월=0 … 일=6)마다
   start_at·end_at의 KST 시각으로 한 번씩. 행은 하나이고 화면에 낼 때만 펼친다.
 - 하루 종일: start_at = 첫날 0시(KST), end_at = 마지막 날 0시(KST, 그날 포함) 또는 비움.
+- 여러 날에 걸친 반복(하루 종일 월~수 매주 등): 횟수마다 첫 횟수와 같은 일수만큼 걸친다.
+- 반복 끝 날짜를 비우면 일정 시작 날짜(KST)가 든 학기의 마지막 날로 채운다. 그런 학기가 없으면 끝 없음.
 
 사라진 것 거르기(행은 지우지 않는다, 인수인계 9절)
 - 과목: 과목 목록을 받은 가장 최근 동기화 실행(과목 행의 last_seen_run_id 중 가장 늦게 시작한 실행)에 나온 과목만.
@@ -34,7 +36,7 @@ from app.domain.models import (
     SyncRun,
     Term,
 )
-from app.domain.normalize import pick_current_term
+from app.domain.normalize import UNKNOWN_TERM_SORT_KEY
 
 KST =timezone(timedelta(hours=9))
 # 학기 기간을 모를 때 eClass 일정·공지를 받을 기간(오늘 앞뒤). 정규 학기 17주보다 조금 넓게
@@ -98,19 +100,29 @@ def expand(event: CalendarEvent, lo: date, hi: date) -> list[Occurrence]:
             return [Occurrence(event, event.start_at, event.end_at)]
         return []
     local_start = event.start_at.astimezone(KST)
-    duration = (event.end_at - event.start_at) if event.end_at is not None and not event.all_day else None
     first_day = local_start.date()
+    # 한 횟수가 걸친 일수(첫날 제외). lo보다 그만큼 앞에서 시작해 lo까지 걸치는 횟수도 낸다
+    span = (event_days(event.start_at, event.end_at, event.all_day)[1] - first_day).days
     last_day = hi - timedelta(days=1)
     if event.repeat_until is not None:
-        last_day = min(last_day, event.repeat_until)
-    day = max(first_day, lo)
+        last_day = min(last_day, event.repeat_until)  # 반복 끝 날짜는 횟수의 시작 날짜에 건다
+    day = max(first_day, lo - timedelta(days=span))
     out: list[Occurrence] = []
     while day <= last_day:
         if day.weekday() in days:
             start = datetime.combine(day, local_start.time(), tzinfo=KST).astimezone(UTC)
-            out.append(Occurrence(event, start, start + duration if duration is not None else None))
+            out.append(Occurrence(event, start, _occurrence_end(event, start, day, span)))
         day += timedelta(days=1)
     return out
+
+
+def _occurrence_end(event: CalendarEvent, start: datetime, day: date, span: int) -> datetime | None:
+    """반복 한 횟수의 끝. 하루 종일은 span일 뒤 0시(KST, 그날 포함), 시각 일정은 첫 횟수와 같은 길이."""
+    if event.end_at is None:
+        return None
+    if event.all_day:
+        return kst_midnight(day + timedelta(days=span)) if span > 0 else None
+    return start + (event.end_at - event.start_at)
 
 
 # ---------------------------------------------------------------------------
@@ -175,9 +187,14 @@ def events_in_range(
     직접 넣은 일정은 연결한 과목이 사라져도 보인다(사용자 데이터). eClass 일정·공지는 과목이 보일 때만.
     """
     lo_at, hi_at = kst_midnight(lo), kst_midnight(hi)
+    # 끝이 있는 반복은 마지막 횟수가 repeat_until 뒤 날까지 걸칠 수 있어 여기서 거르지 않고 expand가 가린다
     repeating = sa.and_(
         CalendarEvent.repeat_days.is_not(None),
-        sa.or_(CalendarEvent.repeat_until.is_(None), CalendarEvent.repeat_until >= lo),
+        sa.or_(
+            CalendarEvent.repeat_until.is_(None),
+            CalendarEvent.repeat_until >= lo,
+            CalendarEvent.end_at.is_not(None),
+        ),
     )
     # 하루 넘게 걸친 일정도 잡도록 끝(없으면 시작)이 lo 이후인 것
     overlapping = sa.func.coalesce(CalendarEvent.end_at, CalendarEvent.start_at) >= lo_at - timedelta(days=1)
@@ -215,13 +232,25 @@ def term_window(session: Session, user_id: uuid.UUID, term_id: uuid.UUID | None,
     return start, end
 
 
-def default_repeat_until(session: Session, user_id: uuid.UUID, now: datetime) -> date | None:
-    """매주 반복의 기본 끝 날짜: 이번 학기 마지막 날(KST). 이번 학기를 모르면 None(끝 없음)."""
+def term_last_day(end: datetime) -> date:
+    """학기 끝 시각 → 마지막 날(KST). 끝이 0시 정각(학기 뒤 첫 순간, 17주 어림)이면 그 전날이다."""
+    return kst_day(end - timedelta(microseconds=1))
+
+
+def default_repeat_until(session: Session, user_id: uuid.UUID, day: date) -> date | None:
+    """매주 반복의 기본 끝 날짜: day(KST)가 든 학기의 마지막 날. 그런 학기가 없으면 None(끝 없음).
+
+    여러 학기에 들면(계절학기와 정규 학기가 겹침) 가장 늦게 시작한 학기. 연도를 모르는 학기는 보지 않는다
+    (pick_current_term과 같은 기준). 홈 응답의 term_end도 이 함수로 오늘이 든 학기의 끝을 낸다.
+    """
     terms = list(session.scalars(sa.select(Term).where(Term.user_id == user_id)).all())
-    current = pick_current_term([(t.id, t.start_at, t.end_at, t.sort_key) for t in terms], now)
-    if current is None:
-        return None
-    window = term_windows(terms).get(current)
-    if window is None or window.end is None:
-        return None
-    return kst_day(window.end)
+    windows = term_windows(terms)
+    best: tuple[datetime, date] | None = None
+    for term in terms:
+        window = windows.get(term.id)
+        if term.sort_key == UNKNOWN_TERM_SORT_KEY or window is None or window.start is None or window.end is None:
+            continue
+        last = term_last_day(window.end)
+        if kst_day(window.start) <= day <= last and (best is None or window.start > best[0]):
+            best = (window.start, last)
+    return best[1] if best is not None else None

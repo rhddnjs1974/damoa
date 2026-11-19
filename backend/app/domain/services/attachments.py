@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from app.domain.models import Assignment, AssignmentFile, Course, CourseModule, File, FileOrigin, ModuleItem, User
-from app.domain.services.uploads import correct_file, release_item_if_moved
+from app.domain.services.uploads import correct_file, latest_event, release_item_if_moved
 
 __all__ = [
     "AttachError",
@@ -74,6 +74,8 @@ def attach_to_item(session: Session, user: User, file_id: uuid.UUID, item_id: uu
     """내 필기를 강의안 항목에 붙이고 그 항목의 과목·주차로 옮긴다.
 
     항목에 주차가 없으면(주차 없는 모듈의 항목) 같은 과목 안에서는 지금 주차를 그대로 두고, 다른 과목에서 오면 주차 미정.
+    자리가 같아도 자동 분류 기록이 있고 아직 판단하지 않았으면 correct_file로 '확정'을 남긴다. 사용자가 그 자리를 맞다고
+    고른 것이기 때문이다(검토에서 찾음: 다른 자리에 붙인 '고침'만 남아 M2가 고침 쪽으로 기울었다). 이미 판단한 기록은 건드리지 않는다.
     """
     file = _attachable(session, user, file_id)
     item, module, course = own_item(session, user, item_id)
@@ -82,6 +84,10 @@ def attach_to_item(session: Session, user: User, file_id: uuid.UUID, item_id: uu
         week = file.week_no
     if file.course_id != course.id or file.week_no != week:
         correct_file(session, user, file, course.id, week)
+    else:
+        event = latest_event(session, file)
+        if event is not None and event.decided_at is None:
+            correct_file(session, user, file, course.id, week)
     file.module_item_id = item.id
     session.commit()
     return file

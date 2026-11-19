@@ -8,7 +8,16 @@ function stamp(): string {
   return new Date().toISOString().replace(/[-:.TZ]/g, '')
 }
 
-type Found = { id: string; name: string; week: number | null; itemTitle: string | null; assignment: string | null }
+// other: week와 다른 주차 하나(항목에 붙이면 파일이 옮겨지는 경우를 만들 때). current: 이번 주(없으면 null)
+type Found = {
+  id: string
+  name: string
+  week: number | null
+  other: number | null
+  current: number | null
+  itemTitle: string | null
+  assignment: string | null
+}
 
 // 주차가 있는 과목 하나(가능하면 eClass 항목·과제가 있는 것)
 async function pickCourse(page: Page): Promise<Found | null> {
@@ -18,16 +27,19 @@ async function pickCourse(page: Page): Promise<Found | null> {
     for (const t of terms.terms) {
       for (const c of t.courses) {
         const d = (await (await fetch(`/api/courses/${c.id}`)).json()) as {
-          weeks?: { week_no: number; items: { id: string | null; title: string }[] }[]
+          weeks?: { week_no: number; is_current: boolean; items: { id: string | null; title: string }[] }[]
           assignments?: { title: string }[]
         }
         const weeks = d.weeks ?? []
         if (weeks.length === 0) continue
         const withItem = weeks.find((w) => w.items.some((i) => i.id))
+        const week = (withItem ?? weeks[0]).week_no
         const found: Found = {
           id: c.id,
           name: c.name,
-          week: (withItem ?? weeks[0]).week_no,
+          week,
+          other: weeks.find((w) => w.week_no !== week)?.week_no ?? null,
+          current: weeks.find((w) => w.is_current)?.week_no ?? null,
           itemTitle: withItem?.items.find((i) => i.id)?.title ?? null,
           assignment: d.assignments?.[0]?.title ?? null,
         }
@@ -164,4 +176,72 @@ test('과제에 내 파일을 붙이면 제출물과 따로 "내가 붙인 파�
   await expect(attached).toContainText(name)
   await attached.locator('li').filter({ hasText: name }).getByRole('button', { name: '떼기' }).click()
   await expect(card.locator('.as-attached li').filter({ hasText: name })).toHaveCount(0)
+})
+
+test('?week=가 없거나 비었으면 이번 주를 연다(0주차가 있는 과목에서 0주차가 골라지던 문제)', async ({ page }) => {
+  await signIn(page)
+  const c = await pickCourse(page)
+  test.skip(c?.current == null, '시험 계정 과목에 이번 주가 없음(학기 밖)')
+  for (const url of [`/courses/${c!.id}`, `/courses/${c!.id}?week=`]) {
+    await page.goto(url)
+    await expect(page.getByRole('region', { name: `${c!.current}주차` })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: '주차 목록' }).locator('[aria-current="true"]')).toContainText(
+      `${c!.current}주차`,
+    )
+  }
+})
+
+test('주차 칸 안의 강의안 항목에 놓으면 항목만 받고, 놓은 뒤 바깥 주차 칸 강조가 남지 않는다', async ({ page }) => {
+  await signIn(page)
+  const c = await pickCourse(page)
+  test.skip(!c?.itemTitle, '시험 계정에 eClass 항목이 있는 과목이 없음')
+  await page.goto(`/courses/${c!.id}?week=${c!.week}`)
+  const panel = page.getByRole('region', { name: `${c!.week}주차` })
+  const item = panel.locator('.cw-item').filter({ hasText: c!.itemTitle! }).first()
+  const name = `항목놓기_${stamp()}.txt`
+  const dt = await page.evaluateHandle((n) => {
+    const d = new DataTransfer()
+    d.items.add(new File([`${n} 항목에 놓기 시험`], n, { type: 'text/plain' }))
+    return d
+  }, name)
+  // 바깥 칸(주차 칸)을 지나 안쪽 칸(항목)으로
+  await panel.dispatchEvent('dragenter', { dataTransfer: dt })
+  await panel.dispatchEvent('dragover', { dataTransfer: dt })
+  await expect(panel).toHaveClass(/drop-on/)
+  await item.dispatchEvent('dragover', { dataTransfer: dt })
+  await expect(page.locator('.drop-overlay')).toContainText(`'${c!.itemTitle}'의 내 필기로 넣습니다`)
+  const uploaded = waitUpload(page)
+  await item.dispatchEvent('drop', { dataTransfer: dt })
+  await expect(panel).not.toHaveClass(/drop-on/)
+  await expect(item).not.toHaveClass(/drop-on/)
+  await uploaded
+  await expect(item.getByRole('list', { name: `${c!.itemTitle}의 내 필기` })).toContainText(name)
+})
+
+test('이번에 올린 파일을 다른 주차 항목에 붙이면 판단 창에서도 판단한 파일로 넘어간다', async ({ page }) => {
+  await signIn(page)
+  const c = await pickCourse(page)
+  test.skip(!c?.itemTitle || c.other === null, '시험 계정에 eClass 항목과 다른 주차가 있는 과목이 없음')
+  // 다른 주차에 올린다(판단 창에 '확인할 파일'로 남는다)
+  await page.goto(`/courses/${c!.id}?week=${c!.other}`)
+  const name = `옮겨붙임_${stamp()}.txt`
+  const uploaded = waitUpload(page)
+  await page
+    .getByRole('region', { name: `${c!.other}주차` })
+    .locator('input[type=file]')
+    .first()
+    .setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(`${name} 옮겨 붙이기 시험`, 'utf-8') })
+  await uploaded
+  await expect(page.getByRole('region', { name: '올린 파일 확인' }).locator('.decision-card')).toContainText(`${c!.other}주차`)
+  // 항목이 있는 주차로 가면 판단 창은 '확인할 파일 1개' 알약으로 접힌다
+  await page.getByRole('navigation', { name: '주차 목록' }).getByRole('button', { name: new RegExp(`^${c!.week}주차`) }).click()
+  await expect(page.getByRole('button', { name: '확인할 파일 1개' })).toBeVisible()
+  const item = page.getByRole('region', { name: `${c!.week}주차` }).locator('.cw-item').filter({ hasText: c!.itemTitle! }).first()
+  await item.getByRole('button', { name: '내 필기 붙이기' }).click()
+  const group = page.getByRole('group', { name: `${c!.itemTitle}에 내 필기 붙이기` })
+  await group.getByRole('combobox', { name: '붙일 내 파일' }).selectOption({ label: `${name} (${c!.other}주차)` })
+  await group.getByRole('button', { name: '붙이기' }).click()
+  await expect(item.getByRole('list', { name: `${c!.itemTitle}의 내 필기` })).toContainText(name)
+  // 붙이며 옮겨졌으므로 판단할 차례에서 빠진다(전에는 옛 주차로 남아 '고치기'로 저장하면 옮긴 자리가 되돌아갔다)
+  await expect(page.getByRole('button', { name: /확인할 파일/ })).toHaveCount(0)
 })

@@ -44,7 +44,6 @@ from app.domain.models import (
     utcnow,
 )
 from app.domain.normalize import UNKNOWN_TERM_SORT_KEY, pick_current_term
-from app.domain.normalize.term import MAX_WEEK_NO
 from app.domain.services.attachments import (
     AttachError,
     attach_to_assignment,
@@ -192,7 +191,8 @@ class ItemOut(BaseModel):
     notes: list[FileOut] = []  # 이 항목에 붙인 내 필기(11/19). 주차의 files에는 다시 넣지 않는다
 
 
-# 데이터가 없어도 그리는 주차 뒤로, 과제 마감만으로 주차 칸을 만드는 상한(학기 한참 뒤 마감 과제가 주차를 늘리지 않게)
+# 데이터가 없어도 그리는 주차 뒤로, 과제 마감만으로 주차 칸을 만드는 상한(학기 한참 뒤 마감 과제가 주차를 늘리지 않게).
+# 과제의 마감 주차(AssignmentOut.week_no)도 같은 상한을 쓴다. 넘으면 주차 없음(칸 없는 주차를 카드에 적지 않게)
 MAX_ASSIGNMENT_WEEK = 20
 
 
@@ -438,7 +438,9 @@ def course_detail(
                 missing=bool(subs[a.id].missing) if a.id in subs else False,
                 submitted=is_submitted(subs.get(a.id)),
                 files=files_of_sub.get(subs[a.id].id, []) if a.id in subs else [],
-                week_no=due_week[a.id] if due_week[a.id] is not None and due_week[a.id] <= MAX_WEEK_NO else None,
+                # 주차 칸과 같은 상한(MAX_ASSIGNMENT_WEEK). 넘는 마감은 칸이 없어 화면에서 사라지고, 그 카드에 놓으면
+                # 그 주차로 올라가 파일 하나만 있는 엉뚱한 주차 줄이 생겼다
+                week_no=due_week[a.id] if due_week[a.id] is not None and due_week[a.id] <= MAX_ASSIGNMENT_WEEK else None,
                 attached=attached.get(a.id, []),
             )
             for a in assignments

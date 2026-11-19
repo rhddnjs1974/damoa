@@ -82,7 +82,9 @@ test('지난 학기 과목을 꺼내 본다(합성 데이터)', async ({ page })
   await expect(page.getByText('5년 전')).toBeVisible()
   await expect(page.getByText('이 과목과 이어지는 이번 학기 과목이 있습니다')).toBeVisible()
 
-  // 과제: 지난 과목은 낸 과제부터, 점수와 제출 파일
+  // 과목 화면은 주차 화면이 먼저다(11/19 결정 6). 과제 탭: 지난 과목은 낸 과제부터, 점수와 제출 파일
+  await expect(page.getByRole('tab', { name: /주차/ })).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('tab', { name: /과제/ }).click()
   await expect(page.getByRole('button', { name: '낸 과제 2' })).toHaveAttribute('aria-pressed', 'true')
   const card = page.locator('.as-card').filter({ hasText: '행렬 곱 과제' })
   await expect(card.getByText('점수 18 / 20')).toBeVisible()

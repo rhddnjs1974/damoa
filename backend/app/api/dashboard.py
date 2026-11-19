@@ -9,7 +9,8 @@ GET /api/dashboard?start=YYYY-MM-DD&end=YYYY-MM-DD
 - events: [start, end) 날짜(KST)의 일정(11/19 결정 4). 직접 넣은 개인·팀플·시험·수업(매주 반복은 펼침)과
   eClass 일정·공지(제목·링크만). 로직은 app/domain/services/calendar.py
 - week: 이번 주(월~일) 마감 과제 수와 그중 제출한 수
-- term_end: 이번 학기 마지막 날(KST). 매주 반복의 기본 끝 날짜
+- term_end: 오늘(KST)이 든 학기의 마지막 날. 오늘 시작하는 매주 반복의 기본 끝 날짜와 같은 규칙
+  (services/calendar.default_repeat_until). 방학 중이거나 학기 날짜를 모르면 null
 
 과제 상태(state): done(제출함) / todo(아직, 마감 전) / missed(마감 지났는데 제출 기록 없음) / none(온라인 제출 대상이 아님).
 
@@ -51,8 +52,8 @@ from app.domain.models import (
 from app.domain.normalize import pick_current_term, split_section
 from app.domain.services.calendar import (
     course_list_run_id,
+    default_repeat_until,
     events_in_range,
-    kst_day,
     visible_assignment,
     visible_course,
 )
@@ -122,7 +123,7 @@ class DashboardOut(BaseModel):
     week: WeekOut
     upcoming: list[AssignmentOut]  # 오늘 다음 날부터 7일 안에 마감(달력 범위와 상관없이)
     events: list[CalendarEventOut] = []  # 11/19 [start, end) 날짜의 일정
-    term_end: date | None = None  # 11/19 이번 학기 마지막 날(KST)
+    term_end: date | None = None  # 11/19 오늘이 든 학기의 마지막 날(KST). 방학 중이면 None
 
 
 def _state(due: datetime, sub: Submission | None, types: list[str], now: datetime) -> str:
@@ -204,7 +205,7 @@ def dashboard(
     current_id = pick_current_term([(t.id, t.start_at, t.end_at, t.sort_key) for t in terms], now)
     current = next((t for t in terms if t.id == current_id), None)
     term_now: TermNow | None = None
-    term_end: date | None = None
+    term_end = default_repeat_until(session, user.id, today)
     if current is not None:
         window = term_windows(list(terms)).get(current.id)
         week = None
@@ -215,8 +216,6 @@ def dashboard(
         if week is not None and total is not None and week > total:
             week = None  # 방학 중
         term_now = TermNow(id=current.id, name=current.name, week_no=week, week_total=total)
-        if window is not None and window.end is not None:
-            term_end = kst_day(window.end)
 
     # eClass에서 사라진 과목·과제는 홈에서 뺀다(행은 그대로). 과목 목록을 받은 가장 최근 실행 기준
     list_run = course_list_run_id(session, user.id)

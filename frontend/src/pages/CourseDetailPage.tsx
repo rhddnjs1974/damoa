@@ -201,6 +201,11 @@ function myCourseFiles(c: CourseDetail): FileItem[] {
   return all.filter((f) => f.origin === 'USER_UPLOAD')
 }
 
+// 두 파일 값이 같은 과목·주차에 있는지(붙이기가 파일을 옮겼는지 볼 때)
+function samePlace(a: Pick<FileItem, 'course_id' | 'week_no'>, b: Pick<FileItem, 'course_id' | 'week_no'>): boolean {
+  return a.course_id === b.course_id && a.week_no === b.week_no
+}
+
 function fileLabel(f: FileItem): string {
   return `${f.filename} (${f.week_no !== null ? `${f.week_no}주차` : '주차 미정'})`
 }
@@ -429,24 +434,40 @@ function ItemRow({
   selectedId: string | null
 }) {
   const queryClient = useQueryClient()
+  const { record } = useUpload()
   const [open, setOpen] = useState(false)
   const itemId = item.id
   const refresh = () => {
     refreshAfterDecision(queryClient)
     return queryClient.invalidateQueries({ queryKey: ['course', c.id] })
   }
+  // 고른 파일을 붙이면 서버가 항목의 과목·주차로 옮기고, 자동 분류 기록이 있으면 확정·고침을 남긴다
+  // (attachments.attach_to_item). 이번에 올린 파일이면 판단 창에도 지금 자리를 적어 '판단함'으로 넘긴다(옮기기와 같은 방식).
+  // 그러지 않으면 판단 창이 옛 자리를 보여 주고, '고치기'로 그대로 저장하면 옮긴 자리가 되돌아갔다
   const attach = useMutation({
     mutationFn: (fileId: string) => setNoteItem(fileId, itemId),
-    onSuccess: () => {
+    onSuccess: (attached) => {
       setOpen(false)
+      record(attached)
       return refresh()
     },
   })
+  // 떼기는 자리를 바꾸지 않으므로(attachments.detach_from_item) 판단 창에 적을 것이 없다
   const detach = useMutation({ mutationFn: (fileId: string) => setNoteItem(fileId, null), onSuccess: refresh })
   const target: DropTarget = {
     courseId: c.id,
     week,
-    after: (files) => Promise.all(files.map((f) => setNoteItem(f.id, itemId))),
+    // 항목 줄에 놓아 새로 올린 파일도 붙이면서 옮겨질 수 있다(주차 없는 섹션 항목 등). 옮겨졌을 때만 판단 창에 적는다
+    // (자리가 같으면 주차 칸에 놓은 파일처럼 판단할 차례로 둔다). 올린 자리(f)를 처음 자리로 넘긴다:
+    // 이 함수는 올리기 결과가 판단 창 목록에 들어가기 전에 만든 것이라 record가 처음 자리를 스스로 찾지 못한다
+    after: (files) =>
+      Promise.all(
+        files.map(async (f) => {
+          const attached = await setNoteItem(f.id, itemId)
+          if (!samePlace(f, attached)) record(attached, { course_id: f.course_id, week_no: f.week_no })
+          return attached
+        }),
+      ),
   }
   const { over, zone } = useDropZone(target, `놓으면 '${item.title}'의 내 필기로 넣습니다`)
   const noteIds = new Set(item.notes.map((n) => n.id))
@@ -936,8 +957,10 @@ function CourseView({ courseId }: { courseId: string }) {
   if (course.isPending) return <p className="page placeholder">불러오는 중…</p>
   if (course.error || !c) return <p className="page status status-error">과목을 불러오지 못했습니다. {course.error?.message}</p>
 
-  const weekParam = Number(params.get('week'))
-  const week = c.weeks.some((w) => w.week_no === weekParam) ? weekParam : defaultWeek(c)
+  // ?week=가 없거나 비었으면 Number가 0을 주어 0주차(오리엔테이션)가 골라졌다. 값이 있고 정수일 때만 쓴다
+  const rawWeek = params.get('week')
+  const weekParam = rawWeek !== null && rawWeek.trim() !== '' ? Number(rawWeek) : Number.NaN
+  const week = Number.isInteger(weekParam) && c.weeks.some((w) => w.week_no === weekParam) ? weekParam : defaultWeek(c)
   const age = c.is_past && c.term_year !== null && c.current_term_year !== null ? c.current_term_year - c.term_year : null
   const tabs: { key: Tab; label: string }[] = [
     { key: 'weeks', label: `주차 ${c.weeks.length}` },

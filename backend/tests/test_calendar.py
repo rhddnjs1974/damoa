@@ -10,22 +10,28 @@ import sqlalchemy as sa
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.api import calendar as calendar_api
 from app.api import dashboard as dashboard_api
 from app.api.deps import SESSION_COOKIE, session_lifetime
-from app.domain.models import CalendarEvent, CalendarKind, Course, Source, User
+from app.domain.models import CalendarEvent, CalendarKind, Course, Season, Source, Term, User
 from app.domain.services.auth import hash_password, make_session_token
-from app.domain.services.calendar import KST, event_days, expand, format_repeat_days, parse_repeat_days
+from app.domain.services.calendar import (
+    KST,
+    default_repeat_until,
+    event_days,
+    expand,
+    format_repeat_days,
+    parse_repeat_days,
+)
 from tests.conftest import TEST_SECRET
 from tests.test_api_files import api, courses  # noqa: F401  (픽스처 재사용)
 
 NOW = datetime(2026, 10, 14, 3, 0, tzinfo=UTC)  # 2026-10-14(수) 12시 KST
+VACATION = datetime(2027, 1, 10, 3, 0, tzinfo=UTC)  # 2027-01-10(일) 12시 KST, 2026-2학기(끝 12/20)가 끝난 방학
 
 
 @pytest.fixture
 def at_now(monkeypatch: pytest.MonkeyPatch) -> datetime:
     monkeypatch.setattr(dashboard_api, "utcnow", lambda: NOW)
-    monkeypatch.setattr(calendar_api, "utcnow", lambda: NOW)
     return NOW
 
 
@@ -215,3 +221,116 @@ def test_expand_handles_timed_event_crossing_midnight() -> None:
                              start_at=datetime(2026, 10, 15, 13, tzinfo=UTC),
                              end_at=datetime(2026, 10, 15, 15, tzinfo=UTC))  # 10/16 0시 KST에 끝남
     assert expand(midnight, date(2026, 10, 16), date(2026, 10, 17)) == []
+
+
+# ---------------------------------------------------------------------------
+# 반복 끝 날짜 기본값(시작 날짜가 든 학기의 끝)과 홈의 term_end
+# ---------------------------------------------------------------------------
+
+
+def test_repeat_starting_after_term_end_has_no_default_end(
+    api: TestClient, courses: dict[str, Course], at_now: datetime  # noqa: F811
+) -> None:
+    # 학기 중(10/14)에 다음 학기(2027-03-02) 수업을 끝 날짜 없이 넣어도 저장된다. 그 날짜가 든 학기를 모르니 끝 없음
+    made = add(api, kind="class", title="다음 학기 수업", start_at=kst(2027, 3, 2, 9, 0), repeat_days=[1])
+    assert made["repeat_until"] is None
+    # 사용자가 직접 적은 끝 날짜가 시작보다 빠르면 여전히 400
+    res = api.post("/api/calendar/events", json={"kind": "class", "title": "x", "start_at": kst(2027, 3, 2, 9, 0),
+                                                 "repeat_days": [1], "repeat_until": "2027-03-01"})
+    assert res.status_code == 400
+
+
+def test_vacation_repeat_has_no_default_end_and_term_end_is_null(
+    api: TestClient, courses: dict[str, Course], monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    monkeypatch.setattr(dashboard_api, "utcnow", lambda: VACATION)
+    # 방학 중(1/10)에 1/11 시작 매주 반복을 끝 날짜 없이: 지난 학기 끝(12/20)으로 채워 400을 내지 않는다
+    made = add(api, kind="personal", title="겨울 스터디", start_at=kst(2027, 1, 11, 19, 0), repeat_days=[0])
+    assert made["repeat_until"] is None
+    body = month(api, "2027-01-01", "2027-02-01")
+    assert body["term_end"] is None  # 오늘이 든 학기가 없다(지난 학기 끝을 안내하지 않음)
+    days = [datetime.fromisoformat(e["start_at"]).astimezone(KST).date() for e in body["events"]]
+    assert days == [date(2027, 1, 11), date(2027, 1, 18), date(2027, 1, 25)]
+
+
+def test_patch_fills_end_only_when_repeat_is_turned_on(
+    api: TestClient, courses: dict[str, Course], session: Session, at_now: datetime  # noqa: F811
+) -> None:
+    # 끝 없는 반복(학기 밖에서 시작)의 제목만 고쳐도 끝 날짜가 몰래 채워지지 않는다
+    endless = add(api, kind="class", title="수업", start_at=kst(2027, 3, 2, 9, 0), repeat_days=[1])
+    res = api.patch(f"/api/calendar/events/{endless['id']}", json={"title": "수업2"})
+    assert res.status_code == 200, res.text
+    assert res.json()["repeat_until"] is None
+    # 화면처럼 빈 끝 날짜(null)와 시작을 학기 안으로 옮겨 함께 보내도, 이미 반복이던 일정이면 그대로 끝 없음
+    res = api.patch(f"/api/calendar/events/{endless['id']}",
+                    json={"start_at": kst(2026, 10, 20, 9, 0), "repeat_days": [1], "repeat_until": None})
+    assert res.status_code == 200, res.text
+    assert res.json()["repeat_until"] is None
+    session.expire_all()
+    assert session.get(CalendarEvent, uuid.UUID(endless["id"])).repeat_until is None  # type: ignore[union-attr]
+
+    # 반복이 아니던 일정에 반복을 새로 켜면 시작 날짜가 든 학기의 끝(12/20)으로 채운다
+    single = add(api, kind="personal", title="스터디", start_at=kst(2026, 10, 15, 19, 0))
+    res = api.patch(f"/api/calendar/events/{single['id']}", json={"repeat_days": [3], "repeat_until": None})
+    assert res.status_code == 200, res.text
+    assert res.json()["repeat_until"] == "2026-12-20"
+
+
+def test_default_end_uses_term_containing_start_day(session: Session) -> None:
+    # 학기 끝을 모르면(end_at 비움) 시작 + 17주 = 학기 뒤 첫 순간(12/29 0시 KST). 마지막 날은 그 전날 12/28
+    owner = User(display_name="학기확인", email="term@example.com", password_hash=hash_password("term-password-1"))
+    session.add(owner)
+    session.flush()
+    fall = Term(user_id=owner.id, source=Source.CANVAS, external_id="f", name="2026년 2학기", year=2026,
+                season=Season.FALL, sort_key=20263, start_at=datetime(2026, 8, 31, 15, tzinfo=UTC), end_at=None)
+    spring = Term(user_id=owner.id, source=Source.CANVAS, external_id="s", name="2027년 1학기", year=2027,
+                  season=Season.SPRING, sort_key=20271, start_at=datetime(2027, 3, 1, 15, tzinfo=UTC),
+                  end_at=datetime(2027, 6, 20, 14, 59, 59, tzinfo=UTC))
+    session.add_all([fall, spring])
+    session.commit()
+
+    assert default_repeat_until(session, owner.id, date(2026, 9, 1)) == date(2026, 12, 28)
+    assert default_repeat_until(session, owner.id, date(2026, 12, 28)) == date(2026, 12, 28)
+    assert default_repeat_until(session, owner.id, date(2026, 12, 29)) is None  # 방학
+    assert default_repeat_until(session, owner.id, date(2026, 8, 31)) is None  # 학기 시작 전날
+    assert default_repeat_until(session, owner.id, date(2027, 3, 2)) == date(2027, 6, 20)  # 23:59:59 KST 끝은 그날
+
+
+# ---------------------------------------------------------------------------
+# 여러 날에 걸친 하루 종일 매주 반복
+# ---------------------------------------------------------------------------
+
+
+def test_all_day_multi_day_weekly_repeat_spans_each_week(
+    api: TestClient, courses: dict[str, Course], at_now: datetime  # noqa: F811
+) -> None:
+    # 매주 월, 월~수 하루 종일(11/16~, 반복 끝 11/30). 횟수마다 월·화·수 사흘에 걸친다
+    made = add(api, kind="exam", title="실습 주간", all_day=True, start_at=kst(2026, 11, 16, 0, 0),
+               end_at=kst(2026, 11, 18, 0, 0), repeat_days=[0], repeat_until="2026-11-30")
+    assert made["series_end_at"].startswith("2026-11-17T15:00:00")  # 수 0시 KST
+
+    november = month(api, "2026-11-01", "2026-12-01")["events"]
+    spans = [(datetime.fromisoformat(e["start_at"]).astimezone(KST).date(),
+              datetime.fromisoformat(e["end_at"]).astimezone(KST).date()) for e in november]
+    assert spans == [(date(2026, 11, 16), date(2026, 11, 18)), (date(2026, 11, 23), date(2026, 11, 25)),
+                     (date(2026, 11, 30), date(2026, 12, 2))]
+    # 월요일에 시작한 횟수가 화·수만 보는 범위에도 나온다
+    [tuesday] = month(api, "2026-11-24", "2026-11-26")["events"]
+    assert tuesday["start_at"].startswith("2026-11-22T15:00:00")  # 11/23 0시 KST
+    # 반복 끝(11/30) 뒤 날짜만 보는 범위에도 마지막 횟수(11/30~12/2)가 걸친다
+    [last] = month(api, "2026-12-01", "2026-12-03")["events"]
+    assert last["start_at"].startswith("2026-11-29T15:00:00") and last["end_at"].startswith("2026-12-01T15:00:00")
+    assert month(api, "2026-12-03", "2026-12-10")["events"] == []
+    for e in november:
+        first, final = event_days(datetime.fromisoformat(e["start_at"]), datetime.fromisoformat(e["end_at"]), True)
+        assert (final - first).days == 2
+
+
+def test_expand_weekly_overnight_event_reaches_next_day_range() -> None:
+    # 매주 일요일 23시~월요일 1시(KST): 월요일만 보는 범위에도 전날 시작한 횟수가 걸친다
+    event = CalendarEvent(kind=CalendarKind.PERSONAL, title="밤 스터디", all_day=False, repeat_days="6",
+                          start_at=datetime(2026, 10, 18, 14, tzinfo=UTC),  # 10/18(일) 23시 KST
+                          end_at=datetime(2026, 10, 18, 16, tzinfo=UTC))  # 10/19 1시 KST
+    [occurrence] = expand(event, date(2026, 10, 26), date(2026, 10, 27))
+    assert occurrence.start_at == datetime(2026, 10, 25, 14, tzinfo=UTC)
+    assert occurrence.end_at == datetime(2026, 10, 25, 16, tzinfo=UTC)

@@ -326,6 +326,7 @@ export type Suggestion = {
   score: number
   reasons: string[]
   ranking: { course_id: string; course_name: string; score: number }[]
+  drop_date?: string | null // 달력 날짜 칸에 놓았을 때 그 날짜(과목을 못 찾았어도 남음, 11/19)
 }
 
 export type UploadResult = {
@@ -363,11 +364,14 @@ export function uploadFiles(
   return fetchJson('/api/files', { method: 'POST', body: form })
 }
 
-export function patchFile(id: string, courseId: string | null, weekNo: number | null): Promise<FileItem> {
+// dropDate: 달력 날짜 칸에 놓았던 파일에 과목만 고르면 서버가 그 날짜로 주차를 정한다(주차를 비웠을 때만)
+export function patchFile(id: string, courseId: string | null, weekNo: number | null, dropDate?: string | null): Promise<FileItem> {
+  const body: Record<string, unknown> = { course_id: courseId, week_no: weekNo }
+  if (dropDate && courseId && weekNo === null) body.drop_date = dropDate
   return fetchJson(`/api/files/${id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ course_id: courseId, week_no: weekNo }),
+    body: JSON.stringify(body),
   })
 }
 

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from types import MappingProxyType
@@ -322,19 +323,42 @@ def map_todo_item(data: Mapping[str, Any]) -> LmsTodoItem:
 # --- 11/19 달력 일정·공지 (Canvas 공식 REST API 문서의 필드 이름. eClass 실측 전) ---------------------
 
 
+_COURSE_CONTEXT = re.compile(r"course_(\d+)")
+
+
 def course_id_from_context(context_code: Any) -> str | None:
-    """Canvas context_code("course_123") → "123". 과목이 아닌 문맥(user_, group_)이나 형식이 다르면 None."""
+    """Canvas context_code("course_123") → "123".
+
+    과목이 아닌 문맥(user_, group_)과 분반 문맥(course_section_456)은 None. 분반 id를 과목 id로 읽으면
+    동기화가 과목을 못 찾아 일정을 조용히 버리므로, 'course_' 뒤가 숫자 id일 때만 과목으로 본다.
+    """
     text = _str(context_code)
-    if text is None or not text.startswith("course_"):
+    if text is None:
         return None
-    return to_id(text[len("course_") :])
+    match = _COURSE_CONTEXT.fullmatch(text.strip())
+    return match.group(1) if match else None
+
+
+def course_id_from_event(data: Mapping[str, Any]) -> str | None:
+    """CalendarEvent의 과목 id. effective_context_code → context_code → all_context_codes 순으로 첫 과목 문맥.
+
+    Canvas 공식 문서: 분반별로 날짜를 달리 넣은 일정은 학생에게 분반의 자식 일정으로 오고, context_code는
+    분반("course_section_456"), effective_context_code는 그 과목("course_123")이다. 여러 문맥이면 쉼표로 잇는다.
+    """
+    for key in ("effective_context_code", "context_code", "all_context_codes"):
+        raw = _str(data.get(key))
+        for part in (raw or "").split(","):
+            course_id = course_id_from_context(part)
+            if course_id is not None:
+                return course_id
+    return None
 
 
 def map_calendar_event(data: Mapping[str, Any]) -> LmsCalendarEvent:
     """CalendarEvent 객체 → LmsCalendarEvent. 설명(description)·장소는 쓰지 않는다(저장하지 않음)."""
     return LmsCalendarEvent(
         external_id=to_id(data.get("id")) or "",
-        course_external_id=course_id_from_context(data.get("context_code")),
+        course_external_id=course_id_from_event(data),
         title=_str(data.get("title")) or "",
         start_at=parse_datetime(data.get("start_at")),
         end_at=parse_datetime(data.get("end_at")),

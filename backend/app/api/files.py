@@ -1,7 +1,7 @@
 """파일 업로드·자동 분류 API.
 
 - POST  /api/files                 여러 파일을 한 번에 올림 → 저장·본문 추출·자동 분류 결과(근거 포함)
-- PATCH /api/files/{id}            과목·주차 고치기(→ classification_events 확정값, 수정률)
+- PATCH /api/files/{id}            과목·주차 고치기(→ classification_events 확정값, 수정률). 날짜 칸 파일은 drop_date로 주차를 채움
 - POST  /api/files/{id}/confirm    지금 자리 그대로 확정("맞아요")
 - GET   /api/files                 목록(과목별 / 분류 안 된 것)
 - GET   /api/files/{id}/content    원본 열기
@@ -84,6 +84,8 @@ class SuggestionOut(BaseModel):
     score: float
     reasons: list[str]
     ranking: list[RankedOut]
+    # 달력 날짜 칸에 놓았을 때 그 날짜. 과목을 못 찾은 파일에 판단 창이 과목만 골라 PATCH할 때 같이 보내면 그 날짜의 주차로 넣는다
+    drop_date: date | None = None
 
 
 class DuplicateOut(BaseModel):
@@ -106,6 +108,8 @@ class UploadResponse(BaseModel):
 class FilePatch(BaseModel):
     course_id: uuid.UUID | None
     week_no: int | None = None
+    # 날짜 칸으로 올린 파일: 주차를 비우고 이 날짜를 주면 고른 과목 학기에서 그 날짜의 주차로 넣는다(올리기 응답의 drop_date)
+    drop_date: date | None = None
 
 
 class ClassificationMetricOut(BaseModel):
@@ -379,6 +383,7 @@ def _result_out(session: Session, r: UploadResult) -> UploadResultOut:
             score=s.score,
             reasons=s.reasons,
             ranking=[RankedOut(course_id=x.course_id, course_name=x.course_name, score=x.score) for x in s.ranking],
+            drop_date=r.drop_date,
         ),
         text_method=r.text_method,
         text_chars=r.text_chars,
@@ -398,7 +403,7 @@ def patch_file(
     user, _ = lms
     file = _own_file(session, user, file_id)
     try:
-        correct_file(session, user, file, body.course_id, body.week_no)
+        correct_file(session, user, file, body.course_id, body.week_no, drop_date=body.drop_date)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": str(exc)}) from None
     return file_out(session, file)

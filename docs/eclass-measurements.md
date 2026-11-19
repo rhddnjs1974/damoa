@@ -91,3 +91,20 @@ eClass는 `per_page=100`으로 요청해도 **한 페이지에 50개까지만** 
 ### 부수 효과
 
 LTI 런치는 학교 서버에 "학생이 항목을 열었다"로 기록될 수 있습니다. 11/14에는 이미 열어 본 항목(이산수학 강의01)으로만 런치했고, 진도 보고(`progress`) 요청은 보내지 않았습니다.
+
+## 2026-11-19 일정·공지 API (최재원 계정, 개인 액세스 토큰, 최재원 허락)
+
+홈 달력에 eClass 일정·공지를 넣기 전에 공식 Canvas REST API가 되는지 읽기 전용 GET으로 확인했다. 토큰·제목·본문은 출력하지 않고 상태 코드, 개수, 필드 이름만 봤다. 확인 도구는 저장소 밖에 두었다.
+
+| 요청 | 결과 |
+| --- | --- |
+| `GET /api/v1/courses?include[]=term` | 200, 과목 67개, 그중 학기 시작이 2026-08 이후인 이번 학기 과목 8개 |
+| `GET /api/v1/calendar_events?type=event&context_codes[]=course_<id>`(이번 학기 8과목, 2026-08-25 ~ 2026-12-31) | 200, 1개 |
+| 같은 요청 `type=assignment` | 200, 29개(과제 마감. 다모아는 과제를 따로 동기화하므로 달력에는 쓰지 않음) |
+| `GET /api/v1/announcements`(같은 과목·기간) | 200, 50개(한 쪽 상한 50, 다음 쪽이 있음) |
+| `GET /api/v1/courses/<id>/discussion_topics?only_announcements=true`(이번 학기 8과목 합) | 200, 67개 |
+
+- 일정 필드: `id, title, start_at, end_at, all_day, all_day_date, html_url, context_code, type, workflow_state` 등 Canvas 공식 형식 그대로.
+- 공지 필드: `id, title, posted_at, html_url, context_code, message` 등. 다모아는 제목·시각·링크만 저장하고 본문(`message`)은 저장하지 않는다(11/19 결정 4).
+- 공지는 50개를 넘으므로 다음 쪽을 따라가야 한다(Canvas 어댑터가 `Link` 머리의 다음 쪽을 따라감).
+- 처음 앞쪽 10과목(이번 학기가 아닌 과목 포함)으로 물었을 때는 일정 0개·공지 0개였다. 그래서 동기화는 이번 학기 과목만 묶어 묻는다.

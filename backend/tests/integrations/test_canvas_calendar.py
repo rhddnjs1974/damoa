@@ -124,6 +124,24 @@ def test_context_code_parsing():
     assert mapper.course_id_from_context("user_1001") is None
     assert mapper.course_id_from_context("group_5") is None
     assert mapper.course_id_from_context(None) is None
+    # 분반 문맥은 과목 id가 아니다('section_456'으로 읽으면 동기화가 과목을 못 찾아 버린다)
+    assert mapper.course_id_from_context("course_section_456") is None
+    assert mapper.course_id_from_context("course_") is None
+
+
+def test_section_events_map_to_their_course(fake_canvas, canvas_adapter):
+    # Canvas 공식 형식: 분반별로 날짜를 달리 넣은 일정은 분반 문맥의 자식 일정으로 오고 과목은 effective_context_code에
+    fake_canvas.add_json("/api/v1/calendar_events", load_fixture("calendar_events_sections.json"))
+
+    events = canvas_adapter.list_calendar_events(["201", "202"], START, END)
+
+    assert [(e.external_id, e.course_external_id) for e in events] == [
+        ("5201", "201"),  # effective_context_code의 과목
+        ("5202", "202"),  # 쉼표로 여러 문맥이면 과목 문맥인 첫 값
+        ("5203", None),  # 분반 문맥만 오면 과목을 모른다(분반 id를 과목 id로 쓰지 않음)
+    ]
+    assert events[0].title == "분반별 퀴즈(합성, 01분반 날짜)"
+    assert events[0].start_at == datetime(2026, 10, 21, 1, tzinfo=UTC)
 
 
 def test_moodle_and_base_default_do_not_pretend():

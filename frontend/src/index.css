@@ -3971,3 +3971,22 @@ button.danger {
     margin-left: 0;
   }
 }
+
+/* 홈 달력: 보는 달·주를 불러오는 중이거나 실패했을 때 한 줄 안내(빈 칸을 '일정 없음'으로 읽지 않게), 불러오는 동안 칸을 흐리게 */
+.cal-state {
+  margin: 0;
+  padding: 6px 16px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cal[aria-busy='true'] .cal-grid,
+.cal[aria-busy='true'] .wk {
+  opacity: 0.55;
+}
+
+/* 일정 창: 시작 날짜의 요일이 반복 요일에 없을 때 안내 */
+.ev-repeat .ev-days-warn {
+  margin: 4px 0 0;
+  color: #9a5b00;
+}

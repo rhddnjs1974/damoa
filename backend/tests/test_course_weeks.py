@@ -166,6 +166,34 @@ def test_course_without_term_dates_shows_only_weeks_with_data(
     assert [(w["week_no"], w["start_date"], w["is_current"]) for w in d["weeks"]] == [(3, None, False)]
 
 
+def test_assignment_week_uses_the_same_cap_as_week_cells(
+    api: TestClient, session: Session, courses: dict[str, Course], monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    """과제 마감 주차와 주차 칸은 같은 상한(20주차)을 쓴다. 넘는 마감은 주차 없음이라 카드에 'N주차'가 없고
+    그 카드에 놓아도 칸 없는 주차로 올라가지 않는다(전에는 23주차로 내려가 파일 하나만 있는 23주차 줄이 생겼다)."""
+    dm = courses["dm"]
+    monkeypatch.setattr(courses_api, "utcnow", lambda: datetime(2026, 9, 16, 3, tzinfo=UTC))
+    session.add_all([
+        # 1주차가 2026-08-31(월)이므로 2027-01-13은 20주차, 2027-01-20은 21주차, 2027-02-03은 23주차
+        Assignment(course_id=dm.id, source=Source.CANVAS, external_id="a-w20", title="겨울 과제",
+                   due_at=datetime(2027, 1, 13, 5, tzinfo=UTC)),
+        Assignment(course_id=dm.id, source=Source.CANVAS, external_id="a-w21", title="한참 뒤 과제",
+                   due_at=datetime(2027, 1, 20, 5, tzinfo=UTC)),
+        Assignment(course_id=dm.id, source=Source.CANVAS, external_id="a-w23", title="방학 끝 과제",
+                   due_at=datetime(2027, 2, 3, 5, tzinfo=UTC)),
+    ])
+    session.commit()
+
+    d = _detail(api, dm)
+    by_title = {a["title"]: a for a in d["assignments"]}
+    assert by_title["겨울 과제"]["week_no"] == courses_api.MAX_ASSIGNMENT_WEEK == 20
+    assert by_title["한참 뒤 과제"]["week_no"] is None and by_title["방학 끝 과제"]["week_no"] is None
+    numbers = [w["week_no"] for w in d["weeks"]]
+    assert numbers == [*range(1, 17), 20]  # 마감으로 칸을 만드는 것은 20주차까지
+    # 마감 주차가 있는 과제는 모두 그 주차 칸이 있다(주차 화면의 '이 주 마감 과제'에 보인다)
+    assert all(a["week_no"] in numbers for a in d["assignments"] if a["week_no"] is not None)
+
+
 # ---------------------------------------------------------------------------
 # 올리기: 과목+주차 고정, 날짜 칸
 # ---------------------------------------------------------------------------

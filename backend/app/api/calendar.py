@@ -7,7 +7,9 @@
 
 eClass 일정·공지는 동기화가 넣고 여기서는 고치거나 지울 수 없다(다음 동기화가 다시 넣으므로).
 시각은 timezone이 붙은 값만 받는다(화면은 +09:00으로 보냄). 하루 종일이면 날짜만 쓰고 0시(KST)로 맞춘다.
-매주 반복인데 끝 날짜가 비어 있으면 이번 학기 마지막 날로 채운다(학기를 모르면 끝 없음).
+매주 반복인데 끝 날짜가 비어 있으면 일정 시작 날짜(KST)가 든 학기의 마지막 날로 채운다. 그런 학기가 없으면
+(방학 중 시작, 학기 날짜를 모름) 끝 없음. 고치기(PATCH)는 반복을 새로 켤 때만 채우고, 이미 반복이던 일정의
+빈 끝 날짜는 그대로 둔다. '반복 끝 날짜가 시작 날짜보다 빠릅니다'는 사용자가 적은(또는 이미 저장된) 끝 날짜에만 난다.
 """
 
 from __future__ import annotations
@@ -29,7 +31,6 @@ from app.domain.models import (
     Course,
     Source,
     User,
-    utcnow,
 )
 from app.domain.services.calendar import (
     Occurrence,
@@ -154,7 +155,8 @@ def _normalize(session: Session, user: User, event: CalendarEvent, *, fill_until
         event.repeat_until = None
         return
     if event.repeat_until is None and fill_until:
-        event.repeat_until = default_repeat_until(session, user.id, utcnow())
+        # 채운 값은 시작 날짜가 든 학기의 끝이라 시작보다 빠를 수 없다(아래 검사는 사용자가 적은 값용)
+        event.repeat_until = default_repeat_until(session, user.id, kst_day(event.start_at))
     if event.repeat_until is not None and event.repeat_until < kst_day(event.start_at):
         raise _bad("반복 끝 날짜가 시작 날짜보다 빠릅니다")
 
@@ -198,6 +200,7 @@ def update_event(
     user: User = Depends(get_current_user),
 ) -> CalendarEventOut:
     event = _own_event(session, user, event_id)
+    was_repeating = event.repeat_days is not None
     given = body.model_dump(exclude_unset=True)
     if "course_id" in given:
         _course_name(session, user, body.course_id)
@@ -216,7 +219,8 @@ def update_event(
     if "memo" in given:
         event.memo = (body.memo or "").strip() or None
     try:
-        _normalize(session, user, event, fill_until=True)
+        # 반복을 새로 켤 때만 끝 날짜를 채운다. 이미 반복이던 일정의 빈 끝(끝 없음)을 몰래 바꾸지 않는다
+        _normalize(session, user, event, fill_until=not was_repeating)
     except HTTPException:
         session.rollback()
         raise
