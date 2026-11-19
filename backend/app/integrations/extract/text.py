@@ -3,7 +3,9 @@
 - PDF: pypdf(BSD-3-Clause, 외부 라이브러리). 글자 층이 없는 스캔·손글씨 PDF는 빈 글자가 나온다(OCR은 하지 않음).
 - PPTX·DOCX·HWPX: zip 안의 XML에서 글자 태그만 읽는다(자체 구현, 표준 라이브러리만).
 - TXT·MD·CSV 등 글자 파일: UTF-8(실패하면 CP949)로 읽는다.
-- 그 밖(HWP 구형 바이너리, 이미지, 압축 파일 등): method="none". 분류는 파일 이름과 날짜만으로 한다.
+- HWP(5.0 바이너리): OLE 복합 파일을 직접 읽어 BodyText 구역의 문단 글자만(hwp.py, 자체 구현, 표준 라이브러리만).
+  암호·배포용 문서와 HWP 3.x 이전 형식은 method="none".
+- 그 밖(이미지, 압축 파일 등): method="none". 분류는 파일 이름과 날짜만으로 한다.
 
 실패해도 예외를 던지지 않고 error에 예외 종류만 적는다(업로드 자체는 성공해야 하므로).
 """
@@ -16,6 +18,8 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import PurePath
 from xml.etree import ElementTree
+
+from app.integrations.extract.hwp import hwp_text
 
 MAX_CHARS = 200_000  # 저장·비교하는 본문 상한(문서당 10만 자 이하라는 9절 계산의 두 배)
 MAX_PDF_PAGES = 60
@@ -37,7 +41,7 @@ _INLINE_BREAKS = {"tab", "lineBreak", "br", "fwSpace", "nbSpace"}
 
 @dataclass(frozen=True)
 class ExtractedText:
-    method: str  # pdf, pptx, docx, hwpx, text, none
+    method: str  # pdf, pptx, docx, hwpx, hwp, text, none
     text: str
     truncated: bool = False
     error: str | None = None
@@ -52,6 +56,9 @@ def extract_text(filename: str, data: bytes) -> ExtractedText:
     try:
         if suffix == ".pdf" or data[:5] == b"%PDF-":
             return _finish("pdf", _pdf_text(data))
+        if suffix == ".hwp":
+            text, cut = hwp_text(data, MAX_CHARS)
+            return _finish("hwp", text, cut)
         if suffix in _ZIP_PARTS:
             method, pattern = _ZIP_PARTS[suffix]
             return _finish(method, _zip_xml_text(data, pattern, _TEXT_TAGS[method]))
@@ -62,12 +69,12 @@ def extract_text(filename: str, data: bytes) -> ExtractedText:
     return ExtractedText(method="none", text="")
 
 
-def _finish(method: str, text: str) -> ExtractedText:
+def _finish(method: str, text: str, cut: bool = False) -> ExtractedText:
     # NUL(U+0000)은 지운다. PostgreSQL text 열이 받지 않는다(UTF-16 글자 파일, ToUnicode 없는 PDF 글꼴에서 나옴)
     text = text.replace("\x00", "")
     text = re.sub(r"[ \t\r\f\v]+", " ", text)
     text = re.sub(r"\n\s*\n+", "\n", text).strip()
-    truncated = len(text) > MAX_CHARS
+    truncated = cut or len(text) > MAX_CHARS  # cut: 크기 상한 때문에 덜 읽었다(HWP)
     return ExtractedText(method=method, text=text[:MAX_CHARS], truncated=truncated)
 
 

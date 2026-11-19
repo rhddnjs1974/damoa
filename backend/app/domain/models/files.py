@@ -77,7 +77,7 @@ class FileText(IdMixin, CreatedAtMixin, Base):
 
     자동 분류(내용 유사도)가 쓰고, 나중에 검색(M3)과 산출물 도구도 쓴다.
     files 목록을 읽을 때 큰 본문이 같이 읽히지 않도록 테이블을 나눴다.
-    method: 어떻게 읽었는지(pdf, pptx, docx, hwpx, text) 또는 none(지원하지 않는 형식·글자 없음).
+    method: 어떻게 읽었는지(pdf, pptx, docx, hwpx, hwp, text) 또는 none(지원하지 않는 형식·글자 없음).
     """
 
     __tablename__ = "file_texts"

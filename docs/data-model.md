@@ -316,7 +316,7 @@ erDiagram
 
 ### 4.3 파일
 
-**file_texts** (11/14 추가): 파일에서 뽑은 본문 글자. 파일당 한 행(`file_id` 유니크, 파일을 지우면 같이 지움). `method`(pdf, pptx, docx, hwpx, text, none), `text`(최대 20만 자), `char_count`, `truncated`, `error`(예외 종류만). files 목록을 읽을 때 큰 본문이 함께 읽히지 않도록 files와 나눴다. 자동 분류의 내용 유사도가 쓰고, 나중에 검색(M3)과 산출물 도구가 쓴다. 11/15부터 eClass 제출물(`origin=LMS_SUBMISSION`) 중 글자를 뽑을 수 있는 파일도 동기화가 본문만 받아 여기에 둔다(실물은 저장하지 않으므로 `storage_key`는 비어 있다). 11/16 `sketch`(JSON, 정수 목록): 유사 파일 찾기용 bottom-k 스케치. NULL은 아직 비교하지 않음, 빈 목록은 본문이 짧아 쓰지 않음(`docs/similar-files.md`).
+**file_texts** (11/14 추가): 파일에서 뽑은 본문 글자. 파일당 한 행(`file_id` 유니크, 파일을 지우면 같이 지움). `method`(pdf, pptx, docx, hwpx, hwp, text, none. hwp는 11/19부터), `text`(최대 20만 자), `char_count`, `truncated`, `error`(예외 종류만). files 목록을 읽을 때 큰 본문이 함께 읽히지 않도록 files와 나눴다. 자동 분류의 내용 유사도가 쓰고, 나중에 검색(M3)과 산출물 도구가 쓴다. 11/15부터 eClass 제출물(`origin=LMS_SUBMISSION`) 중 글자를 뽑을 수 있는 파일도 동기화가 본문만 받아 여기에 둔다(실물은 저장하지 않으므로 `storage_key`는 비어 있다). 11/16 `sketch`(JSON, 정수 목록): 유사 파일 찾기용 bottom-k 스케치. NULL은 아직 비교하지 않음, 빈 목록은 본문이 짧아 쓰지 않음(`docs/similar-files.md`).
 
 **files** — 업로드·동기화된 파일 한 개. 유니크 `(user_id, source, external_id)`, 인덱스 `(user_id, sha256)`, `course_id`, `term_id`, `project_id`.
 

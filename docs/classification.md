@@ -2,9 +2,9 @@
 
 파일을 한곳에 올리면 과목과 주차를 찾아 넣는 기능입니다. 11/14에 "규칙 + 내용 유사도, AI는 나중"으로 정하고 만들었습니다. 외부 AI나 분류 라이브러리를 쓰지 않고 직접 구현했습니다(본문 추출의 PDF만 pypdf 사용).
 
-- 코드: `backend/app/domain/classify/`(분류), `backend/app/integrations/extract/`(본문 추출), `backend/app/domain/services/uploads.py`(저장·분류·기록), `backend/app/api/files.py`(API)
+- 코드: `backend/app/domain/classify/`(분류), `backend/app/integrations/extract/`(본문 추출: PDF, PPTX·DOCX·HWPX, HWP 5.0, 글자 파일), `backend/app/domain/services/uploads.py`(저장·분류·기록), `backend/app/api/files.py`(API)
 - 화면: 홈과 과목 페이지의 "자료 올리기"
-- 테스트: `backend/tests/test_classify.py`, `backend/tests/test_api_files.py`
+- 테스트: `backend/tests/test_classify.py`, `backend/tests/test_api_files.py`, `backend/tests/test_hwp.py`
 
 ## 흐름
 
@@ -194,6 +194,19 @@ test 238개(조정 때 안 본 파일), 처음 쓰는 날
 - 어댑터 밖 예외가 동기화 전체를 멈춤 → 그 파일만 건너뜀
 - 1KB 이상이면 다른 소스 파일이 제출물과 크기가 우연히 같을 수 있음 → 10KB 이상만
 
+## 구형 한글(HWP) 본문 (11/19, 계획 후보 25)
+
+HWPX만 읽던 것을 구형 HWP(5.0 바이너리)까지 넓혔다. 새 라이브러리 없이 직접 구현했다(서버는 표준 라이브러리만, 브라우저는 이미 쓰는 fflate만).
+
+- 코드: 서버 `backend/app/integrations/extract/hwp.py`, 브라우저 `frontend/src/local/hwp.ts`(작업용 스레드 `office.worker.ts`에서 실행). 같은 규칙으로 만들어 합성 파일 8종에서 두 쪽 글자가 같은 것을 확인했다.
+- 읽는 법: HWP 5.0은 OLE 복합 파일(CFB)이다. 헤더·DIFAT·FAT·미니 FAT·디렉터리를 읽어 `FileHeader`와 `BodyText/Section0, Section1, …` 스트림을 꺼낸다. `FileHeader` 속성이 압축이면 구역을 원시 deflate(zlib wbits=-15)로 풀고, 레코드 중 문단 글자(태그 67)만 UTF-16LE로 읽는다. 표·각주·머리말 안 문단도 같은 구역 스트림에 있어 함께 나온다. 구역은 번호 순서(0, 1, 2, …, 10)로 잇는다.
+- 제어 문자: 인라인·확장 제어(탭, 표·그림, 필드, 각주 등)는 규격대로 8글자를 건너뛴다. 탭·묶음 빈칸·고정폭 빈칸은 띄어쓰기, 줄 나눔·문단 나눔은 줄바꿈, 나머지 문자 제어는 지운다.
+- 읽지 않는 것(본문 없음, `method=none`): 암호를 건 문서와 DRM·인증서 보안 문서(`error=HwpEncrypted`), 배포용 문서(`HwpDistribution`, 본문이 암호화된 ViewText에 있음), HWP 3.x 이전 형식과 깨진 파일(`CfbError`, `HwpError`). 업로드는 그대로 성공하고 이름·날짜로 분류한다.
+- 상한(이상한 파일에 멈추지 않게): 파일 64MB, 디렉터리 항목 1만 개, 구역 512개, 푼 구역 합계 3천만 바이트(브라우저는 구역 하나 20MB·합계 40MB, 압축 데이터를 16KB씩 넣어 풀며 넘치면 멈춤), 훑는 레코드 50만 개, FAT 사슬은 고리·범위 밖 번호를 깨진 파일로 본다. 상한에서 멈추면 앞부분 글자만 두고 `truncated`로 표시한다. 합성 압축 폭탄(0바이트 200MB를 압축한 208KB 파일) 실측: 서버 0.31초(레코드 상한을 두기 전 5.6초), 브라우저 0.15초.
+- 쓰이는 곳: 업로드 분류(내용 유사도·본문 첫 3천 자의 과목명), 검색 본문, AI 자료 고르기(본문 글자 수가 0보다 큰 파일), 타임라인 미리보기는 모두 `file_texts`의 글자를 형식과 상관없이 쓰므로 따로 고친 곳이 없다. eClass 동기화의 제출물 본문 받기 대상(`TEXT_SUFFIXES`)에 `.hwp`를 더했다. 이미 동기화한 `.hwp` 제출물은 본문 행이 없어 다음 동기화에서 받는다. 이미 올린 `.hwp` 파일은 다시 읽지 않는다(다시 올리면 읽음).
+- 시험: 실제 HWP 파일을 저장소에 넣지 않고, 시험 안에서 CFB를 합성한다(`backend/tests/test_hwp.py`: 압축·비압축, 일반 섹터와 미니 스트림, 여러 구역 순서, 긴 레코드 머리, 제어 문자, 서로게이트 쌍, 암호·DRM·배포용, FAT 고리·범위 밖, 잘린 파일, 상한, 업로드·검색, 동기화). 브라우저 쪽은 `frontend/e2e/hwp.ts`의 작은 작성기로 만든 파일을 PC 로컬 폴더 시험(`local-folder.spec.ts`)에 넣었다(이번에는 돌리지 않음).
+- 내 파일 실측: 정확도 평가에 쓰는 폴더(개발 도구 폴더 제외 파일 89,914개)에 `.hwp` 파일이 0개라 실제 파일에서 글자가 나오는지는 아직 재지 못했다. 실제 한글 파일로 한 번 확인할 일이 남았다.
+
 ## 지표: 자동 분류 수정률
 
 멘토(11/6)가 가장 좋은 지표로 꼽은 것입니다. 사용자가 파일을 옮기는 순간 자동으로 쌓이므로 설문이 필요 없습니다.
@@ -209,5 +222,5 @@ test 238개(조정 때 안 본 파일), 처음 쓰는 날
 - 이전에 넣어 둔 파일과의 관계(수정 시각이 가까운 이미 분류된 파일). 지금은 같은 요청 안에서만 본다
 - 확신이 낮은 파일만 AI로 다시 보기(11/14 결정: AI는 나중)
 - 손글씨·스캔 PDF 글자 인식(OCR). 지금은 이름과 날짜만 본다
-- HWP(구형 바이너리) 본문. HWPX는 읽는다
+- 암호·배포용 HWP 본문. 일반 HWP(5.0)와 HWPX는 읽는다(11/19, 위 "구형 한글(HWP) 본문")
 - 유사 파일만 모은 별도 탭(9절 중복·버전 처리). 지금은 같은 내용이면 "이미 있음"만 알려 준다

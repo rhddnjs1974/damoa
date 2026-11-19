@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { strToU8, zipSync } from 'fflate'
 import { signIn } from './auth.ts'
+import { minimalHwp } from './hwp.ts'
 
 // PC 로컬 폴더(11/16, 멘토 중간안). 내 PC 시험 서버(합성 데이터: 선형대수학 03분반)에서만(E2E_LOCAL_FOLDER=1).
 // 폴더 기억이 없는 브라우저(Firefox·Safari) 길로 돈다: showDirectoryPicker를 지우고 '폴더 고르기' 입력에 폴더를 넣는다.
@@ -42,9 +43,12 @@ function makeFolder(stamp: string): string {
   writeFileSync(join(course, `행렬곱_필기_${stamp}.txt`), `행렬 곱과 결합법칙 정리 ${stamp}`)
   writeFileSync(join(course, `notes_${stamp}.docx`), docx(`docx 본문 확인 ${stamp}`))
   writeFileSync(join(course, `slides_${stamp}.pdf`), minimalPdf(`Matrix multiplication ${stamp}`))
+  writeFileSync(join(course, `report_${stamp}.hwp`), minimalHwp([`hwp 본문 확인 ${stamp}`]))
   // 실제 파일처럼 그 학기(2021년 1학기)에 고친 날짜. 오늘 날짜면 '다른 학기에 고친 파일'로 점수가 깎인다
   const when = new Date('2021-04-01T10:00:00+09:00')
-  for (const name of [`행렬곱_필기_${stamp}.txt`, `notes_${stamp}.docx`, `slides_${stamp}.pdf`]) utimesSync(join(course, name), when, when)
+  for (const name of [`행렬곱_필기_${stamp}.txt`, `notes_${stamp}.docx`, `slides_${stamp}.pdf`, `report_${stamp}.hwp`]) {
+    utimesSync(join(course, name), when, when)
+  }
   writeFileSync(join(root, `잡동사니_${stamp}.bin`), Buffer.from([0, 1, 2, 3, stamp.length]))
   mkdirSync(join(root, 'node_modules'))
   writeFileSync(join(root, 'node_modules', 'skip.js'), 'x')
@@ -84,10 +88,11 @@ test('폴더를 고르면 후보만 보여 주고, 승인한 것만 올리고, �
     expect(bodies[0].every((i) => i.text === '')).toBe(true)
     const byName: Record<string, Sent> = {}
     for (const items of bodies) for (const i of items) if (!byName[i.filename] || i.text) byName[i.filename] = i
-    // 브라우저가 글자를 뽑아 보냄(txt·docx·pdf), 본문이 없는 파일은 빈 글자, node_modules는 건너뜀
+    // 브라우저가 글자를 뽑아 보냄(txt·docx·pdf·hwp), 본문이 없는 파일은 빈 글자, node_modules는 건너뜀
     expect(byName[`행렬곱_필기_${stamp}.txt`].text).toContain('결합법칙')
     expect(byName[`notes_${stamp}.docx`].text).toContain(`docx 본문 확인 ${stamp}`)
     expect(byName[`slides_${stamp}.pdf`].text).toContain(`Matrix multiplication ${stamp}`)
+    expect(byName[`report_${stamp}.hwp`].text).toContain(`hwp 본문 확인 ${stamp}`)
     expect(byName[`잡동사니_${stamp}.bin`].text).toBe('')
     expect(byName['skip.js']).toBeUndefined()
     expect(byName[`행렬곱_필기_${stamp}.txt`].path).toMatch(/선형대수학 정리\/3주차\//)
