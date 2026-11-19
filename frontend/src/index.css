@@ -3320,4 +3320,20 @@ button.danger {
 
 .metric-scroll .metric-table {
   min-width: 560px;
+
+/* ---- 유사 파일 판단 검증·옛 판(11/19, 팀원 피드백 4-1, 4-3) ---- */
+.similar-dismissed,
+.old-versions {
+  margin-top: 16px;
+}
+
+.similar-dismissed > summary,
+.old-versions > summary {
+  font-size: 13px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.version-list .pill {
+  margin-left: 4px;
 }

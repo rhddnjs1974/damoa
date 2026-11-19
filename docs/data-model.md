@@ -336,10 +336,10 @@ erDiagram
 | `project_id` | → projects (SET NULL)? | 프로젝트 자료 |
 | `modified_at` | TIMESTAMPTZ? | 11/16. 브라우저가 알려 준 파일 수정 시각(유사 파일 정리함에서 어느 쪽이 최신인지). 그 전에 올린 파일은 비어 있다 |
 | `superseded_by_id` | → files (SET NULL)? | 11/16. 덮어쓰기(백업본)나 버전 묶기로 목록에서 빠졌으면 대신 남은 파일. 지우지 않는다 |
-| `supersede_kind` | enum `SupersedeKind`? | `backup`(백업함에서 되살림) / `version`(남은 파일의 이전 버전) |
+| `supersede_kind` | enum `SupersedeKind`? | `backup`(백업함에서 되살림) / `version`(남은 파일의 이전 버전). 11/19부터 둘 다 남은 파일 아래 "옛 판"으로도 보인다 |
 | `superseded_at` | TIMESTAMPTZ? | 빠진 시각 |
 
-**similar_pairs** (11/16 추가): 유사 파일 정리함의 한 쌍. 유니크 `(file_a_id, file_b_id)`(a < b, 같은 쌍 한 번만), 인덱스 `(user_id, status)`. `kind`(same / similar / name), `score`(0~1), `status`(open / resolved), `resolution`(overwrite / keep_both / merge), `resolved_at`. 두 파일 중 하나라도 백업본·이전 버전이면 정리함에 보이지 않는다. 판별 기준과 실측은 `docs/similar-files.md`.
+**similar_pairs** (11/16 추가): 유사 파일 정리함의 한 쌍. 유니크 `(file_a_id, file_b_id)`(a < b, 같은 쌍 한 번만), 인덱스 `(user_id, status)`. `kind`(same / similar / name), `score`(0~1), `status`(open / resolved), `resolution`(overwrite / keep_both / merge / not_similar, 11/19에 not_similar 추가. 값만 더해 마이그레이션 없음), `resolved_at`. not_similar는 파일을 건드리지 않고 쌍만 처리됨으로 두며, 되돌리면 status가 open, resolution·resolved_at이 비게 된다. 두 파일 중 하나라도 백업본·이전 버전이면 정리함에 보이지 않는다. 판별 기준과 실측은 `docs/similar-files.md`.
 
 **submission_files** — 제출물과 첨부 파일의 연결(다대다). 유니크 `(submission_id, file_id)`. 보통은 `Submission.files` 관계로 다룹니다.
 

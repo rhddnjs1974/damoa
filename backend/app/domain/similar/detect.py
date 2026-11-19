@@ -80,15 +80,19 @@ def _stem_ext(filename: str) -> tuple[str, str]:
     return stem, ext.lower()
 
 
-def compare(a: Candidate, b: Candidate) -> tuple[str, float] | None:
-    """(종류, 점수) 또는 None. 종류: same / similar / name."""
+def compare(a: Candidate, b: Candidate, *, threshold: float = SIMILAR_JACCARD) -> tuple[str, float] | None:
+    """(종류, 점수) 또는 None. 종류: same / similar / name.
+
+    threshold: 겹침만으로 판으로 보는 기준. 앱은 늘 SIMILAR_JACCARD를 쓰고, 다른 값은 오프라인 평가
+    (scripts/eval_similar.py)가 기준을 바꿔 가며 정밀도·재현율을 잴 때만 넘긴다.
+    """
     if a.sha256 and a.sha256 == b.sha256:
         return "same", 1.0
     stem_a, ext_a = _stem_ext(a.filename)
     stem_b, ext_b = _stem_ext(b.filename)
     if a.sketch and b.sketch:
         score = jaccard(a.sketch, b.sketch)
-        if score >= SIMILAR_JACCARD:
+        if score >= threshold:
             return "similar", score
         if (
             score >= SIMILAR_JACCARD_WITH_NAME

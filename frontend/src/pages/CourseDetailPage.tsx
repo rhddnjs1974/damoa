@@ -7,6 +7,7 @@ import {
   fileContentUrl,
   getArtifacts,
   getCourse,
+  getCourseOldVersions,
   getVersions,
   patchFile,
   recordReuse,
@@ -17,6 +18,7 @@ import {
   type CourseItem,
   type FileItem,
   type ReuseVia,
+  type SimilarFile,
 } from '../api/client.ts'
 import { CourseSelect, WeekInput } from '../components/CourseSelect.tsx'
 import FilePreview from '../components/FilePreview.tsx'
@@ -37,7 +39,18 @@ function formatDate(iso: string | null): string {
   return new Date(iso).toLocaleString('ko-KR', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
-// 유사 파일 정리함에서 '버전으로 묶기'한 파일의 이전 판(최신순)
+// 옛 판의 종류(11/19): 정리함에서 '버전으로 묶기'한 판과 '덮어쓰기'로 밀려난 판
+const OLD_KIND_LABEL: Record<string, string> = { version: '묶은 판', backup: '덮어쓴 판' }
+
+function oldKind(f: SimilarFile): string | null {
+  return f.supersede_kind ? OLD_KIND_LABEL[f.supersede_kind] ?? null : null
+}
+
+function shortTime(iso: string): string {
+  return new Date(iso).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+// 대표 파일 아래의 옛 판(최신순). 묶은 판과 덮어쓴 판을 함께 보여 주고 종류를 붙인다(11/19, 전에는 묶은 판만)
 function Versions({ file }: { file: FileItem }) {
   const [open, setOpen] = useState(false)
   const queryClient = useQueryClient()
@@ -50,13 +63,15 @@ function Versions({ file }: { file: FileItem }) {
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: ['versions', file.id] }),
         queryClient.invalidateQueries({ queryKey: ['terms'] }),
+        queryClient.invalidateQueries({ queryKey: ['old-versions'] }),
+        queryClient.invalidateQueries({ queryKey: ['similar-backups'] }),
       ])
     },
   })
   return (
     <>
       <button type="button" className="link-button" onClick={() => setOpen((v) => !v)}>
-        이전 버전 {file.version_count}개
+        옛 판 {file.version_count}개
       </button>
       {open && (
         <ul className="version-list">
@@ -71,10 +86,8 @@ function Versions({ file }: { file: FileItem }) {
               ) : (
                 v.filename
               )}
-              <span className="muted">
-                {' '}
-                {new Date(v.modified_at ?? v.created_at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-              </span>{' '}
+              {oldKind(v) && <span className="pill">{oldKind(v)}</span>}
+              <span className="muted"> {shortTime(v.modified_at ?? v.created_at)}</span>{' '}
               <button type="button" className="link-button" disabled={restore.isPending} onClick={() => restore.mutate(v.id)}>
                 따로 되살리기
               </button>
@@ -289,6 +302,56 @@ function WeeksTab({ c, onOpen, selectedId }: { c: CourseDetail; onOpen: Open; se
   )
 }
 
+// '내 자료' 맨 아래 옛 판 칸(11/19, 팀원 피드백 4-3): 이 과목 자료의 묶은 판·덮어쓴 판을 한곳에. 열기·되살리기.
+// 정리함의 백업함 탭은 그대로 둔다(결정 12 기본값). 옛 판이 없으면 칸을 그리지 않는다
+function OldVersionsShelf({ courseId }: { courseId: string }) {
+  const queryClient = useQueryClient()
+  const old = useQuery({ queryKey: ['old-versions', courseId], queryFn: () => getCourseOldVersions(courseId) })
+  const restore = useMutation({
+    mutationFn: restoreFile,
+    onSuccess: () => {
+      refreshAfterDecision(queryClient)
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['old-versions', courseId] }),
+        queryClient.invalidateQueries({ queryKey: ['versions'] }),
+        queryClient.invalidateQueries({ queryKey: ['terms'] }),
+        queryClient.invalidateQueries({ queryKey: ['similar-backups'] }),
+      ])
+    },
+  })
+  if (old.error) return <p className="status status-error">{old.error.message}</p>
+  if (!old.data || old.data.length === 0) return null
+  return (
+    <details className="old-versions">
+      <summary>옛 판 {old.data.length}개</summary>
+      <p className="muted">유사 파일 정리함에서 버전으로 묶거나 덮어써서 목록에서 빠진 파일입니다. 지우지 않았습니다.</p>
+      <ul className="version-list">
+        {old.data.map((v) => (
+          <li key={v.id}>
+            {v.has_content ? (
+              <a href={fileContentUrl(v.id)} target="_blank" rel="noreferrer">
+                {v.filename}
+              </a>
+            ) : (
+              v.filename
+            )}{' '}
+            {oldKind(v) && <span className="pill">{oldKind(v)}</span>}
+            <span className="muted">
+              {' '}
+              대표: {v.kept_filename}
+              {v.superseded_at && ` · ${shortTime(v.superseded_at)}에 빠짐`}
+            </span>{' '}
+            <button type="button" className="link-button" disabled={restore.isPending} onClick={() => restore.mutate(v.id)}>
+              되살리기
+            </button>
+          </li>
+        ))}
+        {restore.error && <li className="status status-error">{restore.error.message}</li>}
+      </ul>
+    </details>
+  )
+}
+
 function UploadsTab({ c, onOpen, selectedId }: { c: CourseDetail; onOpen: Open; selectedId: string | null }) {
   const files = [...c.weeks.flatMap((w) => w.files.map((f) => ({ f, week: w.week_no }))), ...c.unweeked_files.map((f) => ({ f, week: null }))]
   return (
@@ -309,6 +372,7 @@ function UploadsTab({ c, onOpen, selectedId }: { c: CourseDetail; onOpen: Open; 
           ))}
         </ul>
       )}
+      <OldVersionsShelf courseId={c.id} />
     </>
   )
 }

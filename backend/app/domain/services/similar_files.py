@@ -6,6 +6,10 @@
   - 덮어쓰기: 고른 쪽만 남고, 다른 쪽은 백업본(목록에서 빠짐, 백업함에서 되살림)
   - 둘 다 남기기: 이름을 바꿀 수 있고, 둘 다 그대로
   - 합치기(11/16 최재원 결정: 버전으로 묶기): 고른 쪽이 대표(최신)로 남고 다른 쪽은 그 파일의 이전 버전
+  - 비슷하지 않음(11/19, 팀원 피드백 4-1): 잘못 묶인 쌍. 파일은 그대로 두고 쌍만 빠지며 다시 제안하지 않는다.
+    '다시 정리함에'(reopen)로 되돌린다. 이 표시를 모아 판별 기준의 오탐률을 잰다(similar_quality)
+- 옛 판(11/19, 팀원 피드백 4-3): 버전으로 묶은 판과 덮어쓰기로 밀려난 백업본을 모두 대표 파일 아래 '옛 판'으로
+  보여 준다(versions_of, old_versions_in_course). 백업함 탭은 그대로 둔다(결정 12 기본값).
 - 아무것도 지우지 않는다(9절 "삭제하지 않고 백업본으로 둠"). 실물·본문·분류 기록이 그대로 남는다.
 - 대상은 내가 올린 파일(USER_UPLOAD)뿐. eClass 제출물은 실물이 없고 지울·바꿀 수 있는 것이 아니다.
 """
@@ -18,6 +22,8 @@ import uuid
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, aliased
@@ -221,6 +227,8 @@ def resolve(
             keeper, loser = (a, b) if keep == "a" else (b, a)
             kind = SupersedeKind.BACKUP if action == SimilarResolution.OVERWRITE else SupersedeKind.VERSION
             _supersede(session, loser, keeper, kind)
+        elif action == SimilarResolution.NOT_SIMILAR:
+            pass  # 파일은 건드리지 않는다. 쌍이 처리됨으로 남아 find_new_pairs가 같은 쌍을 다시 만들지 않는다
         elif action == SimilarResolution.KEEP_BOTH:
             from app.domain.services.uploads import clean_filename
 
@@ -237,6 +245,47 @@ def resolve(
         session.commit()
     except BaseException:
         session.rollback()  # 잠금을 바로 푼다
+        raise
+
+
+def dismissed_pairs(session: Session, user_id: uuid.UUID) -> list[SimilarPair]:
+    """'비슷하지 않음'으로 처리한 쌍(최근 처리순). 두 파일 모두 보이는 쌍만(한쪽이 숨으면 되돌려도 정리함에 안 보임)."""
+    file_a = aliased(File)
+    file_b = aliased(File)
+    return list(
+        session.scalars(
+            sa.select(SimilarPair)
+            .join(file_a, file_a.id == SimilarPair.file_a_id)
+            .join(file_b, file_b.id == SimilarPair.file_b_id)
+            .where(
+                SimilarPair.user_id == user_id,
+                SimilarPair.status == SimilarStatus.RESOLVED,
+                SimilarPair.resolution == SimilarResolution.NOT_SIMILAR,
+                file_a.superseded_by_id.is_(None),
+                file_b.superseded_by_id.is_(None),
+            )
+            .order_by(SimilarPair.resolved_at.desc())
+        ).all()
+    )
+
+
+def reopen(session: Session, user_id: uuid.UUID, pair: SimilarPair) -> None:
+    """'비슷하지 않음'을 되돌려 쌍을 다시 정리함에 올리고 commit한다.
+
+    다른 처리(덮어쓰기·합치기·둘 다 남기기)는 여기서 되돌리지 않는다. 덮어쓰기·합치기는 파일 되살리기로 되돌린다.
+    """
+    if pair.user_id != user_id:
+        raise ResolveError("다른 사용자의 쌍입니다")
+    try:
+        pair, _a, _b = _lock_fresh(session, pair.id)
+        if pair.status != SimilarStatus.RESOLVED or pair.resolution != SimilarResolution.NOT_SIMILAR:
+            raise ResolveError("'비슷하지 않음'으로 처리한 쌍만 다시 정리함에 올릴 수 있습니다")
+        pair.status = SimilarStatus.OPEN
+        pair.resolution = None
+        pair.resolved_at = None
+        session.commit()
+    except BaseException:
+        session.rollback()
         raise
 
 
@@ -259,26 +308,51 @@ def restore(session: Session, user_id: uuid.UUID, file: File) -> None:
 
 
 def versions_of(session: Session, file: File) -> list[File]:
+    """이 파일 아래의 옛 판(최신순). 버전으로 묶은 판(version)과 덮어쓰기로 밀려난 백업본(backup)을 모두 담는다.
+
+    11/19(팀원 피드백 4-3) 전에는 묶은 판만 돌려주었다. 종류는 각 파일의 supersede_kind로 가른다.
+    """
     return list(
         session.scalars(
             sa.select(File)
-            .where(File.superseded_by_id == file.id, File.supersede_kind == SupersedeKind.VERSION)
-            .order_by(sa.func.coalesce(File.modified_at, File.created_at).desc())
+            .where(File.superseded_by_id == file.id)
+            .order_by(sa.func.coalesce(File.modified_at, File.created_at).desc(), File.id)
         ).all()
     )
 
 
 def version_counts(session: Session, file_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, int]:
+    """파일마다 옛 판 수(묶은 판 + 덮어쓴 판, versions_of와 같은 기준)."""
     ids = list(file_ids)
     if not ids:
         return {}
     return dict(
         session.execute(
             sa.select(File.superseded_by_id, sa.func.count())
-            .where(File.superseded_by_id.in_(ids), File.supersede_kind == SupersedeKind.VERSION)
+            .where(File.superseded_by_id.in_(ids))
             .group_by(File.superseded_by_id)
         ).all()
     )
+
+
+def old_versions_in_course(session: Session, user_id: uuid.UUID, course_id: uuid.UUID) -> list[tuple[File, File]]:
+    """과목 화면 '내 자료' 맨 아래 옛 판 칸: [(옛 판, 대표 파일)], 숨은 시각 최신순.
+
+    대표 파일이 이 과목에 있거나, 옛 판 자신이 이 과목에 넣어져 있던 것. 대표가 다른 과목으로 옮겨졌어도
+    옛 판이 원래 이 과목 자료였으면 여기서 찾을 수 있다.
+    """
+    keeper = aliased(File)
+    rows = session.execute(
+        sa.select(File, keeper)
+        .join(keeper, keeper.id == File.superseded_by_id)
+        .where(
+            File.user_id == user_id,
+            File.superseded_by_id.is_not(None),
+            sa.or_(keeper.course_id == course_id, File.course_id == course_id),
+        )
+        .order_by(File.superseded_at.desc(), File.id)
+    ).all()
+    return [(old, kept) for old, kept in rows]
 
 
 def backups(session: Session, user_id: uuid.UUID) -> list[File]:
@@ -346,3 +420,88 @@ def side_by_side(left_text: str | None, right_text: str | None) -> tuple[list[Di
 
 def texts_for(session: Session, file_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, FileText]:
     return {t.file_id: t for t in session.scalars(sa.select(FileText).where(FileText.file_id.in_(file_ids))).all()}
+
+
+# ---------------------------------------------------------------------------
+# 판별 품질(11/19, 팀원 피드백 4-1). 사람이 처리한 쌍으로 판별 기준을 검증한다
+# ---------------------------------------------------------------------------
+
+# 겹침 점수 구간(아래 끝 포함, 위 끝 미포함, 마지막 구간만 1.0 포함). 판별 기준 0.25(이름 조건)·0.45 주변을 가른다
+SCORE_BANDS: tuple[tuple[float, float], ...] = ((0.25, 0.4), (0.4, 0.6), (0.6, 1.0))
+
+
+def _band_label(low: float, high: float) -> str:
+    return f"{low:g}~{high:g}" if high < 1.0 else f"{low:g} 이상"
+
+
+def _rate(part: int, whole: int) -> float | None:
+    return round(part / whole, 3) if whole else None
+
+
+def similar_quality(session: Session, *, since: datetime) -> dict[str, Any]:
+    """since 이후 사람이 처리한 쌍으로 본 유사 파일 판별 품질(모든 사용자 합계, 사람별 목록 없음).
+
+    '비슷하지 않음'으로 처리한 비율을 오탐률로 본다(정리할 필요가 없는 쌍을 정리함에 올렸다는 뜻).
+    아직 열려 있는 쌍은 판단이 없어 오탐률에 넣지 않고 open으로만 센다. 관리자 API는 없다(지표 화면 연결은 따로).
+
+    반환 형식(dict):
+        {
+          "since": "2026-11-19T00:00:00+00:00",   # 받은 since(ISO 문자열)
+          "resolved": 12,                          # since 이후 처리한 쌍 수(resolved_at 기준)
+          "open": 3,                               # since 이후 만들어져 아직 열려 있는 쌍 수(created_at 기준)
+          "by_resolution": {"overwrite": 4, "keep_both": 2, "merge": 3, "not_similar": 3},
+                                                   # 처리 종류별 수. 모든 종류가 늘 들어 있고 없으면 0
+          "not_similar_rate": 0.25,                # 오탐률 = not_similar / resolved. 처리한 쌍이 없으면 None
+          "by_kind": {                             # 쌍 종류별. same 내용이 똑같음, similar 본문 겹침(판만 다름),
+                                                   # name 이름이 같음(글자 비교 불가). 모든 종류가 늘 들어 있다
+            "same": {"resolved": 5, "not_similar": 0, "not_similar_rate": 0.0},
+            "similar": {...}, "name": {...}
+          },
+          "by_score": [                            # 본문 겹침(kind=similar) 쌍만 점수 구간별. same·name은 점수가
+                                                   # 늘 1.0이라 넣지 않는다. 구간은 SCORE_BANDS
+            {"band": "0.25~0.4", "low": 0.25, "high": 0.4, "resolved": 2, "not_similar": 1, "not_similar_rate": 0.5},
+            {"band": "0.4~0.6", ...},
+            {"band": "0.6 이상", "low": 0.6, "high": 1.0, ...}
+          ]
+        }
+    """
+    rows = session.execute(
+        sa.select(SimilarPair.kind, SimilarPair.score, SimilarPair.resolution).where(
+            SimilarPair.status == SimilarStatus.RESOLVED, SimilarPair.resolved_at >= since
+        )
+    ).all()
+    open_count = session.scalar(
+        sa.select(sa.func.count())
+        .select_from(SimilarPair)
+        .where(SimilarPair.status == SimilarStatus.OPEN, SimilarPair.created_at >= since)
+    )
+
+    by_resolution = {str(r): 0 for r in SimilarResolution}
+    by_kind: dict[str, dict[str, Any]] = {str(k): {"resolved": 0, "not_similar": 0} for k in SimilarKind}
+    bands: list[dict[str, Any]] = [
+        {"band": _band_label(lo, hi), "low": lo, "high": hi, "resolved": 0, "not_similar": 0} for lo, hi in SCORE_BANDS
+    ]
+    for kind, score, resolution in rows:
+        rejected = int(resolution == SimilarResolution.NOT_SIMILAR)
+        if resolution is not None:
+            by_resolution[str(resolution)] += 1
+        bucket = by_kind[str(kind)]
+        bucket["resolved"] += 1
+        bucket["not_similar"] += rejected
+        if kind == SimilarKind.SIMILAR:
+            # 위 끝 미포함으로 첫 구간을 고른다. 1.0은 마지막 구간, 0.25 아래(규칙상 생기지 않음)는 첫 구간
+            band = next((b for b in bands if score < b["high"]), bands[-1])
+            band["resolved"] += 1
+            band["not_similar"] += rejected
+
+    for bucket in [*by_kind.values(), *bands]:
+        bucket["not_similar_rate"] = _rate(bucket["not_similar"], bucket["resolved"])
+    return {
+        "since": since.isoformat(),
+        "resolved": len(rows),
+        "open": int(open_count or 0),
+        "by_resolution": by_resolution,
+        "not_similar_rate": _rate(by_resolution[str(SimilarResolution.NOT_SIMILAR)], len(rows)),
+        "by_kind": by_kind,
+        "by_score": bands,
+    }

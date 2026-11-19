@@ -101,3 +101,29 @@ test('유사 파일 정리함: 비교 → 버전으로 묶기 → 덮어쓰기 �
   expect(after.some((f) => f.filename === rightName)).toBe(true)
   expect(after.some((f) => f.filename === leftName)).toBe(true)
 })
+
+// 11/19(팀원 피드백 4-1): 잘못 묶인 쌍을 '비슷하지 않음'으로 빼면 파일은 그대로 두고 다시 묻지 않는다.
+// 아래 '비슷하지 않다고 한 쌍' 칸에서 '다시 정리함에'로 되돌린다
+test('유사 파일 정리함: 비슷하지 않음 → 다시 정리함에', async ({ page }) => {
+  await signIn(page)
+  const stamp = new Date().toISOString().replace(/[-:.TZ]/g, '')
+  const memo = document(`memo-${stamp}`)
+  const day = Date.UTC(2026, 9, 1)
+  await uploadText(page, `메모_${stamp}.txt`, memo, day)
+  await uploadText(page, `메모_다른날_${stamp}.txt`, nextVersion(memo, 6), day + 86_400_000)
+
+  await page.getByRole('link', { name: /유사 파일 정리함/ }).click()
+  const card = pairCard(page, `메모_다른날_${stamp}.txt`)
+  await expect(card).toBeVisible()
+  await card.getByRole('button', { name: '비슷하지 않음' }).click()
+  await expect(card).toHaveCount(0)
+
+  const files = (await (await page.request.get('/api/files')).json()) as { filename: string }[]
+  expect(files.some((f) => f.filename === `메모_${stamp}.txt`)).toBe(true)
+  expect(files.some((f) => f.filename === `메모_다른날_${stamp}.txt`)).toBe(true)
+
+  await page.locator('.similar-dismissed > summary').click()
+  const row = page.locator('.similar-dismissed li').filter({ hasText: `메모_다른날_${stamp}.txt` })
+  await row.getByRole('button', { name: '다시 정리함에' }).click()
+  await expect(pairCard(page, `메모_다른날_${stamp}.txt`)).toBeVisible()
+})

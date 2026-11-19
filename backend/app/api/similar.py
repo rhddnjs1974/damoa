@@ -2,9 +2,12 @@
 
 - GET  /api/similar                  정리함: 아직 처리하지 않은 유사 파일 쌍(열 때 새로 올린 파일도 훑는다)
 - GET  /api/similar/{id}/compare     좌우 비교(뽑아 둔 본문을 줄 단위로)
-- POST /api/similar/{id}/resolve     덮어쓰기 / 둘 다 남기기 / 합치기(버전으로 묶기)
+- POST /api/similar/{id}/resolve     덮어쓰기 / 둘 다 남기기 / 합치기(버전으로 묶기) / 비슷하지 않음(11/19)
+- GET  /api/similar/dismissed        '비슷하지 않음'으로 처리한 쌍(11/19)
+- POST /api/similar/{id}/reopen      '비슷하지 않음'을 되돌려 다시 정리함에(11/19)
 - GET  /api/similar/backups          백업함(덮어쓰기로 밀려난 파일)
-- GET  /api/files/{id}/versions      이 파일의 이전 버전
+- GET  /api/files/{id}/versions      이 파일의 옛 판(묶은 판과 덮어쓴 판, 11/19부터 둘 다)
+- GET  /api/courses/{id}/old-versions  과목의 옛 판 모음(과목 화면 '내 자료' 맨 아래, 11/19)
 - POST /api/files/{id}/restore       백업본·이전 버전을 다시 목록으로
 """
 
@@ -32,6 +35,12 @@ class SimilarFileOut(FileOut):
     text_chars: int  # 뽑아 둔 본문 글자 수(0이면 좌우 글자 비교 불가)
     is_image: bool
     superseded_at: datetime | None = None
+    supersede_kind: str | None = None  # 옛 판이면 version(묶은 판) / backup(덮어쓴 판), 보이는 파일이면 None
+
+
+class OldVersionOut(SimilarFileOut):
+    kept_id: uuid.UUID  # 대신 남은 대표 파일
+    kept_filename: str
 
 
 class PairOut(BaseModel):
@@ -76,6 +85,7 @@ def _file_out(session: Session, file: File, chars: int) -> SimilarFileOut:
         text_chars=chars,
         is_image=(file.content_type or "").startswith("image/"),
         superseded_at=file.superseded_at,
+        supersede_kind=str(file.supersede_kind) if file.supersede_kind is not None else None,
     )
 
 
@@ -127,6 +137,32 @@ def list_similar(
         pairs=[_pair_out(session, p, chars) for p in pairs],
         backup_count=len(svc.backups(session, user.id)),
     )
+
+
+@router.get("/similar/dismissed", response_model=list[PairOut])
+def list_dismissed(
+    session: Session = Depends(get_session),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
+) -> list[PairOut]:
+    user, _ = lms
+    pairs = svc.dismissed_pairs(session, user.id)
+    texts = svc.texts_for(session, list({p.file_a_id for p in pairs} | {p.file_b_id for p in pairs}))
+    chars = {fid: t.char_count for fid, t in texts.items()}
+    return [_pair_out(session, p, chars) for p in pairs]
+
+
+@router.post("/similar/{pair_id}/reopen", status_code=status.HTTP_204_NO_CONTENT)
+def reopen_pair(
+    pair_id: uuid.UUID,
+    session: Session = Depends(get_session),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
+) -> None:
+    user, _ = lms
+    pair = _own_pair(session, user, pair_id)
+    try:
+        svc.reopen(session, user.id, pair)
+    except svc.ResolveError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"message": str(exc)}) from None
 
 
 @router.get("/similar/backups", response_model=list[SimilarFileOut])
@@ -185,6 +221,25 @@ def file_versions(
     versions = svc.versions_of(session, file)
     texts = svc.texts_for(session, [f.id for f in versions])
     return [_file_out(session, f, texts[f.id].char_count if f.id in texts else 0) for f in versions]
+
+
+@router.get("/courses/{course_id}/old-versions", response_model=list[OldVersionOut])
+def course_old_versions(
+    course_id: uuid.UUID,
+    session: Session = Depends(get_session),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
+) -> list[OldVersionOut]:
+    user, _ = lms
+    rows = svc.old_versions_in_course(session, user.id, course_id)
+    texts = svc.texts_for(session, [old.id for old, _ in rows])
+    return [
+        OldVersionOut(
+            **_file_out(session, old, texts[old.id].char_count if old.id in texts else 0).model_dump(),
+            kept_id=kept.id,
+            kept_filename=kept.filename,
+        )
+        for old, kept in rows
+    ]
 
 
 @router.post("/files/{file_id}/restore", response_model=FileOut)
