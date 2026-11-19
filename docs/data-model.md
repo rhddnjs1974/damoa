@@ -71,6 +71,8 @@ erDiagram
   files |o--o{ profile_items : "증빙"
   users ||--o| public_profiles : "공개 설정"
   courses ||--o{ course_relations : "from / to"
+  users ||--o{ calendar_events : "일정"
+  courses |o--o{ calendar_events : "과목 연결"
 
   terms {
     uuid user_id FK
@@ -90,6 +92,8 @@ erDiagram
     string name "원문"
     string section "01분반"
     bool is_credit
+    uuid last_seen_run_id FK "11/19"
+    uuid assignments_seen_run_id FK "11/19"
   }
   assignments {
     uuid course_id FK
@@ -97,6 +101,18 @@ erDiagram
     string title
     datetime due_at
     json submission_types
+    uuid last_seen_run_id FK "11/19"
+  }
+  calendar_events {
+    uuid user_id FK
+    string kind "개인·팀플·시험·수업·eClass 일정·공지"
+    string title
+    datetime start_at
+    string repeat_days "매주 반복 요일"
+    date repeat_until
+    uuid course_id FK
+    string source
+    string external_id "eClass만"
   }
   submissions {
     uuid assignment_id FK
@@ -254,6 +270,9 @@ erDiagram
 | `lms_state` | VARCHAR(32)? | LMS 원문 상태값(Canvas `workflow_state`: available, completed 등) |
 | `start_at`, `end_at` | TIMESTAMPTZ? | |
 | `html_url` | VARCHAR(2048)? | LMS 과목 화면 주소(서명 없는 일반 주소) |
+| `last_seen_run_id` | → sync_runs (SET NULL)? | 11/19. 이 과목을 과목 목록에서 마지막으로 돌려준 동기화 실행. 홈은 과목 목록을 받은 가장 최근 실행에 나온 과목만 보인다(10.6 1번) |
+| `assignments_seen_run_id` | → sync_runs (SET NULL)? | 11/19. 이 과목의 과제를 마지막으로 끝까지 받은 실행. 그 실행에서 표시가 남은 과제만 홈에 보인다. 비어 있으면 모두 보인다 |
+| `events_seen_run_id`, `announcements_seen_run_id` | → sync_runs (SET NULL)? | 11/19. 이 과목의 eClass 일정·공지를 마지막으로 끝까지 받은 실행(과제와 같은 방식) |
 
 **course_modules** — 과목의 주차 구조. 유니크 `(course_id, source, external_id)`.
 
@@ -291,6 +310,7 @@ erDiagram
 | `points_possible` | FLOAT? | 배점 |
 | `submission_types` | JSON (list) | LMS 원문 값 목록. 예: `["online_upload"]` |
 | `html_url` | VARCHAR(2048)? | |
+| `last_seen_run_id` | → sync_runs (SET NULL)? | 11/19. 이 과제를 마지막으로 돌려준 동기화 실행. 과목의 `assignments_seen_run_id`와 같아야 홈에 보인다 |
 
 **submissions** — 내 제출물. 과제 하나에 사용자당 한 행(LMS가 주는 최신 상태). 유니크 `(assignment_id, user_id)`, `(user_id, source, external_id)`.
 
@@ -313,6 +333,26 @@ erDiagram
 | `relation_type` | enum `RelationType` | `PREREQUISITE` / `OVERLAP` / `RELATED` |
 | `source` | enum `RelationSource` | `manual` / `catalog`(교육과정표) / `ai` |
 | `score` | FLOAT? | 연관도(0~1) |
+
+**calendar_events** (11/19 추가, 최재원 결정 4): 홈 달력 일정. 사용자가 직접 넣는 개인·팀플·시험·수업과, 동기화가 넣는 eClass 일정·공지(제목·시각·링크만, 본문 없음). 유니크 `(user_id, source, external_id)`(직접 넣은 일정은 `external_id`가 비어 겹치지 않음), 인덱스 `(user_id, start_at)`, `course_id`. 마이그레이션 `a7b8c9d0e1f2`. 로직은 `app/domain/services/calendar.py`, API는 `app/api/calendar.py`(`docs/home.md`).
+
+| 컬럼 | 타입 | 의미 |
+|---|---|---|
+| `user_id` | → users (CASCADE) | |
+| `kind` | enum `CalendarKind` | `personal`(개인) / `team`(팀플) / `exam`(시험) / `class`(수업) / `lms_event`(eClass 일정) / `lms_announcement`(eClass 공지). 앞의 넷만 직접 넣을 수 있다 |
+| `title` | VARCHAR(255) | 제목(직접 넣을 때 200자까지) |
+| `start_at`, `end_at` | TIMESTAMPTZ, TIMESTAMPTZ? | UTC로 저장. 하루 종일이면 `start_at`은 첫날 0시(KST), `end_at`은 마지막 날 0시(KST, 그날 포함) 또는 NULL. 공지는 올린 시각만(`end_at` NULL) |
+| `all_day` | BOOLEAN | 하루 종일 |
+| `repeat_days` | VARCHAR(16)? | 매주 반복 요일(KST, 월=0 … 일=6)을 쉼표로 이은 값. 예: `"0,2"` = 월·수. NULL이면 반복 없음. 시작·끝 시각은 `start_at`·`end_at`의 KST 시각, `start_at`의 날짜부터 반복 |
+| `repeat_until` | DATE? | 반복 마지막 날(KST, 그날 포함). 직접 넣을 때 비우면 이번 학기 마지막 날로 채운다(학기를 모르면 NULL = 끝 없음) |
+| `course_id` | → courses (SET NULL)? | 과목 연결(선택). eClass 행은 그 과목 |
+| `memo` | TEXT? | 직접 넣은 일정의 메모(2000자까지). eClass 본문은 넣지 않는다 |
+| `source` | enum `Source` | `manual`(직접) / `canvas`(eClass) |
+| `external_id` | VARCHAR(64)? | eClass 행만. `event:<Canvas id>` 또는 `announcement:<Canvas id>`(두 종류의 id가 겹칠 수 있어 앞에 붙임) |
+| `html_url` | VARCHAR(2048)? | eClass 화면 주소(서명 없는 주소). 화면은 새 탭으로 연다 |
+| `last_seen_run_id` | → sync_runs (SET NULL)? | eClass 행을 마지막으로 돌려준 동기화 실행. 과목의 `events_seen_run_id`(공지는 `announcements_seen_run_id`)와 같아야 홈에 보인다 |
+
+매주 반복은 행 하나이고 홈 응답을 만들 때만 펼친다. 날짜 경계는 한국 시간이다(예: 10/31 23:30 KST는 10월, 11/1 00:30 KST = 10/31 15:30 UTC는 11월).
 
 ### 4.3 파일
 
@@ -564,6 +604,8 @@ erDiagram
 | `GET /courses/:id/folders` | (사용 안 함) | (저장 안 함) | "course files" 폴더 하나뿐이고 파일 목록은 401 |
 | `GET /users/self/todo` | `LmsTodoItem` | (별도 저장 안 함) | "이번 주 마감"은 `assignments.due_at` + `submissions.state`로 계산. todo 응답은 동기화 결과 대조용 |
 | `GET /courses/:id/files` | `list_course_files` → `LmsNotSupportedError` | — | 학생 권한 401(인수인계 4.3). 강의자료는 사용자 업로드(`files.origin=USER_UPLOAD`)로 대체 |
+| `GET /calendar_events?type=event&context_codes[]=course_:id` → `id`, `title`, `start_at`, `end_at`, `all_day`, `html_url`, `context_code` (문서 기준, 11/19) | `LmsCalendarEvent` | `calendar_events` (`kind=lms_event`, `external_id="event:<id>"`) | 이번 학기 과목·이번 학기 기간만. `description`·장소는 저장 안 함. eClass가 학생 토큰에 주는지 미확인 |
+| `GET /announcements?context_codes[]=course_:id` → `id`, `title`, `posted_at`, `html_url`, `context_code` (문서 기준, 11/19) | `LmsAnnouncement` | `calendar_events` (`kind=lms_announcement`, `external_id="announcement:<id>"`, `start_at=posted_at`) | 본문(`message`)은 저장 안 함. eClass 미확인 |
 
 동기화 시 주의:
 - 같은 행을 찾는 키: 학기·과목은 `(user_id, source, external_id)`, 주차·과제는 `(course_id, source, external_id)`, 제출물은 `(assignment_id, user_id)`, 첨부 파일은 `(user_id, source, external_id)`.
@@ -669,7 +711,8 @@ parse_week_no("Week 03")  # 3
 2. `get_current_user` → `lms_connections.external_user_id`. 실명은 저장하지 않는다.
 3. `list_courses` → 학기·과목 upsert 후 commit. 학기는 `parse_term_name`으로 `year`·`season`·`sort_key`를 계산한다. 어댑터가 `is_default=True`로 표시한 학기(Default Term)는 이름과 상관없이 연도 없음·`OTHER`·맨 뒤.
 4. 과목마다 과제(내 제출물·첨부 메타데이터 포함)와 주차(모듈·항목)를 upsert하고 **과목 단위로 commit**한다.
-5. 개수·`details`·`errors`·`status`·`finished_at`과 연동 상태를 기록하고 commit한다.
+5. (11/19) 이번 학기 과목의 eClass 일정·공지를 **이번 학기 기간만** 받아 `calendar_events`에 upsert한다(제목·시각·링크만). 범위(전체/이번 학기)와 상관없이 이번 학기만 본다. 학기 기간은 `term_windows`(분류와 같은 계산), 학기 날짜를 모르면 오늘 앞뒤 20주.
+6. 개수·`details`·`errors`·`status`·`finished_at`과 연동 상태를 기록하고 commit한다.
 
 동기화 서비스는 어댑터 인터페이스(`integrations/lms/base.py`)만 import한다. `domain/` 전체가 httpx와 구체 어댑터(`canvas/`·`moodle/`·`registry`)를 import하지 않는지는 `tests/test_boundaries.py`가 검사한다. 어댑터는 호출하는 쪽(API 라우터 등)이 `registry.get_adapter(...)`로 만들어 넘긴다.
 
@@ -681,7 +724,7 @@ parse_week_no("Week 03")  # 3
 - 접근이 제한된 과목(`access_restricted`, Canvas는 기간이 지난 과목에 `id`만 준다)이나 이름이 비어 오는 과목은 **이미 아는 값을 지우지 않는다**: 이름·분반·학기(`term_id`)·`course_code`·`lms_state`·`start_at`·`end_at`은 처음 만들 때만 채우고, 다시 동기화할 때는 `connection_id`·`html_url`만 갱신한다. 그래야 지난 학기 과목이 학기 목록에서 빠지지 않는다(A안). 처음 보는 과목이면 `course_code` 또는 "과목 {id}"로 이름을 채운다. 이런 과목은 과제·주차를 요청하지 않는다(어차피 권한 오류).
 - 주차 번호(`course_modules.week_no`, `module_items.week_no`)는 어댑터가 DTO에 `week_no`를 직접 주면 그 값을 쓴다(예: Moodle 주별 형식 과목의 섹션 번호 — 섹션 이름이 "9월 1일 - 9월 7일"처럼 날짜라 이름으로는 알 수 없다). 없으면 이름에서 추출한다. 항목은 항목 힌트 → 항목 제목("week3") → 모듈 주차("3주차" 모듈 안의 "강의자료") 순이다. Canvas 어댑터는 힌트를 주지 않는다.
 - 모듈 항목이 다른 모듈로 옮겨지면 새 행을 만들지 않고 옮긴다(5절 "동기화 시 주의").
-- LMS에서 사라진 과목·과제·주차를 지우거나 표시하지는 않는다(10.6 1번: 마감 계산 때 거르는 방법 포함).
+- LMS에서 사라진 과목·과제·주차는 지우지 않는다. 11/19부터 과목·과제·eClass 일정·공지에는 '이번 실행에서 받음' 표시를 남겨 홈에서만 거른다(10.6 1번).
 
 ### 10.2 오류 처리와 `status`
 
@@ -701,7 +744,7 @@ parse_week_no("Week 03")  # 3
  "status_code": 401, "path": "/api/v1/courses/202/modules", "message": "Canvas 권한 없음(401)"}
 ```
 
-`stage`는 `current_user` / `courses` / `assignments` / `modules` / `attachments` / `internal`. `message`·`path`는 어댑터가 비밀값·query 없이 만든 것만 쓴다. `internal`(LMS 오류가 아닌 예외)은 SQL 파라미터가 섞일 수 있어 `error`(예외 종류)만 남긴다.
+`stage`는 `current_user` / `courses` / `assignments` / `modules` / `attachments` / `calendar` / `announcements`(11/19) / `internal`. 달력 일정·공지 단계는 이번 학기 과목을 한꺼번에 부르므로 `course_external_id`가 없다. 이 두 단계의 401은 어댑터가 권한 부족(`LmsPermissionError`)으로 보아 동기화 전체를 멈추지 않는다(본문에 "Invalid access token"이 있으면 인증 실패). `message`·`path`는 어댑터가 비밀값·query 없이 만든 것만 쓴다. `internal`(LMS 오류가 아닌 예외)은 SQL 파라미터가 섞일 수 있어 `error`(예외 종류)만 남긴다.
 
 ### 10.3 `sync_runs.details` 형식 (4.7절 형식을 확장)
 
@@ -724,6 +767,7 @@ parse_week_no("Week 03")  # 3
 - 과목별 개수가 `null`이면 그 단계를 **가져오지 못한 것**(오류·건너뜀)이고, `0`은 가져왔는데 0개라는 뜻이다. M1 (나) 과목별 일치율을 계산할 때 `null`인 과목은 분모에서 뺀다.
 - `created`는 이번 실행에서 새로 만든 행 수(테이블 이름별)다. 같은 데이터로 다시 돌리면 `{}`라서 멱등성을 바로 확인할 수 있다.
 - 실행 전체의 `*_count` 컬럼은 이번에 LMS에서 받아 저장(새로 만들기 + 갱신)한 개수다. `file_count`는 제출 첨부 메타데이터 수.
+- 11/19 `calendar_event_count`, `announcement_count`: 이번 학기 eClass 일정·공지를 저장한 수. `null`이면 그 단계를 받지 못했거나(오류) 건너뛴 것(어댑터에 기능이 없으면 `skipped_stages`에 `calendar`·`announcements`).
 
 ### 10.4 지표 기록 도우미
 
@@ -749,8 +793,12 @@ parse_week_no("Week 03")  # 3
 ### 10.6 아직 하지 않은 것
 
 1. **LMS에서 사라진 행 정리**: 과목·과제·주차·항목이 LMS 목록에서 빠져도 DB에는 그대로 남는다. 과목도 마찬가지라, 수강 정정으로 뺀 과목은 `lms_state='available'`·`connection_id`가 남고 그 과목의 미제출 과제도 남는다. 과거 자료 보존(A안)에는 맞지만 **"이번 주 마감"(10.6 4번)을 계산할 때 뺀 과목의 과제가 미제출 마감으로 섞인다.**
-   - 지금 쓸 수 있는 방법: 마지막으로 성공한 `sync_runs`(`status` = `SUCCEEDED`/`PARTIAL`)의 `details.courses[].external_id`가 그 실행에서 LMS가 준 과목 전체다. 마감·이번 학기 조회는 이 목록에 있는 과목으로 거른다.
-   - 정식 해결(데이터 모델 담당과 협의): `courses`(가능하면 `assignments`도)에 `last_seen_run_id`를 추가해 동기화가 채우고, 조회는 최신 성공 실행에서 본 행만 쓴다. 이 컬럼은 실행마다 값이 바뀌므로 "값이 같으면 UPDATE 없음"(10.1) 규칙의 예외가 된다.
+   - **11/19 해결(후보 15, 마이그레이션 `a7b8c9d0e1f2`)**: 행은 지우지 않고 표시만 남겨 **홈에서만** 거른다. 과목 화면과 타임라인은 그대로 보인다('eClass에서 사라짐' 표시도 하지 않음).
+     - 과목: 과목 목록을 받으면 그 실행 id를 받은 과목 전부의 `courses.last_seen_run_id`에 적는다(과목 목록은 범위와 상관없이 늘 전체). 홈은 **과목 목록을 받은 가장 최근 실행**(과목 행에 남은 실행 중 가장 늦게 시작한 것)에 나온 과목만 보인다. 그 실행이 뒤에서 실패(인증 만료 등)했어도 과목 목록 자체는 온전하므로 기준이 된다. 그런 실행이 아직 없으면(표시 칸이 생기기 전 데이터, 시연 합성 데이터) 모두 보인다. 직접 만든 과목(`source=manual`)은 늘 보인다.
+     - 과제: 한 과목의 과제를 끝까지 받으면 받은 과제의 `assignments.last_seen_run_id`와 그 과목의 `courses.assignments_seen_run_id`에 같은 실행 id를 적고 과목 단위로 commit한다. 홈은 둘이 같은 과제만 보인다. 과목의 표시가 비어 있으면 모두 보인다. **이번 학기 범위 동기화는 이번 학기 과목의 과제만 받으므로 다른 학기 과목의 표시는 그대로**이고, 그 과목의 과제는 지난번 전체 동기화 기준으로 계속 보인다. 과제 단계가 오류면 표시를 바꾸지 않아 홈도 지난번 그대로다.
+     - eClass 일정·공지: 과제와 같은 방식(`calendar_events.last_seen_run_id`, `courses.events_seen_run_id`·`announcements_seen_run_id`). 과목이 홈에서 빠지면 그 과목의 eClass 일정·공지도 빠진다. 직접 넣은 일정은 연결한 과목이 빠져도 보인다(사용자 데이터).
+     - 표시는 실행마다 바뀌므로 "값이 같으면 UPDATE 없음"(10.1)의 예외다. 대신 `updated_at`은 바꾸지 않는다(내용이 바뀐 것이 아니므로, `UPDATE … SET updated_at = updated_at`).
+     - 남은 경우: LMS가 과목을 하나도 주지 않으면 표시를 남긴 실행이 없어 옛 과목이 그대로 보인다. 과목의 과제가 0개가 된 경우는 과목 표시가 바뀌므로 거른다.
 2. **제출 파일 실물 다운로드**: 지금은 메타데이터만 저장한다. 내려받으려면 동기화 직후 `adapter.download_attachment()`로 받아 `STORAGE_DIR`에 저장하고 `storage_key`·`sha256`·`size_bytes`를 채우는 단계를 따로 만든다(URL이 금방 만료되므로 과제 목록을 받은 직후에).
 3. **기본 학기(기타) 과목의 학기 추정**: 과목 `start_at`으로 학기를 추정하지 않고 맨 뒤에 둔다(9절 2번).
 4. **todo**: `list_todo`는 부르지 않는다. "이번 주 마감"은 `assignments.due_at` + `submissions.state`로 계산한다.

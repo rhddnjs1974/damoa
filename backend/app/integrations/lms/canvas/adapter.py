@@ -11,11 +11,14 @@
 | list_todo | GET /api/v1/users/self/todo |
 | download_attachment | GET 첨부 파일 url (서명된 단기 URL) |
 | list_course_files | GET /api/v1/courses/:id/files → 중앙대 학생 권한은 401 → LmsPermissionError |
+| list_calendar_events | GET /api/v1/calendar_events?type=event&context_codes[]=course_:id&start_date&end_date (11/19, eClass 미확인) |
+| list_announcements | GET /api/v1/announcements?context_codes[]=course_:id&start_date&end_date (11/19, eClass 미확인) |
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from typing import Any, ClassVar
 from urllib.parse import quote
 
@@ -23,8 +26,10 @@ import httpx
 
 from app.integrations.lms.base import (
     LmsAdapter,
+    LmsAnnouncement,
     LmsAssignment,
     LmsAttachment,
+    LmsCalendarEvent,
     LmsCapability,
     LmsCourse,
     LmsError,
@@ -37,6 +42,8 @@ from app.integrations.lms.canvas import mapper
 from app.integrations.lms.canvas.client import DEFAULT_TIMEOUT, CanvasClient
 
 API = "/api/v1"
+# calendar_events·announcements의 context_codes[]는 Canvas가 한 요청에 10개까지 받는다(공식 문서)
+CONTEXT_BATCH = 10
 
 
 def _course_path(course_external_id: str) -> str:
@@ -44,6 +51,23 @@ def _course_path(course_external_id: str) -> str:
     if not course_id:
         raise ValueError("course_external_id가 비어 있습니다")
     return f"{API}/courses/{quote(course_id, safe='')}"
+
+
+def _iso(value: datetime) -> str:
+    """Canvas가 받는 ISO 8601(UTC, 'Z')."""
+    if value.tzinfo is None:
+        raise ValueError("시각에 timezone이 없습니다")
+    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _context_batches(course_external_ids: Sequence[str]) -> list[list[str]]:
+    """중복·빈 값을 뺀 과목 id를 10개씩 묶는다(순서 유지)."""
+    ids: list[str] = []
+    for value in course_external_ids:
+        text = str(value).strip()
+        if text and text not in ids:
+            ids.append(text)
+    return [ids[i : i + CONTEXT_BATCH] for i in range(0, len(ids), CONTEXT_BATCH)]
 
 
 class CanvasAdapter(LmsAdapter):
@@ -59,6 +83,10 @@ class CanvasAdapter(LmsAdapter):
             LmsCapability.SUBMISSION_ATTACHMENTS,
             LmsCapability.MODULES,
             LmsCapability.TODO,
+            # 11/19: Canvas 공식 API. eClass가 학생 토큰에 주는지는 실측 전이다. 주지 않으면 동기화가 그 단계만
+            # 오류로 적고 계속한다(401은 권한 부족으로 본다). 끄려면 아래 두 줄을 빼면 된다(홈은 직접 넣은 일정만 보임)
+            LmsCapability.CALENDAR,
+            LmsCapability.ANNOUNCEMENTS,
         }
     )
 
@@ -137,6 +165,48 @@ class CanvasAdapter(LmsAdapter):
             permission_scoped=True,
         )
         return [mapper.map_attachment(row) for row in rows if isinstance(row, Mapping)]
+
+    def list_calendar_events(
+        self, course_external_ids: Sequence[str], start: datetime, end: datetime
+    ) -> list[LmsCalendarEvent]:
+        """과목 달력 일정(type=event: 과제 마감은 빼고 교수가 넣은 일정만). 과목 10개씩 나눠 부른다.
+
+        401은 권한 부족으로 본다(permission_scoped): 학생에게 막힌 기능이 토큰 만료처럼 동기화 전체를 멈추지 않게.
+        """
+        events: list[LmsCalendarEvent] = []
+        seen: set[str] = set()
+        for batch in _context_batches(course_external_ids):
+            params: list[tuple[str, str]] = [("type", "event")]
+            params += [("context_codes[]", f"course_{course_id}") for course_id in batch]
+            params += [("start_date", _iso(start)), ("end_date", _iso(end)), ("per_page", "50")]
+            rows = self._client.get_paginated(f"{API}/calendar_events", params, permission_scoped=True)
+            for row in rows:
+                if not isinstance(row, Mapping) or str(row.get("workflow_state") or "") == "deleted":
+                    continue
+                event = mapper.map_calendar_event(row)
+                if event.external_id and event.external_id not in seen:
+                    seen.add(event.external_id)
+                    events.append(event)
+        return events
+
+    def list_announcements(
+        self, course_external_ids: Sequence[str], start: datetime, end: datetime
+    ) -> list[LmsAnnouncement]:
+        """과목 공지(제목·올린 시각·링크). 과목 10개씩 나눠 부른다. 401은 권한 부족으로 본다."""
+        announcements: list[LmsAnnouncement] = []
+        seen: set[str] = set()
+        for batch in _context_batches(course_external_ids):
+            params = [("context_codes[]", f"course_{course_id}") for course_id in batch]
+            params += [("start_date", _iso(start)), ("end_date", _iso(end)), ("per_page", "50")]
+            rows = self._client.get_paginated(f"{API}/announcements", params, permission_scoped=True)
+            for row in rows:
+                if not isinstance(row, Mapping):
+                    continue
+                item = mapper.map_announcement(row)
+                if item.external_id and item.external_id not in seen:
+                    seen.add(item.external_id)
+                    announcements.append(item)
+        return announcements
 
     # --- 내부 -----------------------------------------------------------------
 

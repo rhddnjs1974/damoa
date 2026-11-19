@@ -196,3 +196,21 @@ class SupersedeKind(StrEnum):
 
     BACKUP = "backup"  # 덮어쓰기로 밀려난 백업본(백업함에서 되살릴 수 있음)
     VERSION = "version"  # 버전으로 묶인 이전 판(최신 파일에서 볼 수 있음)
+
+
+# ---------- 홈 달력(11/19, 결정 4) ----------
+
+
+class CalendarKind(StrEnum):
+    """달력 일정 종류. 앞의 넷은 사용자가 직접 넣고, 뒤의 둘은 eClass 동기화가 넣는다(제목·시각·링크만)."""
+
+    PERSONAL = "personal"  # 개인
+    TEAM = "team"  # 팀플
+    EXAM = "exam"  # 시험
+    CLASS = "class"  # 수업(보통 매주 반복)
+    LMS_EVENT = "lms_event"  # eClass 일정(Canvas calendar_events, type=event)
+    LMS_ANNOUNCEMENT = "lms_announcement"  # eClass 공지(올린 시각에 표시)
+
+
+# 사용자가 직접 넣을 수 있는 종류
+MANUAL_CALENDAR_KINDS = frozenset({CalendarKind.PERSONAL, CalendarKind.TEAM, CalendarKind.EXAM, CalendarKind.CLASS})

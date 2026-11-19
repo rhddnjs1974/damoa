@@ -105,3 +105,9 @@ __all__ = [
     "enum_type",
     "utcnow",
 ]
+
+# 11/19 홈 달력(4번 묶음). 다른 갈래와 겹치지 않게 끝에 덧붙인다
+from app.domain.models.calendar import CalendarEvent  # noqa: E402
+from app.domain.models.enums import MANUAL_CALENDAR_KINDS, CalendarKind  # noqa: E402
+
+__all__ += ["CalendarEvent", "CalendarKind", "MANUAL_CALENDAR_KINDS"]

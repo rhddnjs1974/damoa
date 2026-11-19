@@ -7,7 +7,12 @@
    학기명은 app/domain/normalize의 parse_term_name으로 연도·학기 구분·정렬 키를 계산한다.
 4. 과목마다 list_assignments(내 제출물·첨부 메타데이터 포함)와 list_modules(주차·항목)를 upsert하고
    과목 단위로 commit한다.
-5. 개수·details·errors·status·finished_at을 sync_runs에 기록하고 commit한다.
+5. (11/19) 이번 학기 과목의 eClass 일정·공지를 이번 학기 기간만 받아 calendar_events에 upsert(제목·시각·링크만).
+6. 개수·details·errors·status·finished_at을 sync_runs에 기록하고 commit한다.
+
+사라진 과목·과제·일정(11/19, 후보 15): 행은 지우지 않는다. 과목 목록에 나온 과목, 끝까지 받은 과목의 과제·일정·공지에
+이번 실행 id(last_seen_run_id)를 표시하고, 과목에는 '과제(일정·공지)를 이 실행에서 끝까지 받음'(*_seen_run_id)을 적는다.
+홈은 그 표시로 거른다(app/domain/services/calendar.py). 이번 학기 범위 동기화는 다른 학기 과목의 과제 표시를 건드리지 않는다.
 
 범위(scope)
 - ALL: 모든 과목의 과제·주차를 읽는다. 11/14 실측 67과목 기준 70초(docs/eclass-measurements.md).
@@ -47,6 +52,8 @@ from sqlalchemy.orm import Session
 
 from app.domain.models import (
     Assignment,
+    CalendarEvent,
+    CalendarKind,
     ConnectionStatus,
     Course,
     CourseModule,
@@ -74,11 +81,14 @@ from app.domain.normalize import (
     pick_current_term,
     split_section,
 )
+from app.domain.services.calendar import term_window
 from app.integrations.extract import ExtractedText, extract_text
 from app.integrations.lms.base import (
     LmsAdapter,
+    LmsAnnouncement,
     LmsAssignment,
     LmsAuthError,
+    LmsCalendarEvent,
     LmsCapability,
     LmsCourse,
     LmsError,
@@ -235,6 +245,9 @@ class _RunState:
     submission_text_count: int = 0
     submission_text_skipped: int = 0
     token_mark: datetime | None = None
+    run_id: uuid.UUID | None = None  # 이번 실행. 과목·과제·일정에 '이번에 받음' 표시를 남길 때 쓴다(11/19)
+    calendar_event_count: int | None = None  # None = 받지 못함·건너뜀
+    announcement_count: int | None = None
 
     def record(self, stage: str, exc: BaseException, course_external_id: str | None = None) -> None:
         """errors에 한 건 추가. 메시지는 어댑터가 비밀값·query 없이 만든 것만 쓴다."""
@@ -341,7 +354,7 @@ def sync(
     elif run.user_id != user.id or run.status != SyncStatus.RUNNING:
         raise ValueError("run은 이 사용자의 RUNNING 상태 기록이어야 합니다")
 
-    state = _RunState(scope=SyncScope(scope))
+    state = _RunState(scope=SyncScope(scope), run_id=run.id)
     state.token_mark = connection.token_set_at  # 도는 중에 사용자가 토큰을 바꾸면 끝날 때 연결 상태를 덮지 않는다
     try:
         _sync_all(
@@ -411,6 +424,9 @@ def _finish(
         "detail_course_count": state.detail_course_count,  # 과제·주차 단계까지 간 과목 수
         "submission_text_count": state.submission_text_count,  # 이번에 본문을 받아 저장한 제출물 수
         "submission_text_skipped": state.submission_text_skipped,  # 일시적 실패로 다음에 다시 받을 제출물 수
+        # 11/19 이번 학기 eClass 일정·공지 수(None = 받지 못함·건너뜀)
+        "calendar_event_count": state.calendar_event_count,
+        "announcement_count": state.announcement_count,
     }
     if trigger:
         run.details["trigger"] = trigger
@@ -475,6 +491,8 @@ def _sync_all(
         term = _upsert_term(session, user, source, dto.term, term_cache, created)
         course = _upsert_course(session, user, connection, source, dto, external_id, term, created)
         synced.append((dto, course))
+    # 이번 과목 목록에 나온 과목 표시(11/19). 홈은 과목 목록을 받은 가장 최근 실행에 나온 과목만 보인다
+    _mark_seen(session, Course, [course.id for _, course in synced], last_seen_run_id=state.run_id)
     session.commit()
     state.term_count = len(term_cache)  # 이번에 받은 서로 다른 학기 수
     state.course_count = len(synced)
@@ -568,11 +586,32 @@ def _sync_all(
             for future in futures:
                 future.cancel()  # 인증 실패 등으로 멈추면 아직 시작 안 한 요청은 보내지 않는다
 
+    # 4) 이번 학기 과목의 eClass 일정·공지(11/19). 범위와 상관없이 이번 학기만, 이번 학기 기간만
+    current = targets if state.scope == SyncScope.CURRENT_TERM else _pick_current_term(synced, now)[1]
+    _sync_calendar(session, user, adapter, source, state, current, now)
 
-def _current_term_courses(
-    synced: list[tuple[LmsCourse, Course]], now: datetime, state: _RunState
-) -> list[tuple[LmsCourse, Course]]:
-    """이번 학기 과목만. 학기를 고를 수 없으면 빈 목록(details.skipped_stages에 표시)."""
+
+def _mark_seen(session: Session, model: type[Any], ids: list[uuid.UUID], **values: Any) -> None:
+    """'이번 실행에서 받음' 표시(11/19). 실행마다 값이 바뀌므로 '값이 같으면 UPDATE 없음' 규칙의 예외다.
+
+    updated_at은 그대로 둔다(내용이 바뀐 것이 아니므로). 표시는 이 실행이 받은 행에만 남긴다.
+    """
+    if not ids or values.get(next(iter(values))) is None:
+        return
+    session.flush()  # 앞서 고친 값이 이 UPDATE 뒤에 덮이지 않게 먼저 보낸다
+    for i in range(0, len(ids), 500):
+        session.execute(
+            sa.update(model)
+            .where(model.id.in_(ids[i : i + 500]))
+            .values(**values, updated_at=model.updated_at)
+            .execution_options(synchronize_session="fetch")
+        )
+
+
+def _pick_current_term(
+    synced: list[tuple[LmsCourse, Course]], now: datetime
+) -> tuple[LmsTerm | None, list[tuple[LmsCourse, Course]]]:
+    """이번 학기와 그 학기 과목. 학기를 고를 수 없으면 (None, [])."""
     terms: dict[str, LmsTerm] = {}
     for dto, _ in synced:
         if dto.term is None or dto.term.is_default:
@@ -585,14 +624,122 @@ def _current_term_courses(
     ]
     current_key = pick_current_term(candidates, now)
     if current_key is None:
-        state.skipped_stages.append("current_term_unknown")
-        return []
-    state.current_term = (terms[current_key].name or "").strip() or None
-    return [
+        return None, []
+    return terms[current_key], [
         (dto, course)
         for dto, course in synced
         if dto.term is not None and not dto.term.is_default and _term_identity(dto.term) == current_key
     ]
+
+
+def _current_term_courses(
+    synced: list[tuple[LmsCourse, Course]], now: datetime, state: _RunState
+) -> list[tuple[LmsCourse, Course]]:
+    """이번 학기 과목만. 학기를 고를 수 없으면 빈 목록(details.skipped_stages에 표시)."""
+    term, courses = _pick_current_term(synced, now)
+    if term is None:
+        state.skipped_stages.append("current_term_unknown")
+        return []
+    state.current_term = (term.name or "").strip() or None
+    return courses
+
+
+def _sync_calendar(
+    session: Session,
+    user: User,
+    adapter: LmsAdapter,
+    source: Source,
+    state: _RunState,
+    current: list[tuple[LmsCourse, Course]],
+    now: datetime,
+) -> None:
+    """이번 학기 과목의 eClass 일정·공지를 이번 학기 기간만 받아 calendar_events에 upsert(11/19, 결정 4).
+
+    제목·시각·링크만 저장한다(본문·설명 없음). 기능이 없으면 skipped_stages에 적고, 권한 오류 등 LmsError는
+    다른 단계처럼 errors에 적고 계속한다(인증 실패는 동기화를 멈춘다). 사라진 일정은 지우지 않고, 과목에
+    '이 실행에서 끝까지 받음'을 표시해 홈이 거르게 한다(app/domain/services/calendar.py).
+    """
+    do_events = adapter.supports(LmsCapability.CALENDAR)
+    do_announcements = adapter.supports(LmsCapability.ANNOUNCEMENTS)
+    if not do_events:
+        state.skipped_stages.append("calendar")
+    if not do_announcements:
+        state.skipped_stages.append("announcements")
+    courses = [course for dto, course in current if not dto.access_restricted and course.external_id]
+    if not courses or not (do_events or do_announcements):
+        return
+    by_external = {str(course.external_id): course for course in courses}
+    start, end = term_window(session, user.id, courses[0].term_id, now)
+    ids = list(by_external)
+
+    if do_events:
+        events: list[LmsCalendarEvent] | None = _call(
+            state, "calendar", None, adapter.list_calendar_events, ids, start, end
+        )
+        if events is not None:
+            rows = [
+                (f"event:{_ext(e.external_id)}", e.course_external_id, e.title, e.start_at, e.end_at, e.all_day, e.html_url)
+                for e in events
+                if _ext(e.external_id) is not None
+            ]
+            state.calendar_event_count = _save_lms_entries(
+                session, user, source, state, CalendarKind.LMS_EVENT, rows, by_external
+            )
+            _mark_seen(session, Course, [c.id for c in courses], events_seen_run_id=state.run_id)
+            session.commit()
+    if do_announcements:
+        announcements: list[LmsAnnouncement] | None = _call(
+            state, "announcements", None, adapter.list_announcements, ids, start, end
+        )
+        if announcements is not None:
+            rows = [
+                (f"announcement:{_ext(a.external_id)}", a.course_external_id, a.title, a.posted_at, None, False, a.html_url)
+                for a in announcements
+                if _ext(a.external_id) is not None
+            ]
+            state.announcement_count = _save_lms_entries(
+                session, user, source, state, CalendarKind.LMS_ANNOUNCEMENT, rows, by_external
+            )
+            _mark_seen(session, Course, [c.id for c in courses], announcements_seen_run_id=state.run_id)
+            session.commit()
+
+
+def _save_lms_entries(
+    session: Session,
+    user: User,
+    source: Source,
+    state: _RunState,
+    kind: CalendarKind,
+    rows: list[tuple[str, str | None, str | None, datetime | None, datetime | None, bool, str | None]],
+    by_external: dict[str, Course],
+) -> int:
+    """eClass 일정·공지 행 upsert. 과목을 모르거나 시각이 없는 것은 건너뛴다. 저장한 수를 돌려준다."""
+    seen: list[uuid.UUID] = []
+    done: set[str] = set()
+    for key, course_external_id, title, start_at, end_at, all_day, html_url in rows:
+        course = by_external.get(_ext(course_external_id) or "")
+        external_id = _clip(key, 64) or ""
+        if course is None or start_at is None or external_id in done:
+            continue
+        done.add(external_id)
+        row = _upsert(
+            session,
+            CalendarEvent,
+            {"user_id": user.id, "source": source, "external_id": external_id},
+            {
+                "kind": kind,
+                "title": _clip((title or "").strip() or "(제목 없음)", 255),
+                "start_at": start_at,
+                "end_at": end_at if end_at is not None and end_at >= start_at else None,
+                "all_day": bool(all_day),
+                "course_id": course.id,
+                "html_url": _safe_url(html_url),
+            },
+            state.created,
+        )
+        seen.append(row.id)
+    _mark_seen(session, CalendarEvent, seen, last_seen_run_id=state.run_id)
+    return len(seen)
 
 
 def _term_identity(term: LmsTerm) -> str | None:
@@ -729,7 +876,10 @@ def _sync_course(
             if text is not None:
                 texts[key] = text
         if assignments is not None:
-            _save_assignments(session, user, source, course, assignments, state, result, texts)
+            seen = _save_assignments(session, user, source, course, assignments, state, result, texts)
+            # 이번에 받은 과제와 '이 과목의 과제를 이 실행에서 끝까지 받음' 표시(11/19, 사라진 과제는 홈에서 거름)
+            _mark_seen(session, Assignment, seen, last_seen_run_id=state.run_id)
+            _mark_seen(session, Course, [course.id], assignments_seen_run_id=state.run_id)
             detail["assignment_count"] = result.assignments
             detail["submission_count"] = result.submissions
             detail["file_count"] = result.files
@@ -752,7 +902,9 @@ def _save_assignments(
     state: _RunState,
     result: _CourseResult,
     texts: dict[str, ExtractedText] | None = None,
-) -> None:
+) -> list[uuid.UUID]:
+    """과제·제출물·첨부 upsert. 이번 응답에 있던 과제 id를 돌려준다."""
+    seen: list[uuid.UUID] = []
     for dto in assignments:
         external_id = _ext(dto.external_id)
         if external_id is None:
@@ -772,6 +924,7 @@ def _save_assignments(
             result.created,
         )
         result.assignments += 1
+        seen.append(assignment.id)
 
         sub = dto.submission
         if sub is None:
@@ -858,6 +1011,7 @@ def _save_assignments(
             if kept:
                 stale = stale.where(SubmissionFile.file_id.not_in(kept))
             session.execute(stale.execution_options(synchronize_session=False))
+    return seen
 
 
 def _save_modules(

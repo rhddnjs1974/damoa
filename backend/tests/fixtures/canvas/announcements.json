@@ -1,0 +1,23 @@
+[
+  {
+    "id": 6101,
+    "title": "과제 2 안내(합성)",
+    "message": "<p>합성 공지 본문. 저장하면 안 됨</p>",
+    "posted_at": "2026-10-13T05:30:00Z",
+    "delayed_post_at": null,
+    "context_code": "course_201",
+    "html_url": "https://canvas.test/courses/201/discussion_topics/6101",
+    "announcement": true,
+    "read_state": "unread"
+  },
+  {
+    "id": 6102,
+    "title": "보강 일정(합성)",
+    "message": "<p>합성 공지 본문</p>",
+    "posted_at": null,
+    "delayed_post_at": "2026-10-15T00:00:00+09:00",
+    "context_code": "course_202",
+    "html_url": "https://canvas.test/courses/202/discussion_topics/6102",
+    "announcement": true
+  }
+]

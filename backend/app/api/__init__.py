@@ -34,3 +34,8 @@ api_router.include_router(portfolio.router)
 api_router.include_router(ai_tools.router)
 api_router.include_router(metrics.router)
 api_router.include_router(local_folder.router)
+
+# 11/19 홈 달력 일정(4번 묶음). 다른 갈래와 겹치지 않게 끝에 덧붙인다
+from app.api import calendar  # noqa: E402
+
+api_router.include_router(calendar.router)

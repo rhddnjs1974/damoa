@@ -7,6 +7,7 @@
 - `classification.md`: 업로드 자동 분류 방식과 수정률 지표
 - `demo.md`: 12/11 시연용 합성 데이터 계정(넣는 것, 돌리는 법, 운영에 넣을 때, 되돌리기)
 - `eclass-measurements.md`: eClass 실측 기록(과목 수, 동기화 시간, 강의 자료 경로)
+- `home.md`: 홈 화면(달력 일정·월/주 보기, 과목 줄, eClass에서 사라진 과목·과제 거르기, eClass 일정·공지)
 - `lms-adapter.md`: LMS 어댑터 인터페이스, Canvas 매핑, Moodle 확장 계획
 - `licenses/`: 라이선스 원자료(도구가 만든 JSON 보고서, 프론트 제3자 고지). `scripts/check_licenses.py`가 갱신하며 손으로 고치지 않습니다
 - `handoff/`: 인수인계 문서와 진행 보고서. 날짜순입니다. 대체로 뒤 문서가 앞 문서를 교정하지만, 11/14 인수인계 6절의 "과목 수 50"은 첫 페이지만 센 값이라 틀렸습니다(실제 67, `eclass-measurements.md`)

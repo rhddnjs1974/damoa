@@ -1,14 +1,31 @@
-import { useQuery } from '@tanstack/react-query'
-import { useState, type CSSProperties, type DragEvent } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState, type CSSProperties, type DragEvent, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { getProfileItems, type CourseCard, type Dashboard, type DashboardAssignment, type DueState, type Me } from '../api/client.ts'
+import {
+  createCalendarEvent,
+  deleteCalendarEvent,
+  getHomeDashboard,
+  getProfileItems,
+  updateCalendarEvent,
+  type CalendarEventInput,
+  type CalendarKind,
+  type CourseRow,
+  type DashboardAssignment,
+  type DueState,
+  type HomeDashboard,
+  type HomeEvent,
+  type ManualCalendarKind,
+  type Me,
+} from '../api/client.ts'
 import ExpiryAlerts from '../components/ExpiryAlerts.tsx'
 import UploadDrop from '../components/UploadDrop.tsx'
-import { colorOf, courseColors, dday, isoDate, kstDate, monthRange, shortDate, shortName, useThisMonthDashboard } from '../ui/format.ts'
+import { colorOf, courseColors, dday, isoDate, kstDate, monthRange, pad, shortDate, shortName } from '../ui/format.ts'
 import { isFileDrag, useUpload } from '../upload/state.ts'
 
-// 홈(11/15, 팀원 목업): 월 달력 + 이번 주 할 일·오늘·다가오는 7일 + 이번 학기 과목 카드 + 자료 올리기.
-// 달력에는 eClass 과제 마감만 나온다(강의 수강 여부·시험·개인 일정은 eClass에서 받을 수 없어 없음).
+// 홈(11/15 팀원 목업, 11/19 4번 묶음): 자료 올리기 + 달력(월/주) + 고른 날 목록·이번 주·다가오는 7일 + 이번 학기 과목 줄.
+// 달력에는 eClass 과제 마감, 직접 넣은 일정(개인·팀플·시험·수업, 수업은 매주 반복), eClass 일정·공지(제목과 링크만)가 나온다.
+// eClass에서 사라진 과목·과제는 서버가 홈 응답에서 뺀다(행은 지우지 않음).
+// 날짜 칸과 주 보기 열에는 data-date="YYYY-MM-DD"를 달아 둔다(날짜 칸에 파일 놓기는 합칠 때 따로).
 
 const STATE_TAG: Record<DueState, { label: string; cls: string }> = {
   done: { label: '✓ 제출', cls: 'tag-done' },
@@ -18,88 +35,370 @@ const STATE_TAG: Record<DueState, { label: string; cls: string }> = {
 }
 
 const DOW = ['일', '월', '화', '수', '목', '금', '토']
+const MON_FIRST = ['월', '화', '수', '목', '금', '토', '일'] // 서버의 반복 요일 번호(월=0)
+const TZ = '+09:00'
+
+type Filter = 'assignment' | CalendarKind
+
+const FILTERS: { key: Filter; label: string; color: string }[] = [
+  { key: 'assignment', label: '과제 마감', color: '#2563EB' },
+  { key: 'class', label: '수업', color: '#059669' },
+  { key: 'exam', label: '시험', color: '#DC2626' },
+  { key: 'team', label: '팀플', color: '#7C3AED' },
+  { key: 'personal', label: '개인', color: '#0891B2' },
+  { key: 'lms_event', label: 'eClass 일정', color: '#D97706' },
+  { key: 'lms_announcement', label: 'eClass 공지', color: '#64748B' },
+]
+const KIND_LABEL = Object.fromEntries(FILTERS.map((f) => [f.key, f.label])) as Record<Filter, string>
+const KIND_COLOR = Object.fromEntries(FILTERS.map((f) => [f.key, f.color])) as Record<Filter, string>
+const MANUAL_KINDS: ManualCalendarKind[] = ['personal', 'team', 'exam', 'class']
+
+// 주 보기 시각 칸: 8시부터 23시 전까지, 한 시간 36px
+const HOUR_FROM = 8
+const HOUR_TO = 23
+const HOUR_PX = 36
 
 function cc(color: string): CSSProperties {
   return { '--cc': color } as CSSProperties
 }
 
-function Calendar({
-  year,
-  month,
-  data,
-  colors,
-  onMove,
-}: {
-  year: number
-  month: number
-  data: Dashboard | undefined
-  colors: Map<string, string>
-  onMove: (delta: number | null) => void
-}) {
-  const { start } = monthRange(year, month)
-  const byDay = new Map<string, DashboardAssignment[]>()
-  for (const a of data?.assignments ?? []) {
-    const key = kstDate(a.due_at)
-    byDay.set(key, [...(byDay.get(key) ?? []), a])
+// ---- 날짜 도우미(한국 시간) --------------------------------------------------
+
+function kstTime(iso: string): string {
+  const d = new Date(new Date(iso).getTime() + 9 * 3600 * 1000)
+  return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`
+}
+
+function kstMinutes(iso: string): number {
+  const [h, m] = kstTime(iso).split(':').map(Number)
+  return h * 60 + m
+}
+
+function addDays(day: string, n: number): string {
+  const [y, m, d] = day.split('-').map(Number)
+  const t = new Date(Date.UTC(y, m - 1, d + n))
+  return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`
+}
+
+function jsWeekday(day: string): number {
+  const [y, m, d] = day.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+}
+
+function dayLabel(day: string): string {
+  return shortDate(`${day}T03:00:00Z`)
+}
+
+function parseDay(day: string): Date {
+  const [y, m, d] = day.split('-').map(Number)
+  return new Date(y, m - 1, d)
+}
+
+function weekRangeOf(anchor: Date): { start: Date; end: Date } {
+  const start = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() - anchor.getDay())
+  const end = new Date(start)
+  end.setDate(start.getDate() + 7)
+  return { start, end }
+}
+
+// 일정 하나가 걸친 날들(한국 날짜). 하루 종일의 끝은 마지막 날 0시(그날 포함), 시각 일정이 0시에 끝나면 전날까지
+function eventDays(e: HomeEvent): string[] {
+  const first = kstDate(e.start_at)
+  let last = first
+  if (e.end_at && Date.parse(e.end_at) > Date.parse(e.start_at)) {
+    last = e.all_day ? kstDate(e.end_at) : kstDate(new Date(Date.parse(e.end_at) - 1).toISOString())
   }
-  const days = Array.from({ length: 42 }, (_, i) => {
-    const d = new Date(start)
-    d.setDate(start.getDate() + i)
-    return d
-  })
-  return (
-    <div className="cal">
-      <div className="cal-toolbar">
-        <button type="button" onClick={() => onMove(-1)} aria-label="이전 달">
-          ‹
-        </button>
-        <span className="cal-title">
-          {year}년 {month + 1}월
+  const out: string[] = []
+  for (let d = first; d <= last && out.length < 62; d = addDays(d, 1)) out.push(d)
+  return out
+}
+
+function timeText(e: HomeEvent): string {
+  if (e.all_day) return '하루 종일'
+  if (e.kind === 'lms_announcement') return `${kstTime(e.start_at)} 올림`
+  return e.end_at ? `${kstTime(e.start_at)}~${kstTime(e.end_at)}` : kstTime(e.start_at)
+}
+
+// ---- 달력에 놓을 항목 ---------------------------------------------------------
+
+type Item = {
+  key: string
+  day: string
+  filter: Filter
+  time: string | null // 하루 종일이면 null
+  title: string
+  color: string
+  assignment?: DashboardAssignment
+  event?: HomeEvent
+}
+
+function buildItems(data: HomeDashboard | undefined, colors: Map<string, string>, hidden: Set<Filter>): Map<string, Item[]> {
+  const byDay = new Map<string, Item[]>()
+  const push = (item: Item) => byDay.set(item.day, [...(byDay.get(item.day) ?? []), item])
+  if (!hidden.has('assignment')) {
+    for (const a of data?.assignments ?? []) {
+      push({
+        key: `a-${a.id}`,
+        day: kstDate(a.due_at),
+        filter: 'assignment',
+        time: kstTime(a.due_at),
+        title: a.title,
+        color: colorOf(colors, a.course_id),
+        assignment: a,
+      })
+    }
+  }
+  for (const e of data?.events ?? []) {
+    if (hidden.has(e.kind)) continue
+    for (const day of eventDays(e)) {
+      push({
+        key: `e-${e.id}-${e.start_at}-${day}`,
+        day,
+        filter: e.kind,
+        time: e.all_day ? null : kstTime(e.start_at),
+        title: e.title,
+        color: KIND_COLOR[e.kind],
+        event: e,
+      })
+    }
+  }
+  for (const list of byDay.values()) {
+    list.sort((x, y) => (x.time ?? '').localeCompare(y.time ?? '') || x.title.localeCompare(y.title))
+  }
+  return byDay
+}
+
+function useHome(start: Date, end: Date) {
+  const s = isoDate(start)
+  const e = isoDate(end)
+  // 사이드바(useThisMonthDashboard)와 같은 키라 같은 응답을 한 번만 받는다
+  return useQuery<HomeDashboard>({ queryKey: ['dashboard', s, e], queryFn: () => getHomeDashboard(s, e) })
+}
+
+// ---- 달력 -------------------------------------------------------------------
+
+function ItemChip({ item }: { item: Item }) {
+  const a = item.assignment
+  if (a) {
+    return (
+      <a
+        className={`ev ${a.state === 'done' ? 'done' : ''}`}
+        style={cc(item.color)}
+        href={a.html_url ?? undefined}
+        target="_blank"
+        rel="noreferrer"
+        title={`${a.course_name} · ${a.title}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <span className="ev-head">
+          {shortName(a.course_name)}
+          <span className={`tag ${STATE_TAG[a.state].cls}`}>{STATE_TAG[a.state].label}</span>
         </span>
-        <button type="button" onClick={() => onMove(1)} aria-label="다음 달">
-          ›
-        </button>
-        <button type="button" onClick={() => onMove(null)}>
-          오늘
-        </button>
-        <div className="legend">
-          <span className="pill">
-            <span className="dot" style={cc('#2563EB')} /> 과제 마감
-          </span>
-          <span className="pill muted">강의·시험·일정은 준비 중</span>
+        <span className="ev-title">{a.title}</span>
+      </a>
+    )
+  }
+  const e = item.event as HomeEvent
+  const head = (
+    <span className="ev-head">
+      {KIND_LABEL[e.kind]}
+      <span className="tag">{item.time ?? '종일'}</span>
+    </span>
+  )
+  if (e.html_url) {
+    return (
+      <a
+        className="ev ev-kind"
+        style={cc(item.color)}
+        href={e.html_url}
+        target="_blank"
+        rel="noreferrer"
+        title={`${e.course_name ?? ''} · ${e.title} (eClass에서 열기)`}
+        onClick={(ev) => ev.stopPropagation()}
+      >
+        {head}
+        <span className="ev-title">{e.title}</span>
+      </a>
+    )
+  }
+  return (
+    <span className="ev ev-kind" style={cc(item.color)} title={e.title}>
+      {head}
+      <span className="ev-title">{e.title}</span>
+    </span>
+  )
+}
+
+function MonthGrid({
+  anchor,
+  items,
+  today,
+  selected,
+  onSelect,
+}: {
+  anchor: Date
+  items: Map<string, Item[]>
+  today: string
+  selected: string
+  onSelect: (day: string) => void
+}) {
+  const { start } = monthRange(anchor.getFullYear(), anchor.getMonth())
+  const days = Array.from({ length: 42 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i))
+  return (
+    <div className="cal-grid">
+      {DOW.map((d, i) => (
+        <div key={d} className={`cal-dow ${i === 0 ? 'sun' : ''}`}>
+          {d}
         </div>
+      ))}
+      {days.map((d) => {
+        const key = isoDate(d)
+        const list = items.get(key) ?? []
+        const cls = [
+          'cal-day',
+          d.getMonth() !== anchor.getMonth() ? 'other' : '',
+          d.getDay() === 0 ? 'sun' : '',
+          key === today ? 'today' : '',
+          key === selected ? 'picked' : '',
+        ]
+        return (
+          <div key={key} className={cls.join(' ')} data-date={key} onClick={() => onSelect(key)}>
+            <button
+              type="button"
+              className="cal-date"
+              aria-label={`${d.getMonth() + 1}월 ${d.getDate()}일 목록 보기`}
+              aria-pressed={key === selected}
+              onClick={(e) => {
+                e.stopPropagation()
+                onSelect(key)
+              }}
+            >
+              {d.getDate()}
+            </button>
+            {list.slice(0, 3).map((item) => (
+              <ItemChip key={item.key} item={item} />
+            ))}
+            {list.length > 3 && <span className="cal-more">+{list.length - 3}</span>}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+type Block = { item: Item; top: number; height: number; lane: number }
+
+// 시각 일정을 그 날 칸에 놓는다. 겹치면 옆으로 나눈다
+function layoutDay(list: Item[]): { blocks: Block[]; lanes: number } {
+  const timed = list
+    .filter((i) => i.event && !i.event.all_day && i.event.kind !== 'lms_announcement' && i.day === kstDate(i.event.start_at))
+    .map((i) => {
+      const e = i.event as HomeEvent
+      const from = kstMinutes(e.start_at)
+      const to = e.end_at && Date.parse(e.end_at) > Date.parse(e.start_at) ? from + (Date.parse(e.end_at) - Date.parse(e.start_at)) / 60000 : from + 30
+      return { item: i, from, to }
+    })
+    .sort((x, y) => x.from - y.from)
+  const laneEnds: number[] = []
+  const blocks: Block[] = []
+  const min = HOUR_FROM * 60
+  const max = HOUR_TO * 60
+  for (const t of timed) {
+    let lane = laneEnds.findIndex((end) => end <= t.from)
+    if (lane < 0) {
+      lane = laneEnds.length
+      laneEnds.push(t.to)
+    } else {
+      laneEnds[lane] = t.to
+    }
+    const from = Math.min(Math.max(t.from, min), max - 20)
+    const to = Math.min(Math.max(t.to, from + 20), max)
+    blocks.push({ item: t.item, top: ((from - min) / 60) * HOUR_PX, height: ((to - from) / 60) * HOUR_PX, lane })
+  }
+  return { blocks, lanes: Math.max(1, laneEnds.length) }
+}
+
+function WeekGrid({
+  anchor,
+  items,
+  today,
+  selected,
+  onSelect,
+}: {
+  anchor: Date
+  items: Map<string, Item[]>
+  today: string
+  selected: string
+  onSelect: (day: string) => void
+}) {
+  const { start } = weekRangeOf(anchor)
+  const days = Array.from({ length: 7 }, (_, i) => isoDate(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)))
+  const hours = Array.from({ length: HOUR_TO - HOUR_FROM }, (_, i) => HOUR_FROM + i)
+  return (
+    <div className="wk">
+      <div className="wk-row wk-head">
+        <div className="wk-corner" />
+        {days.map((day, i) => (
+          <button
+            key={day}
+            type="button"
+            className={`wk-day ${i === 0 ? 'sun' : ''} ${day === today ? 'today' : ''} ${day === selected ? 'picked' : ''}`}
+            aria-pressed={day === selected}
+            aria-label={`${dayLabel(day)} 목록 보기`}
+            onClick={() => onSelect(day)}
+          >
+            {dayLabel(day)}
+          </button>
+        ))}
       </div>
-      <div className="cal-grid">
-        {DOW.map((d, i) => (
-          <div key={d} className={`cal-dow ${i === 0 ? 'sun' : ''}`}>
-            {d}
+      <div className="wk-row wk-allday">
+        <div className="wk-corner">종일·마감</div>
+        {days.map((day) => (
+          <div key={day} className="wk-cell" data-date={day} onClick={() => onSelect(day)}>
+            {(items.get(day) ?? [])
+              .filter((i) => !i.event || i.event.all_day || i.event.kind === 'lms_announcement' || i.day !== kstDate(i.event.start_at))
+              .map((item) => (
+                <ItemChip key={item.key} item={item} />
+              ))}
           </div>
         ))}
-        {days.map((d) => {
-          const key = isoDate(d)
-          const items = byDay.get(key) ?? []
-          const cls = ['cal-day', d.getMonth() !== month ? 'other' : '', d.getDay() === 0 ? 'sun' : '', key === data?.today ? 'today' : '']
+      </div>
+      <div className="wk-row wk-body" style={{ height: (HOUR_TO - HOUR_FROM) * HOUR_PX }}>
+        <div className="wk-hours">
+          {hours.map((h) => (
+            <span key={h} style={{ top: (h - HOUR_FROM) * HOUR_PX }}>
+              {pad(h)}:00
+            </span>
+          ))}
+        </div>
+        {days.map((day) => {
+          const { blocks, lanes } = layoutDay(items.get(day) ?? [])
           return (
-            <div key={key} className={cls.join(' ')}>
-              <span className="cal-date">{d.getDate()}</span>
-              {items.slice(0, 3).map((a) => (
-                <a
-                  key={a.id}
-                  className={`ev ${a.state === 'done' ? 'done' : ''}`}
-                  style={cc(colorOf(colors, a.course_id))}
-                  href={a.html_url ?? undefined}
-                  target="_blank"
-                  rel="noreferrer"
-                  title={`${a.course_name} · ${a.title}`}
-                >
-                  <span className="ev-head">
-                    {shortName(a.course_name)}
-                    <span className={`tag ${STATE_TAG[a.state].cls}`}>{STATE_TAG[a.state].label}</span>
-                  </span>
-                  <span className="ev-title">{a.title}</span>
-                </a>
+            <div key={day} className="wk-col" data-date={day} onClick={() => onSelect(day)}>
+              {hours.map((h) => (
+                <i key={h} className="wk-line" style={{ top: (h - HOUR_FROM) * HOUR_PX }} />
               ))}
-              {items.length > 3 && <span className="muted"> +{items.length - 3}</span>}
+              {blocks.map((b) => {
+                const e = b.item.event as HomeEvent
+                return (
+                  <div
+                    key={b.item.key}
+                    className={`wk-block ${e.repeat_days.length ? 'repeat' : ''}`}
+                    style={{
+                      ...cc(b.item.color),
+                      top: b.top,
+                      height: b.height,
+                      left: `${(b.lane / lanes) * 100}%`,
+                      width: `${100 / lanes}%`,
+                    }}
+                    title={`${KIND_LABEL[e.kind]} · ${e.title} · ${timeText(e)}`}
+                  >
+                    <b>{e.title}</b>
+                    <span>{timeText(e)}</span>
+                    {e.repeat_days.length > 0 && <span className="wk-repeat">매주</span>}
+                  </div>
+                )
+              })}
             </div>
           )
         })}
@@ -107,6 +406,87 @@ function Calendar({
     </div>
   )
 }
+
+function Calendar({
+  mode,
+  anchor,
+  items,
+  today,
+  selected,
+  hidden,
+  onSelect,
+  onMove,
+  onMode,
+  onToggle,
+  onAdd,
+}: {
+  mode: 'month' | 'week'
+  anchor: Date
+  items: Map<string, Item[]>
+  today: string
+  selected: string
+  hidden: Set<Filter>
+  onSelect: (day: string) => void
+  onMove: (delta: number | null) => void
+  onMode: (mode: 'month' | 'week') => void
+  onToggle: (filter: Filter) => void
+  onAdd: () => void
+}) {
+  const week = weekRangeOf(anchor)
+  const title =
+    mode === 'month'
+      ? `${anchor.getFullYear()}년 ${anchor.getMonth() + 1}월`
+      : `${dayLabel(isoDate(week.start))} ~ ${dayLabel(addDays(isoDate(week.start), 6))}`
+  const unit = mode === 'month' ? '달' : '주'
+  return (
+    <div className="cal">
+      <div className="cal-toolbar">
+        <button type="button" onClick={() => onMove(-1)} aria-label={`이전 ${unit}`}>
+          ‹
+        </button>
+        <span className="cal-title">{title}</span>
+        <button type="button" onClick={() => onMove(1)} aria-label={`다음 ${unit}`}>
+          ›
+        </button>
+        <button type="button" onClick={() => onMove(null)}>
+          오늘
+        </button>
+        <div className="segmented small" role="group" aria-label="달력 보기">
+          <button type="button" aria-pressed={mode === 'month'} onClick={() => onMode('month')}>
+            월
+          </button>
+          <button type="button" aria-pressed={mode === 'week'} onClick={() => onMode('week')}>
+            주
+          </button>
+        </div>
+        <button type="button" className="primary cal-add" onClick={onAdd}>
+          + 일정
+        </button>
+      </div>
+      <div className="cal-filters" role="group" aria-label="종류로 거르기">
+        {FILTERS.map((f) => (
+          <button
+            key={f.key}
+            type="button"
+            className="kind-chip"
+            aria-pressed={!hidden.has(f.key)}
+            style={cc(f.color)}
+            onClick={() => onToggle(f.key)}
+          >
+            <span className="dot" /> {f.label}
+          </button>
+        ))}
+      </div>
+      {mode === 'month' ? (
+        <MonthGrid anchor={anchor} items={items} today={today} selected={selected} onSelect={onSelect} />
+      ) : (
+        <WeekGrid anchor={anchor} items={items} today={today} selected={selected} onSelect={onSelect} />
+      )}
+    </div>
+  )
+}
+
+// ---- 오른쪽 패널: 고른 날 목록 + 이번 주 + 다가오는 7일 ----------------------------
 
 function DueItem({ a, today, colors }: { a: DashboardAssignment; today: string; colors: Map<string, string> }) {
   const tag = STATE_TAG[a.state]
@@ -117,7 +497,7 @@ function DueItem({ a, today, colors }: { a: DashboardAssignment; today: string; 
       <div className="due-meta">
         {tag.label && <span className={`tag ${tag.cls}`}>{tag.label}</span>}
         <span>
-          {shortDate(a.due_at)} · {dday(a.due_at, today)}
+          {shortDate(a.due_at)} {kstTime(a.due_at)} · {dday(a.due_at, today)}
         </span>
         {a.html_url && (
           <a href={a.html_url} target="_blank" rel="noreferrer">
@@ -129,15 +509,92 @@ function DueItem({ a, today, colors }: { a: DashboardAssignment; today: string; 
   )
 }
 
-function SidePanel({ data, colors }: { data: Dashboard | undefined; colors: Map<string, string> }) {
+function EventItem({ e, onEdit, onDelete }: { e: HomeEvent; onEdit: (e: HomeEvent) => void; onDelete: (e: HomeEvent) => void }) {
+  return (
+    <li className="due event-item" style={cc(KIND_COLOR[e.kind])}>
+      <div className="due-course">
+        {e.course_name ? `${e.course_name} · ` : ''}
+        {KIND_LABEL[e.kind]}
+        {e.repeat_days.length > 0 && ` · 매주 ${e.repeat_days.map((d) => MON_FIRST[d]).join('·')}`}
+      </div>
+      <div className="due-title">{e.title}</div>
+      <div className="due-meta">
+        <span>{timeText(e)}</span>
+        {e.editable && <span className="tag tag-manual">직접 입력</span>}
+        {e.html_url && (
+          <a href={e.html_url} target="_blank" rel="noreferrer">
+            eClass ↗
+          </a>
+        )}
+        {e.editable && (
+          <span className="event-actions">
+            <button type="button" className="link-button" onClick={() => onEdit(e)}>
+              고치기
+            </button>
+            <button type="button" className="link-button link-danger" onClick={() => onDelete(e)}>
+              지우기
+            </button>
+          </span>
+        )}
+      </div>
+      {e.memo && <div className="due-memo">{e.memo}</div>}
+    </li>
+  )
+}
+
+function SidePanel({
+  data,
+  day,
+  dayItems,
+  colors,
+  onAdd,
+  onEdit,
+  onDelete,
+}: {
+  data: HomeDashboard | undefined
+  day: string
+  dayItems: Item[]
+  colors: Map<string, string>
+  onAdd: (day: string) => void
+  onEdit: (e: HomeEvent) => void
+  onDelete: (e: HomeEvent) => void
+}) {
   if (!data) return <div className="side muted">불러오는 중…</div>
   const today = data.today
-  const all = data.assignments.filter((a) => a.state !== 'none')
-  const todays = all.filter((a) => kstDate(a.due_at) === today)
   const upcoming = data.upcoming
   const pct = data.week.total ? Math.round((data.week.done / data.week.total) * 100) : 0
+  // 같은 반복 일정이 하루에 두 번 걸리지 않으므로 id+시작으로 하나씩
+  const seen = new Set<string>()
+  const list = dayItems.filter((i) => {
+    if (i.assignment && i.assignment.state === 'none') return false
+    const key = i.assignment ? i.key : `${i.event?.id}-${i.event?.start_at}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
   return (
     <div className="side">
+      <section aria-label="고른 날 목록">
+        <h3>
+          {day === today ? '오늘' : '고른 날'} <small>{dayLabel(day)}</small>
+        </h3>
+        {list.length ? (
+          <ul className="due-list">
+            {list.map((i) =>
+              i.assignment ? (
+                <DueItem key={i.key} a={i.assignment} today={today} colors={colors} />
+              ) : (
+                <EventItem key={i.key} e={i.event as HomeEvent} onEdit={onEdit} onDelete={onDelete} />
+              ),
+            )}
+          </ul>
+        ) : (
+          <p className="muted">이 날은 마감·일정이 없습니다</p>
+        )}
+        <button type="button" className="link-button" onClick={() => onAdd(day)}>
+          + 이 날에 일정 넣기
+        </button>
+      </section>
       <div className="progress-box">
         <div className="row">
           <span>이번 주 과제</span>
@@ -148,20 +605,6 @@ function SidePanel({ data, colors }: { data: Dashboard | undefined; colors: Map<
         <div className="bar">
           <i style={{ width: `${pct}%` }} />
         </div>
-      </div>
-      <div>
-        <h3>
-          오늘 <small>{shortDate(`${today}T03:00:00Z`)}</small>
-        </h3>
-        {todays.length ? (
-          <ul className="due-list">
-            {todays.map((a) => (
-              <DueItem key={a.id} a={a} today={today} colors={colors} />
-            ))}
-          </ul>
-        ) : (
-          <p className="muted">오늘 마감인 과제가 없습니다</p>
-        )}
       </div>
       <div>
         <h3>
@@ -181,7 +624,234 @@ function SidePanel({ data, colors }: { data: Dashboard | undefined; colors: Map<
   )
 }
 
-function CourseCardView({ c, color }: { c: CourseCard; color: string }) {
+// ---- 일정 넣기·고치기 창 ------------------------------------------------------
+
+type FormInit = {
+  id: string | null
+  kind: ManualCalendarKind
+  title: string
+  date: string
+  allDay: boolean
+  start: string
+  end: string
+  endDate: string
+  repeat: boolean
+  days: number[] // 월=0
+  until: string
+  courseId: string
+  memo: string
+}
+
+function newForm(day: string): FormInit {
+  return {
+    id: null,
+    kind: 'personal',
+    title: '',
+    date: day,
+    allDay: false,
+    start: '09:00',
+    end: '10:00',
+    endDate: '',
+    repeat: false,
+    days: [(jsWeekday(day) + 6) % 7],
+    until: '',
+    courseId: '',
+    memo: '',
+  }
+}
+
+function editForm(e: HomeEvent): FormInit {
+  return {
+    id: e.id,
+    kind: e.kind as ManualCalendarKind,
+    title: e.title,
+    date: kstDate(e.series_start_at),
+    allDay: e.all_day,
+    start: e.all_day ? '09:00' : kstTime(e.series_start_at),
+    end: e.series_end_at && !e.all_day ? kstTime(e.series_end_at) : '',
+    endDate: e.all_day && e.series_end_at ? kstDate(e.series_end_at) : '',
+    repeat: e.repeat_days.length > 0,
+    days: e.repeat_days.length ? e.repeat_days : [(jsWeekday(kstDate(e.series_start_at)) + 6) % 7],
+    until: e.repeat_until ?? '',
+    courseId: e.course_id ?? '',
+    memo: e.memo ?? '',
+  }
+}
+
+function toInput(f: FormInit): CalendarEventInput | string {
+  const title = f.title.trim()
+  if (!title) return '제목을 적어 주세요'
+  if (!f.date) return '날짜를 고르세요'
+  if (!f.allDay && f.end && f.end <= f.start) return '끝 시각이 시작보다 늦어야 합니다'
+  if (f.allDay && f.endDate && f.endDate < f.date) return '끝 날짜가 시작 날짜보다 빠릅니다'
+  if (f.repeat && f.days.length === 0) return '반복할 요일을 고르세요'
+  if (f.repeat && f.until && f.until < f.date) return '반복 끝 날짜가 시작 날짜보다 빠릅니다'
+  return {
+    kind: f.kind,
+    title,
+    start_at: f.allDay ? `${f.date}T00:00:00${TZ}` : `${f.date}T${f.start}:00${TZ}`,
+    end_at: f.allDay
+      ? f.endDate && f.endDate > f.date
+        ? `${f.endDate}T00:00:00${TZ}`
+        : null
+      : f.end
+        ? `${f.date}T${f.end}:00${TZ}`
+        : null,
+    all_day: f.allDay,
+    repeat_days: f.repeat ? [...f.days].sort() : [],
+    repeat_until: f.repeat ? f.until || null : null,
+    course_id: f.courseId || null,
+    memo: f.memo.trim() || null,
+  }
+}
+
+function EventForm({
+  initial,
+  courses,
+  termEnd,
+  onClose,
+}: {
+  initial: FormInit
+  courses: CourseRow[]
+  termEnd: string | null
+  onClose: () => void
+}) {
+  const queryClient = useQueryClient()
+  const [f, setF] = useState(initial)
+  const [error, setError] = useState<string | null>(null)
+  const save = useMutation({
+    mutationFn: (body: CalendarEventInput) => (f.id ? updateCalendarEvent(f.id, body) : createCalendarEvent(body)),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      onClose()
+    },
+  })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  const set = (patch: Partial<FormInit>) => setF((prev) => ({ ...prev, ...patch }))
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    const body = toInput(f)
+    if (typeof body === 'string') {
+      setError(body)
+      return
+    }
+    setError(null)
+    save.mutate(body)
+  }
+  const label = f.id ? '일정 고치기' : '일정 넣기'
+  return (
+    <div className="ev-dialog-backdrop">
+      <div className="ev-dialog" role="dialog" aria-modal="true" aria-label={label}>
+        <form className="form" onSubmit={submit}>
+          <h2>{label}</h2>
+          <div className="segmented" role="group" aria-label="종류">
+            {MANUAL_KINDS.map((k) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={f.kind === k}
+                onClick={() => set({ kind: k, repeat: k === 'class' ? true : f.repeat })}
+              >
+                {KIND_LABEL[k]}
+              </button>
+            ))}
+          </div>
+          <label>
+            제목
+            <input type="text" value={f.title} maxLength={200} autoFocus onChange={(e) => set({ title: e.target.value })} />
+          </label>
+          <div className="ev-form-row">
+            <label>
+              날짜
+              <input type="date" value={f.date} onChange={(e) => set({ date: e.target.value })} required />
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={f.allDay} onChange={(e) => set({ allDay: e.target.checked })} /> 하루 종일
+            </label>
+          </div>
+          {f.allDay ? (
+            <label>
+              끝 날짜 <span className="hint">(여러 날이면, 그날 포함)</span>
+              <input type="date" value={f.endDate} min={f.date} onChange={(e) => set({ endDate: e.target.value })} />
+            </label>
+          ) : (
+            <div className="ev-form-row">
+              <label>
+                시작 시각
+                <input type="time" value={f.start} onChange={(e) => set({ start: e.target.value })} required />
+              </label>
+              <label>
+                끝 시각
+                <input type="time" value={f.end} onChange={(e) => set({ end: e.target.value })} />
+              </label>
+            </div>
+          )}
+          <label className="check">
+            <input type="checkbox" checked={f.repeat} onChange={(e) => set({ repeat: e.target.checked })} /> 매주 반복
+          </label>
+          {f.repeat && (
+            <fieldset className="ev-repeat">
+              <legend>반복 요일</legend>
+              <div className="segmented small" role="group" aria-label="반복 요일">
+                {MON_FIRST.map((name, i) => (
+                  <button
+                    key={name}
+                    type="button"
+                    aria-pressed={f.days.includes(i)}
+                    onClick={() => set({ days: f.days.includes(i) ? f.days.filter((d) => d !== i) : [...f.days, i] })}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+              <label>
+                반복 끝 날짜{' '}
+                <span className="hint">비우면 학기 끝까지{termEnd ? `(${dayLabel(termEnd)})` : ''}</span>
+                <input type="date" value={f.until} min={f.date} onChange={(e) => set({ until: e.target.value })} />
+              </label>
+              {f.id && <p className="hint">반복 일정은 고치면 모든 주가 함께 바뀝니다</p>}
+            </fieldset>
+          )}
+          <label>
+            과목 <span className="hint">(선택)</span>
+            <select value={f.courseId} onChange={(e) => set({ courseId: e.target.value })}>
+              <option value="">과목 없음</option>
+              {courses.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+              {f.courseId && !courses.some((c) => c.id === f.courseId) && <option value={f.courseId}>지난 과목</option>}
+            </select>
+          </label>
+          <label>
+            메모 <span className="hint">(선택)</span>
+            <textarea value={f.memo} maxLength={2000} rows={2} onChange={(e) => set({ memo: e.target.value })} />
+          </label>
+          {(error || save.error) && <p className="status status-error">{error ?? save.error?.message}</p>}
+          <div className="ev-form-actions">
+            <button type="button" onClick={onClose}>
+              취소
+            </button>
+            <button type="submit" className="primary" disabled={save.isPending}>
+              {save.isPending ? '저장하는 중…' : '저장'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
+
+// ---- 이번 학기 과목 줄(결정 2: 카드를 한 줄로, 놓기 자리는 남김) -----------------------
+
+function CourseRowView({ c, color }: { c: CourseRow; color: string }) {
   const { busy, dropFrom } = useUpload()
   const [over, setOver] = useState(false)
   const onDrop = (e: DragEvent) => {
@@ -191,9 +861,15 @@ function CourseCardView({ c, color }: { c: CourseCard; color: string }) {
     setOver(false)
     dropFrom(e.dataTransfer, c.id) // 결과는 판단 창에 뜬다
   }
+  const week =
+    c.week_item_count === 0
+      ? '이번 주 eClass 항목 없음'
+      : c.week_item_count === 1
+        ? `이번 주 eClass: ${c.week_first_item}`
+        : `이번 주 eClass ${c.week_item_count}개 · ${c.week_first_item}`
   return (
-    <article
-      className={`ccard ${over ? 'drop' : ''}`}
+    <li
+      className={`crow ${over ? 'drop' : ''}`}
       style={cc(color)}
       onDragOver={(e) => {
         if (!isFileDrag(e.dataTransfer)) return
@@ -202,37 +878,29 @@ function CourseCardView({ c, color }: { c: CourseCard; color: string }) {
         setOver(true)
       }}
       onDragLeave={(e) => {
-        // 카드 안의 다른 칸으로 옮겨 갈 때도 dragleave가 온다. 카드 밖으로 나갈 때만 끈다
+        // 줄 안의 다른 칸으로 옮겨 갈 때도 dragleave가 온다. 줄 밖으로 나갈 때만 끈다
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false)
       }}
       onDrop={onDrop}
     >
-      <div className="ccard-head">
-        <div className="ccard-name">{c.base_name}</div>
-        <Link to={`/courses/${c.id}`}>과목 열기 →</Link>
-      </div>
-      <div className="stats">
-        <div className="stat">
-          <b className={c.todo_this_week ? 'hot' : ''}>{c.todo_this_week}</b>
-          <span>이번 주 미제출 과제</span>
-        </div>
-        <div className="stat">
-          <b>{c.file_count}</b>
-          <span>저장된 파일</span>
-        </div>
-      </div>
-      <div className="ccard-foot">
-        <div>
-          <b>다음 마감</b>
-          {c.next_due ? `${c.next_due.title} · ${shortDate(c.next_due.due_at)}` : '없음'}
-        </div>
-        <div>
-          <b>최근 자료</b>
-          {c.latest_file ? c.latest_file.filename : '없음'}
-        </div>
-      </div>
-      {over && <div className="ccard-dropnote">{busy ? '올리는 중입니다' : `놓으면 ${c.base_name}에 넣습니다`}</div>}
-    </article>
+      <Link className="crow-name" to={`/courses/${c.id}`} title={c.name}>
+        {c.base_name}
+      </Link>
+      <span className={`crow-todo ${c.todo_this_week ? 'hot' : ''}`}>
+        이번 주 미제출 <b>{c.todo_this_week}</b>
+      </span>
+      <span className="crow-week" title={week}>
+        {week}
+      </span>
+      {c.similar_count > 0 ? (
+        <Link className="crow-similar" to="/similar">
+          정리할 유사 파일 {c.similar_count}쌍
+        </Link>
+      ) : (
+        <span className="crow-similar muted">유사 파일 없음</span>
+      )}
+      <span className="crow-drop">{over ? (busy ? '올리는 중입니다' : `놓으면 ${c.base_name}에 넣습니다`) : '여기에 놓으면 이 과목으로'}</span>
+    </li>
   )
 }
 
@@ -251,21 +919,62 @@ function HomeExpiry() {
   )
 }
 
+const NO_FILTER = new Set<Filter>()
+
 function HomePage({ me }: { me: Me }) {
+  const queryClient = useQueryClient()
   const [now] = useState(() => new Date())
-  const [view, setView] = useState({ year: now.getFullYear(), month: now.getMonth() })
-  const thisMonth = useThisMonthDashboard(now.getFullYear(), now.getMonth())
-  const shown = useThisMonthDashboard(view.year, view.month)
+  const [mode, setMode] = useState<'month' | 'week'>('month')
+  const [anchor, setAnchor] = useState(() => new Date(now.getFullYear(), now.getMonth(), now.getDate()))
+  const [selected, setSelected] = useState<string | null>(null)
+  const [hidden, setHidden] = useState<Set<Filter>>(() => new Set())
+  const [form, setForm] = useState<FormInit | null>(null)
+
+  const month = monthRange(now.getFullYear(), now.getMonth())
+  const thisMonth = useHome(month.start, month.end)
+  const range = mode === 'month' ? monthRange(anchor.getFullYear(), anchor.getMonth()) : weekRangeOf(anchor)
+  const shown = useHome(range.start, range.end)
   // 과목 색은 이번 학기 과목 순서로 고정(어느 달을 보든 같은 색)
   const colors = courseColors(thisMonth.data?.courses ?? [])
+  const today = thisMonth.data?.today ?? isoDate(now)
+  const day = selected ?? today
+  const inShown = day >= isoDate(range.start) && day < isoDate(range.end)
+  const items = buildItems(shown.data, colors, hidden)
+  const dayItems = buildItems(inShown ? shown.data : thisMonth.data, colors, NO_FILTER).get(day) ?? []
+
+  const remove = useMutation({
+    mutationFn: (e: HomeEvent) => deleteCalendarEvent(e.id),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
+  })
 
   const move = (delta: number | null) => {
+    setSelected(null)
     if (delta === null) {
-      setView({ year: now.getFullYear(), month: now.getMonth() })
+      setAnchor(new Date(now.getFullYear(), now.getMonth(), now.getDate()))
       return
     }
-    const d = new Date(view.year, view.month + delta, 1)
-    setView({ year: d.getFullYear(), month: d.getMonth() })
+    if (mode === 'month') setAnchor(new Date(anchor.getFullYear(), anchor.getMonth() + delta, 1))
+    else setAnchor(new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() + 7 * delta))
+  }
+  const changeMode = (next: 'month' | 'week') => {
+    if (next === mode) return
+    // 주 보기로 갈 때는 고른 날(없으면 보던 달이 이번 달이면 오늘, 아니면 그 달 1일)이 든 주
+    if (next === 'week') {
+      const sameMonth = anchor.getFullYear() === now.getFullYear() && anchor.getMonth() === now.getMonth()
+      setAnchor(selected ? parseDay(selected) : sameMonth ? new Date(now.getFullYear(), now.getMonth(), now.getDate()) : anchor)
+    }
+    setMode(next)
+  }
+  const toggle = (filter: Filter) =>
+    setHidden((prev) => {
+      const next = new Set(prev)
+      if (next.has(filter)) next.delete(filter)
+      else next.add(filter)
+      return next
+    })
+  const askDelete = (e: HomeEvent) => {
+    const repeat = e.repeat_days.length > 0 ? ' 매주 반복 전체가 지워집니다.' : ''
+    if (window.confirm(`'${e.title}' 일정을 지울까요?${repeat}`)) remove.mutate(e)
   }
 
   const courses = thisMonth.data?.courses ?? []
@@ -278,25 +987,55 @@ function HomePage({ me }: { me: Me }) {
         </section>
       )}
       {thisMonth.error && <p className="status status-error">{thisMonth.error.message}</p>}
+      {remove.error && <p className="status status-error">{remove.error.message}</p>}
       <UploadDrop />
       <HomeExpiry />
       <div className="home-top">
-        <Calendar year={view.year} month={view.month} data={shown.data} colors={colors} onMove={move} />
-        <SidePanel data={thisMonth.data} colors={colors} />
+        <Calendar
+          mode={mode}
+          anchor={anchor}
+          items={items}
+          today={today}
+          selected={day}
+          hidden={hidden}
+          onSelect={setSelected}
+          onMove={move}
+          onMode={changeMode}
+          onToggle={toggle}
+          onAdd={() => setForm(newForm(day))}
+        />
+        <SidePanel
+          data={thisMonth.data}
+          day={day}
+          dayItems={dayItems}
+          colors={colors}
+          onAdd={(d) => setForm(newForm(d))}
+          onEdit={(e) => setForm(editForm(e))}
+          onDelete={askDelete}
+        />
       </div>
+      {form && (
+        <EventForm
+          key={form.id ?? `new-${form.date}`}
+          initial={form}
+          courses={courses}
+          termEnd={thisMonth.data?.term_end ?? null}
+          onClose={() => setForm(null)}
+        />
+      )}
 
       <div className="section-head">
         <h2>
           이번 학기 과목 <span className="muted">{courses.length}</span>
         </h2>
-        <span className="muted">카드 위에 파일을 놓으면 그 과목으로 바로 들어갑니다</span>
+        <span className="muted">줄 위에 파일을 놓으면 그 과목으로 바로 들어갑니다</span>
       </div>
       {courses.length ? (
-        <div className="course-grid">
+        <ul className="course-rows">
           {courses.map((c) => (
-            <CourseCardView key={c.id} c={c} color={colorOf(colors, c.id)} />
+            <CourseRowView key={c.id} c={c} color={colorOf(colors, c.id)} />
           ))}
-        </div>
+        </ul>
       ) : (
         <p className="muted">
           이번 학기 과목이 없습니다. <Link to="/settings">eClass 동기화</Link>를 하면 나옵니다.

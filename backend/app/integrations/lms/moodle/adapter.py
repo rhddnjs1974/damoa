@@ -13,12 +13,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from datetime import datetime
 from typing import ClassVar
 
 from app.integrations.lms.base import (
     LmsAdapter,
+    LmsAnnouncement,
     LmsAssignment,
     LmsAttachment,
+    LmsCalendarEvent,
     LmsCapability,
     LmsCourse,
     LmsModule,
@@ -73,3 +77,15 @@ class MoodleAdapter(LmsAdapter):
     def list_course_files(self, course_external_id: str) -> list[LmsAttachment]:
         """core_course_get_contents의 resource 모듈 contents[] (학교 설정에 따라 학생 조회 가능 여부 다름)."""
         raise _not_supported("core_course_get_contents (resource contents)")
+
+    def list_calendar_events(
+        self, course_external_ids: Sequence[str], start: datetime, end: datetime
+    ) -> list[LmsCalendarEvent]:
+        """core_calendar_get_calendar_events(events[courseids], options[timestart, timeend]) → 과목 일정(11/19)."""
+        raise _not_supported("core_calendar_get_calendar_events")
+
+    def list_announcements(
+        self, course_external_ids: Sequence[str], start: datetime, end: datetime
+    ) -> list[LmsAnnouncement]:
+        """과목의 공지 포럼(news) → mod_forum_get_forums_by_courses + mod_forum_get_forum_discussions(11/19)."""
+        raise _not_supported("mod_forum_get_forums_by_courses, mod_forum_get_forum_discussions")

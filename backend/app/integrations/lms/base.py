@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import enum
 from abc import ABC, abstractmethod
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, ClassVar
@@ -40,6 +40,9 @@ class LmsCapability(enum.StrEnum):
     MODULES = "modules"  # 주차/모듈 구조
     TODO = "todo"  # 마감 임박 할 일
     COURSE_FILES = "course_files"  # 교수가 올린 강의자료 파일 목록 (Canvas@중앙대: 학생 권한 401 → 미지원)
+    # 11/19 홈 달력. eClass가 학생 토큰에 주는지는 아직 실측 전(docs/lms-adapter.md 8절)
+    CALENDAR = "calendar"  # 과목 달력 일정(제목·시각·링크)
+    ANNOUNCEMENTS = "announcements"  # 과목 공지(제목·올린 시각·링크, 본문은 쓰지 않음)
 
 
 class SubmissionState(enum.StrEnum):
@@ -227,6 +230,35 @@ class LmsTodoItem:
     raw: Mapping[str, Any] | None = _raw_field()
 
 
+@dataclass(frozen=True)
+class LmsCalendarEvent:
+    """과목 달력 일정(11/19). 홈 달력에 제목·시각·링크만 쓴다.
+
+    all_day이면 start_at은 그날 0시(LMS가 준 시각 그대로), end_at은 같거나 마지막 날 0시.
+    """
+
+    external_id: str
+    course_external_id: str | None  # LMS가 준 과목(Canvas context_code "course_123" → "123"). 과목이 아니면 None
+    title: str
+    start_at: datetime | None = None
+    end_at: datetime | None = None
+    all_day: bool = False
+    html_url: str | None = None
+    raw: Mapping[str, Any] | None = _raw_field()
+
+
+@dataclass(frozen=True)
+class LmsAnnouncement:
+    """과목 공지(11/19). 본문(message)은 DTO에 담지 않는다(저장하지 않으므로)."""
+
+    external_id: str
+    course_external_id: str | None
+    title: str
+    posted_at: datetime | None = None
+    html_url: str | None = None
+    raw: Mapping[str, Any] | None = _raw_field()
+
+
 def unique_terms(courses: Iterable[LmsCourse]) -> list[LmsTerm]:
     """과목 목록에서 학기를 중복 없이 뽑는다(처음 나온 순서 유지, 학기 없는 과목은 제외)."""
     seen: set[str | None] = set()
@@ -330,6 +362,18 @@ class LmsAdapter(ABC):
     def list_course_files(self, course_external_id: str) -> list[LmsAttachment]:
         """교수가 올린 강의자료 파일 목록. 기본은 미지원."""
         raise LmsNotSupportedError(f"{self.provider} 어댑터는 강의자료 파일 목록을 지원하지 않습니다")
+
+    def list_calendar_events(
+        self, course_external_ids: Sequence[str], start: datetime, end: datetime
+    ) -> list[LmsCalendarEvent]:
+        """과목들의 달력 일정 중 [start, end) 기간에 걸친 것. 기본은 미지원(capability CALENDAR)."""
+        raise LmsNotSupportedError(f"{self.provider} 어댑터는 달력 일정을 지원하지 않습니다")
+
+    def list_announcements(
+        self, course_external_ids: Sequence[str], start: datetime, end: datetime
+    ) -> list[LmsAnnouncement]:
+        """과목들의 공지 중 [start, end) 기간에 올린 것. 기본은 미지원(capability ANNOUNCEMENTS)."""
+        raise LmsNotSupportedError(f"{self.provider} 어댑터는 공지 목록을 지원하지 않습니다")
 
     def close(self) -> None:
         """네트워크 연결 등 자원 정리. 기본은 할 일 없음."""

@@ -1,0 +1,51 @@
+[
+  {
+    "id": 5101,
+    "title": "중간고사(합성)",
+    "start_at": "2026-10-20T01:00:00Z",
+    "end_at": "2026-10-20T03:00:00Z",
+    "all_day": false,
+    "all_day_date": null,
+    "description": "<p>범위: 1~7주차(합성 본문, 저장하면 안 됨)</p>",
+    "location_name": "합성 강의실",
+    "context_code": "course_201",
+    "workflow_state": "active",
+    "html_url": "https://canvas.test/calendar?event_id=5101&include_contexts=course_201",
+    "type": "event"
+  },
+  {
+    "id": 5102,
+    "title": "휴강(합성)",
+    "start_at": "2026-10-09T00:00:00+09:00",
+    "end_at": "2026-10-09T00:00:00+09:00",
+    "all_day": true,
+    "all_day_date": "2026-10-09",
+    "description": null,
+    "context_code": "course_202",
+    "workflow_state": "active",
+    "html_url": "https://canvas.test/calendar?event_id=5102&include_contexts=course_202",
+    "type": "event"
+  },
+  {
+    "id": 5103,
+    "title": "지워진 일정(합성)",
+    "start_at": "2026-10-11T01:00:00Z",
+    "end_at": "2026-10-11T02:00:00Z",
+    "all_day": false,
+    "context_code": "course_201",
+    "workflow_state": "deleted",
+    "html_url": "https://canvas.test/calendar?event_id=5103",
+    "type": "event"
+  },
+  {
+    "id": 5104,
+    "title": "개인 일정(합성, 과목 아님)",
+    "start_at": "2026-10-12T01:00:00Z",
+    "end_at": null,
+    "all_day": false,
+    "context_code": "user_1001",
+    "workflow_state": "active",
+    "html_url": "https://canvas.test/calendar?event_id=5104",
+    "type": "event"
+  }
+]

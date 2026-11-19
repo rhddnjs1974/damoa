@@ -50,6 +50,8 @@ flowchart LR
 | `list_todo()` | `list[LmsTodoItem]` | TODO | 마감 임박 할 일 |
 | `download_attachment(attachment)` | `bytes` | SUBMISSION_ATTACHMENTS | 내가 낸 제출 파일 내용 |
 | `list_course_files(course_external_id)` | `list[LmsAttachment]` | COURSE_FILES | 강의자료 파일 목록. **Canvas@중앙대는 미지원**(4절) |
+| `list_calendar_events(course_external_ids, start, end)` | `list[LmsCalendarEvent]` | CALENDAR | 11/19. 과목들의 달력 일정 중 [start, end)에 걸친 것. 기본 구현은 `LmsNotSupportedError` |
+| `list_announcements(course_external_ids, start, end)` | `list[LmsAnnouncement]` | ANNOUNCEMENTS | 11/19. 과목들의 공지 중 그 기간에 올린 것(본문 없이). 기본 구현은 `LmsNotSupportedError` |
 | `supports(cap)` / `require(cap)` | `bool` / 없음 | — | 호출 전에 지원 여부 확인. `require`는 미지원이면 `LmsNotSupportedError` |
 | `capabilities` | `frozenset[LmsCapability]` | — | 어댑터가 실제로 가져올 수 있는 기능 집합 |
 
@@ -70,6 +72,8 @@ flowchart LR
 | `LmsModule` | external_id, course_external_id, name, position, unlock_at, state, items_count, items, week_no | course_modules. `week_no`는 LMS가 주차를 직접 줄 때만 채우는 힌트(Canvas는 None, Moodle 주별 형식은 섹션 번호). 없으면 `domain/normalize`가 이름에서 파싱 |
 | `LmsModuleItem` | external_id, module_external_id, title, kind, raw_type, position, indent, html_url, external_url, content_external_id, week_no | module_items (`week_no` 힌트는 위와 같음) |
 | `LmsTodoItem` | kind, title, course_external_id, course_name, due_at, html_url, assignment, raw_kind | (저장 없이 화면 표시용, 또는 assignments로 합침) |
+| `LmsCalendarEvent` (11/19) | external_id, course_external_id, title, start_at, end_at, all_day, html_url | calendar_events(`kind=lms_event`). 설명·장소 필드는 DTO에 없다(저장하지 않으므로) |
+| `LmsAnnouncement` (11/19) | external_id, course_external_id, title, posted_at, html_url | calendar_events(`kind=lms_announcement`, 올린 시각에 표시). 본문(`message`)은 DTO에 없다 |
 
 `base.py`에는 과목 목록에서 학기를 중복 없이 뽑는 `unique_terms(courses)`도 있습니다.
 
@@ -131,8 +135,22 @@ with get_adapter("canvas", settings) as adapter:
 | `list_todo` | `GET /api/v1/users/self/todo` | `LmsTodoItem` | 확인 |
 | `download_attachment` | 제출 파일의 `url`로 `GET` (리다이렉트 직접 처리) | `bytes` | eClass 미확인 |
 | `list_course_files` | `GET /api/v1/courses/:id/files?per_page=100` | — | **401 확인** → `LmsPermissionError` |
+| `list_calendar_events` (11/19) | `GET /api/v1/calendar_events?type=event&context_codes[]=course_:id…&start_date=…&end_date=…&per_page=50` | `LmsCalendarEvent` | **eClass 미확인**(Canvas 공식 문서 기준) |
+| `list_announcements` (11/19) | `GET /api/v1/announcements?context_codes[]=course_:id…&start_date=…&end_date=…&per_page=50` | `LmsAnnouncement` | **eClass 미확인**(Canvas 공식 문서 기준) |
 
 모든 목록 호출은 Link 헤더 `rel="next"`를 끝까지 따라갑니다(상한 200페이지).
+
+### 3.0 달력 일정·공지(11/19, 최재원 결정 4)
+
+- 공식 REST API 두 개만 씁니다. 크롤링, LearningX 내부 API, LTI는 쓰지 않습니다.
+- `context_codes[]`는 Canvas가 한 요청에 10개까지 받으므로 어댑터가 과목을 10개씩 나눠 부르고 결과를 합칩니다(같은 id는 한 번만). 과목이 없으면 요청하지 않습니다.
+- `start_date`·`end_date`는 UTC ISO 8601(`2026-08-31T15:00:00Z`). 동기화는 이번 학기 과목과 이번 학기 기간만 넘깁니다(`docs/data-model.md` 10.1).
+- `type=event`: 교수가 넣은 일정만 받습니다(과제 마감은 이미 과제로 받으므로). `workflow_state=deleted`인 일정은 뺍니다.
+- `context_code`가 `course_<id>`가 아니면(`user_`, `group_`) `course_external_id=None`이고 동기화가 저장하지 않습니다.
+- 공지는 `posted_at`(없으면 예약 게시 `delayed_post_at`) 시각에 표시합니다. 본문 `message`는 DTO에도 담지 않습니다.
+- **401은 권한 부족으로 봅니다**(`permission_scoped=True`). eClass가 학생에게 이 API를 막아 두었을 때 토큰 만료처럼 동기화 전체가 멈추고 '다시 연결'을 안내하는 일이 없게 하려는 것입니다. 본문에 "Invalid access token"이 있으면 그대로 인증 실패입니다.
+- 동기화는 이 단계의 권한 오류·미지원을 다른 단계처럼 `errors`에 적고 계속합니다(`PARTIAL`). 어댑터 `capabilities`에 `CALENDAR`·`ANNOUNCEMENTS`가 없으면 `skipped_stages`에만 적고 오류로 세지 않습니다. 이때 홈은 직접 넣은 일정과 과제 마감만 보입니다.
+- **실제 eClass가 이 API를 학생 토큰에 주는지는 아직 모릅니다**(최재원이 본인 토큰으로 따로 확인). 막혀 있으면 `canvas/adapter.py`의 `capabilities`에서 두 줄을 빼면 됩니다(매번 `PARTIAL`이 되는 것을 막음).
 
 ### 3.1 필드 매핑
 
@@ -158,6 +176,8 @@ with get_adapter("canvas", settings) as adapter:
 | `LmsModuleItem.content_external_id` | `content_id` | 항목이 가리키는 과제·파일 id |
 | `LmsTodoItem.title`·`due_at` | `assignment.name`·`assignment.due_at`, 퀴즈면 `quiz.title`·`quiz.due_at` | todo 항목에 제출 상태 필드가 따로 있는지는 미확인 |
 | `LmsTodoItem.course_name` | `context_name` | |
+| `LmsCalendarEvent.*` | `id`, `title`, `start_at`, `end_at`, `all_day`, `html_url`, `context_code`("course_123" → "123") | 11/19, Canvas 공식 문서의 CalendarEvent. `description`·`location_name`은 쓰지 않음 |
+| `LmsAnnouncement.*` | `id`, `title`, `posted_at`(없으면 `delayed_post_at`), `html_url`, `context_code` | 11/19, Canvas 공식 문서의 DiscussionTopic(공지). `message`는 쓰지 않음 |
 
 ### 3.2 응답 처리 규칙 (`client.py`)
 
@@ -220,6 +240,8 @@ OAuth2 흐름(Canvas 공개 문서 기준, eClass 미검증): `/login/oauth2/aut
 | `list_todo` | `core_calendar_get_action_events_by_timesort` | |
 | `download_attachment` | (WS 함수 없음) `.../webservice/pluginfile.php/...` + token | 파일 URL은 저장 금지(Canvas와 같음) |
 | `list_course_files` | `core_course_get_contents`의 resource 모듈 contents | 학교 설정에 따라 학생 조회 가능 여부가 다름 |
+| `list_calendar_events` | `core_calendar_get_calendar_events` | 11/19 자리만. `events[courseids]`, `options[timestart/timeend]` |
+| `list_announcements` | `mod_forum_get_forums_by_courses` + `mod_forum_get_forum_discussions` | 11/19 자리만. 공지 포럼(type `news`)의 글 |
 
 순서:
 
@@ -283,3 +305,6 @@ eClass에서 실제로 확인하면 이 표를 갱신하고, 필요하면 `mappe
 | todo 항목에 제출 여부 필드가 따로 있는지 | `assignment`(있으면 `submission` 포함)를 그대로 매핑 |
 | 요청 한도(Rate limit) 동작 | 403 + "Rate Limit Exceeded" 또는 `X-Rate-Limit-Remaining <= 0` → `LmsRateLimitError` |
 | Moodle 함수 이름·권한 | 6절 표 전체 미검증 |
+| eClass가 학생 토큰에 `calendar_events`·`announcements`를 주는지(11/19) | 주는 것으로 보고 `capabilities`에 넣음. 막히면 그 단계만 `errors`에 남고 동기화는 계속(3.0절). 최재원 토큰으로 확인 예정 |
+| eClass 달력 일정의 `context_code`·`html_url` 형식, 하루 종일 일정의 `start_at` 시간대 | 공식 문서 형식(`course_123`, `…/calendar?event_id=…`)으로 처리. `+09:00`이든 `Z`든 UTC로 바꿈 |
+| 공지 API의 `start_date`·`end_date`가 eClass에서 올린 시각 기준으로 거르는지 | 공식 문서 기준으로 그 기간을 넘김. 기간 밖 공지가 와도 저장은 하되, 홈 달력은 보이는 달만 그린다 |

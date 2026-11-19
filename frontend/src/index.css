@@ -3410,3 +3410,354 @@ button.danger {
   margin: 0 0 8px;
   font-size: 12.5px;
 }
+
+/* ---- 11/19 4번 묶음: 홈 달력(종류 칩, 날짜 고르기, 주 보기, 일정 창)과 과목 줄 ---- */
+.cal-add {
+  margin-left: auto;
+}
+
+.cal-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.kind-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.kind-chip[aria-pressed='false'] {
+  color: var(--text-muted);
+  background: var(--surface-2);
+  text-decoration: line-through;
+}
+
+.kind-chip[aria-pressed='false'] .dot {
+  opacity: 0.35;
+}
+
+.cal-day {
+  cursor: pointer;
+}
+
+.cal-day button.cal-date {
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.cal-day.picked {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.cal-day.today button.cal-date {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.cal-more {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ev-kind {
+  background: color-mix(in srgb, var(--cc, var(--past)) 9%, var(--surface));
+}
+
+.tag-manual {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.event-actions {
+  display: inline-flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.event-actions + a,
+.due-meta a + .event-actions {
+  margin-left: 8px;
+}
+
+.link-danger {
+  color: var(--error);
+}
+
+.due-memo {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+}
+
+/* 주 보기: 시각 칸 + 7일 */
+.wk {
+  overflow-x: auto;
+}
+
+.wk-row {
+  display: grid;
+  grid-template-columns: 56px repeat(7, minmax(84px, 1fr));
+  min-width: 640px;
+}
+
+.wk-corner {
+  padding: 6px 4px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.wk-day {
+  padding: 6px 4px;
+  border: none;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.wk-day.sun {
+  color: var(--error);
+}
+
+.wk-day.today {
+  color: var(--accent);
+}
+
+.wk-day.picked {
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+
+.wk-cell {
+  min-height: 40px;
+  padding: 3px;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.wk-body {
+  position: relative;
+}
+
+.wk-hours {
+  position: relative;
+  border-right: 1px solid var(--border);
+}
+
+.wk-hours span {
+  position: absolute;
+  right: 6px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  transform: translateY(-1px);
+}
+
+.wk-col {
+  position: relative;
+  border-right: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.wk-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--surface-2);
+}
+
+.wk-block {
+  position: absolute;
+  overflow: hidden;
+  padding: 2px 4px;
+  border-left: 3px solid var(--cc, var(--past));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--cc, var(--past)) 14%, var(--surface));
+  font-size: 11px;
+  line-height: 1.3;
+  box-sizing: border-box;
+}
+
+.wk-block b,
+.wk-block span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wk-block .wk-repeat {
+  color: var(--text-muted);
+}
+
+/* 일정 넣기·고치기 창 */
+.ev-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.ev-dialog {
+  width: min(440px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.ev-dialog input[type='date'],
+.ev-dialog input[type='time'],
+.ev-dialog textarea {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.ev-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.ev-form-row > label:not(.check) {
+  flex: 1;
+}
+
+.ev-repeat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.ev-repeat legend {
+  padding: 0 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ev-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* 이번 학기 과목 줄(결정 2) */
+.course-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.crow {
+  display: grid;
+  grid-template-columns: minmax(120px, 1.2fr) auto minmax(0, 2fr) auto minmax(150px, auto);
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--cc, var(--past));
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.crow.drop {
+  border-color: var(--cc);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.crow-name {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-decoration: none;
+}
+
+.crow-todo b {
+  margin-left: 2px;
+}
+
+.crow-todo.hot b {
+  color: var(--error);
+}
+
+.crow-week {
+  overflow: hidden;
+  color: var(--text-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.crow-similar {
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.crow-drop {
+  padding: 4px 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.crow.drop .crow-drop {
+  border-color: var(--cc);
+  color: var(--accent-strong);
+  font-weight: 700;
+}
+
+@media (max-width: 760px) {
+  .crow {
+    grid-template-columns: 1fr auto;
+  }
+
+  .crow-week,
+  .crow-drop {
+    grid-column: 1 / -1;
+  }
+
+  .cal-add {
+    margin-left: 0;
+  }
+}

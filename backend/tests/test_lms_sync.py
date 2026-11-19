@@ -584,7 +584,8 @@ def test_capability_missing_skips_stage_without_error(session: Session, owner: t
     run = sync(session, user, connection, adapter)
 
     assert run.status == SyncStatus.SUCCEEDED and run.errors == []
-    assert run.details["skipped_stages"] == ["modules"]
+    # 이 가짜 어댑터는 달력 일정·공지 기능(11/19)도 없어 함께 건너뛴다(오류 아님)
+    assert run.details["skipped_stages"] == ["modules", "calendar", "announcements"]
     assert not any(kind == "modules" for kind, _ in adapter.calls)
     assert connection.last_error is None
 
@@ -669,6 +670,9 @@ def _canvas_adapter() -> tuple[Any, Callable[[], Any]]:
     for course_id in ("202", "203", "204", "206"):
         fake.add_json(f"/api/v1/courses/{course_id}/assignments", [])
         fake.add_json(f"/api/v1/courses/{course_id}/modules", [])
+    # 11/19 이번 학기 eClass 일정·공지(Canvas 공식 API 형식의 합성 응답)
+    fake.add_json("/api/v1/calendar_events", load_fixture("calendar_events.json"))
+    fake.add_json("/api/v1/announcements", load_fixture("announcements.json"))
 
     def make() -> Any:
         return CanvasAdapter(BASE_URL, BearerTokenAuth(FAKE_TOKEN), transport=fake.transport)

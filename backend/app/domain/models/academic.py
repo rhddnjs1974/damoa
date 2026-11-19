@@ -80,6 +80,18 @@ class Course(IdMixin, TimestampMixin, Base):
     start_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     end_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     html_url: Mapped[str | None] = mapped_column(sa.String(2048))  # LMS 과목 페이지(서명 없는 주소)
+    # 11/19 eClass에서 사라진 과목·과제 거르기(후보 15). 행은 지우지 않고 홈에서만 거른다(docs/data-model.md 10.6).
+    # last_seen_run_id: 이 과목을 과목 목록에서 마지막으로 돌려준 동기화 실행
+    # *_seen_run_id: 이 과목의 과제·eClass 일정·eClass 공지를 마지막으로 끝까지 받은 실행. 그 실행에서 표시가 남은
+    # 과제·일정만 홈에 보인다. 비어 있으면 그 범위를 표시한 동기화가 아직 없다는 뜻이라 옛 데이터를 그대로 보인다
+    last_seen_run_id: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("sync_runs.id", ondelete="SET NULL"))
+    assignments_seen_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("sync_runs.id", ondelete="SET NULL")
+    )
+    events_seen_run_id: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("sync_runs.id", ondelete="SET NULL"))
+    announcements_seen_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("sync_runs.id", ondelete="SET NULL")
+    )
 
     term: Mapped[Term | None] = relationship(back_populates="courses")
     modules: Mapped[list["CourseModule"]] = relationship(
@@ -152,6 +164,8 @@ class Assignment(IdMixin, TimestampMixin, Base):
     description: Mapped[str | None] = mapped_column(sa.Text)  # LMS 원문 HTML일 수 있음(표시 전 정화)
     due_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), index=True)
     points_possible: Mapped[float | None] = mapped_column(sa.Float)
+    # 이 과제를 마지막으로 돌려준 동기화 실행(11/19). 과목의 assignments_seen_run_id와 같아야 홈에 보인다
+    last_seen_run_id: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("sync_runs.id", ondelete="SET NULL"))
     # LMS 원문 값 목록. 예: ["online_upload"]
     submission_types: Mapped[list[Any]] = mapped_column(JSONList, default=list)
     html_url: Mapped[str | None] = mapped_column(sa.String(2048))

@@ -1,14 +1,20 @@
-"""홈 화면 API (11/15, 팀원 목업의 홈: 월 달력 + 이번 주 할 일 + 다가오는 7일 + 이번 학기 과목 카드).
+"""홈 화면 API (11/15, 팀원 목업의 홈: 월 달력 + 이번 주 할 일 + 다가오는 7일 + 이번 학기 과목 줄).
 
 GET /api/dashboard?start=YYYY-MM-DD&end=YYYY-MM-DD
 - current_term: 이번 학기 이름과 지금이 몇 주차인지(1학기 3/2, 2학기 9/1이 든 주의 월요일 기준, 16주)
-- courses: 이번 학기 과목 카드(내가 올린 파일 수, 이번 주 할 일, 다음 마감, 최근 분류한 파일)
+- courses: 이번 학기 과목 줄(11/19 결정 2: 카드를 한 줄로). 이번 주 미제출 수, 이번 주 eClass 주차 항목 수와
+  첫 항목 이름, 정리할 유사 쌍 수. 예전 카드 값(내가 올린 파일 수, 다음 마감, 최근 파일)도 그대로 준다.
   파일 수(file_count)는 과목 화면의 '내 자료'(upload_count)와 같은 정의다. eClass 제출 파일은 세지 않는다(11/19)
 - assignments: [start, end) 안에 마감인 과제(모든 학기). 달력과 "다가오는 7일"이 쓴다
+- events: [start, end) 날짜(KST)의 일정(11/19 결정 4). 직접 넣은 개인·팀플·시험·수업(매주 반복은 펼침)과
+  eClass 일정·공지(제목·링크만). 로직은 app/domain/services/calendar.py
 - week: 이번 주(월~일) 마감 과제 수와 그중 제출한 수
+- term_end: 이번 학기 마지막 날(KST). 매주 반복의 기본 끝 날짜
 
 과제 상태(state): done(제출함) / todo(아직, 마감 전) / missed(마감 지났는데 제출 기록 없음) / none(온라인 제출 대상이 아님).
-eClass에 없는 정보(강의 수강 여부, 시험·팀플·개인 일정)는 주지 않는다.
+
+eClass에서 사라진 과목·과제·일정(11/19, 후보 15)은 여기서만 거른다(행은 지우지 않음). 가장 최근 동기화가
+돌려준 것만 보이고, 표시를 남긴 동기화가 아직 없는 옛 데이터는 그대로 보인다. 과목 화면·타임라인은 거르지 않는다.
 """
 
 from __future__ import annotations
@@ -19,24 +25,37 @@ from datetime import UTC, date, datetime, time, timedelta
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
+from app.api.calendar import CalendarEventOut, event_out
 from app.api.deps import get_lms
 from app.db import get_session
 from app.domain.classify.loader import KST, term_windows
 from app.domain.models import (
     Assignment,
     Course,
+    CourseModule,
     File,
     FileOrigin,
     LmsConnection,
+    ModuleItem,
+    ModuleItemKind,
     Season,
+    SimilarPair,
+    SimilarStatus,
     Submission,
     Term,
     User,
     utcnow,
 )
 from app.domain.normalize import pick_current_term, split_section
+from app.domain.services.calendar import (
+    course_list_run_id,
+    events_in_range,
+    kst_day,
+    visible_assignment,
+    visible_course,
+)
 from app.domain.services.submissions import is_submitted
 
 router = APIRouter(tags=["dashboard"])
@@ -73,6 +92,10 @@ class CourseCardOut(BaseModel):
     todo_this_week: int
     next_due: DueOut | None
     latest_file: LatestFileOut | None
+    # 11/19 과목 줄
+    week_item_count: int  # 이번 주차의 eClass 주차 항목 수(소제목 제외). 주차를 모르면 0
+    week_first_item: str | None  # 그중 첫 항목 이름
+    similar_count: int  # 이 과목 파일이 낀 정리할 유사 파일 쌍 수
 
 
 class AssignmentOut(BaseModel):
@@ -98,6 +121,8 @@ class DashboardOut(BaseModel):
     assignments: list[AssignmentOut]
     week: WeekOut
     upcoming: list[AssignmentOut]  # 오늘 다음 날부터 7일 안에 마감(달력 범위와 상관없이)
+    events: list[CalendarEventOut] = []  # 11/19 [start, end) 날짜의 일정
+    term_end: date | None = None  # 11/19 이번 학기 마지막 날(KST)
 
 
 def _state(due: datetime, sub: Submission | None, types: list[str], now: datetime) -> str:
@@ -111,6 +136,53 @@ def _state(due: datetime, sub: Submission | None, types: list[str], now: datetim
 
 def _kst_midnight(day: date) -> datetime:
     return datetime.combine(day, time(0, 0), tzinfo=KST).astimezone(UTC)
+
+
+def _similar_counts(session: Session, user: User, course_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
+    """과목마다 그 과목 파일이 낀 정리할 유사 쌍 수(정리함과 같은 조건: 열린 쌍, 두 파일 모두 백업본·이전 판 아님)."""
+    if not course_ids:
+        return {}
+    file_a, file_b = aliased(File), aliased(File)
+    rows = session.execute(
+        sa.select(SimilarPair.id, file_a.course_id, file_b.course_id)
+        .join(file_a, file_a.id == SimilarPair.file_a_id)
+        .join(file_b, file_b.id == SimilarPair.file_b_id)
+        .where(
+            SimilarPair.user_id == user.id,
+            SimilarPair.status == SimilarStatus.OPEN,
+            file_a.superseded_by_id.is_(None),
+            file_b.superseded_by_id.is_(None),
+            sa.or_(file_a.course_id.in_(course_ids), file_b.course_id.in_(course_ids)),
+        )
+    ).all()
+    counts: dict[uuid.UUID, int] = {}
+    for _, a, b in rows:
+        for course_id in {a, b}:  # 두 파일이 같은 과목이면 한 번만
+            if course_id is not None:
+                counts[course_id] = counts.get(course_id, 0) + 1
+    return counts
+
+
+def _week_items(
+    session: Session, course_ids: list[uuid.UUID], week_no: int | None
+) -> dict[uuid.UUID, list[str]]:
+    """과목마다 이번 주차 eClass 주차 항목 이름(모듈 순서·항목 순서, 소제목 제외)."""
+    if not course_ids or week_no is None:
+        return {}
+    rows = session.execute(
+        sa.select(CourseModule.course_id, ModuleItem.title)
+        .join(CourseModule, CourseModule.id == ModuleItem.module_id)
+        .where(
+            CourseModule.course_id.in_(course_ids),
+            ModuleItem.week_no == week_no,
+            ModuleItem.kind != ModuleItemKind.SUBHEADER,
+        )
+        .order_by(CourseModule.position, ModuleItem.position, ModuleItem.title)
+    ).all()
+    out: dict[uuid.UUID, list[str]] = {}
+    for course_id, title in rows:
+        out.setdefault(course_id, []).append(title)
+    return out
 
 
 @router.get("/dashboard", response_model=DashboardOut)
@@ -132,6 +204,7 @@ def dashboard(
     current_id = pick_current_term([(t.id, t.start_at, t.end_at, t.sort_key) for t in terms], now)
     current = next((t for t in terms if t.id == current_id), None)
     term_now: TermNow | None = None
+    term_end: date | None = None
     if current is not None:
         window = term_windows(list(terms)).get(current.id)
         week = None
@@ -142,6 +215,11 @@ def dashboard(
         if week is not None and total is not None and week > total:
             week = None  # 방학 중
         term_now = TermNow(id=current.id, name=current.name, week_no=week, week_total=total)
+        if window is not None and window.end is not None:
+            term_end = kst_day(window.end)
+
+    # eClass에서 사라진 과목·과제는 홈에서 뺀다(행은 그대로). 과목 목록을 받은 가장 최근 실행 기준
+    list_run = course_list_run_id(session, user.id)
 
     # 이번 주(월요일 0시 KST) ~ 다음 월요일
     week_start_day = today - timedelta(days=today.weekday())
@@ -153,7 +231,14 @@ def dashboard(
     rows = session.execute(
         sa.select(Assignment, Course.name)
         .join(Course, Course.id == Assignment.course_id)
-        .where(Course.user_id == user.id, Assignment.due_at.is_not(None), Assignment.due_at >= lo, Assignment.due_at < hi)
+        .where(
+            Course.user_id == user.id,
+            Assignment.due_at.is_not(None),
+            Assignment.due_at >= lo,
+            Assignment.due_at < hi,
+            visible_course(list_run),
+            visible_assignment(),
+        )
         .order_by(Assignment.due_at)
     ).all()
     subs = {
@@ -190,7 +275,9 @@ def dashboard(
     cards: list[CourseCardOut] = []
     if current is not None:
         courses = session.scalars(
-            sa.select(Course).where(Course.user_id == user.id, Course.term_id == current.id).order_by(Course.name)
+            sa.select(Course)
+            .where(Course.user_id == user.id, Course.term_id == current.id, visible_course(list_run))
+            .order_by(Course.name)
         ).all()
         ids = [c.id for c in courses]
         file_counts = dict(
@@ -206,10 +293,13 @@ def dashboard(
                 .group_by(File.course_id)
             ).all()
         ) if ids else {}
+        similar = _similar_counts(session, user, ids)
+        week_items = _week_items(session, ids, term_now.week_no if term_now is not None else None)
         for c in courses:
             next_due = session.execute(
                 sa.select(Assignment.title, Assignment.due_at)
-                .where(Assignment.course_id == c.id, Assignment.due_at >= now)
+                .join(Course, Course.id == Assignment.course_id)
+                .where(Assignment.course_id == c.id, Assignment.due_at >= now, visible_assignment())
                 .order_by(Assignment.due_at)
                 .limit(1)
             ).first()
@@ -219,6 +309,7 @@ def dashboard(
                 .order_by(File.created_at.desc())
                 .limit(1)
             ).first()
+            items = week_items.get(c.id, [])
             cards.append(
                 CourseCardOut(
                     id=c.id,
@@ -230,8 +321,13 @@ def dashboard(
                     latest_file=LatestFileOut(id=latest.id, filename=latest.filename, created_at=latest.created_at)
                     if latest is not None
                     else None,
+                    week_item_count=len(items),
+                    week_first_item=items[0] if items else None,
+                    similar_count=similar.get(c.id, 0),
                 )
             )
+
+    events = [event_out(occ, name) for occ, name in events_in_range(session, user.id, start, end, list_run)]
 
     return DashboardOut(
         today=today,
@@ -240,4 +336,6 @@ def dashboard(
         assignments=in_range,
         week=WeekOut(start=week_start_day, total=week_total, done=week_done),
         upcoming=upcoming,
+        events=events,
+        term_end=term_end,
     )

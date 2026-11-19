@@ -1148,3 +1148,69 @@ export type QualityMetrics = {
 export function getQualityMetrics(days: 7 | 30 | 90): Promise<QualityMetrics> {
   return fetchJson(`/api/metrics/quality?days=${days}`)
 }
+
+// ---- 11/19 4번 묶음: 홈 달력 일정·과목 줄 ------------------------------------------------
+// 같은 GET /api/dashboard 응답에 더해진 값(events, term_end, 과목 줄 값)을 쓰는 타입. 위 Dashboard는 그대로 둔다
+
+// 직접 넣는 넷(개인·팀플·시험·수업)과 eClass가 주는 둘(일정·공지)
+export type CalendarKind = 'personal' | 'team' | 'exam' | 'class' | 'lms_event' | 'lms_announcement'
+export type ManualCalendarKind = 'personal' | 'team' | 'exam' | 'class'
+
+export type HomeEvent = {
+  id: string
+  kind: CalendarKind
+  title: string
+  start_at: string // 이번 횟수의 시작(반복이면 그날)
+  end_at: string | null
+  all_day: boolean
+  repeat_days: number[] // 매주 반복 요일(월=0 … 일=6, 한국 시간). 비면 반복 없음
+  repeat_until: string | null // 반복 마지막 날(YYYY-MM-DD, 그날 포함)
+  series_start_at: string // 저장된 첫 시작(고치기 화면용)
+  series_end_at: string | null
+  course_id: string | null
+  course_name: string | null
+  memo: string | null
+  source: 'manual' | 'canvas'
+  html_url: string | null // eClass 일정·공지만
+  editable: boolean // 직접 넣은 일정만
+}
+
+export type CourseRow = CourseCard & {
+  week_item_count: number // 이번 주차 eClass 주차 항목 수
+  week_first_item: string | null
+  similar_count: number // 이 과목 파일이 낀 정리할 유사 파일 쌍 수
+}
+
+export type HomeDashboard = Omit<Dashboard, 'courses'> & {
+  courses: CourseRow[]
+  events: HomeEvent[]
+  term_end: string | null // 이번 학기 마지막 날(매주 반복의 기본 끝)
+}
+
+export function getHomeDashboard(start: string, end: string): Promise<HomeDashboard> {
+  return fetchJson(`/api/dashboard?start=${start}&end=${end}`)
+}
+
+export type CalendarEventInput = {
+  kind: ManualCalendarKind
+  title: string
+  start_at: string // 시간대가 붙은 ISO(화면은 +09:00)
+  end_at: string | null
+  all_day: boolean
+  repeat_days: number[]
+  repeat_until: string | null // 비우면 서버가 이번 학기 마지막 날로
+  course_id: string | null
+  memo: string | null
+}
+
+export function createCalendarEvent(body: CalendarEventInput): Promise<HomeEvent> {
+  return fetchJson('/api/calendar/events', jsonInit('POST', body))
+}
+
+export function updateCalendarEvent(id: string, body: Partial<CalendarEventInput>): Promise<HomeEvent> {
+  return fetchJson(`/api/calendar/events/${id}`, jsonInit('PATCH', body))
+}
+
+export function deleteCalendarEvent(id: string): Promise<void> {
+  return fetchJson(`/api/calendar/events/${id}`, { method: 'DELETE' })
+}

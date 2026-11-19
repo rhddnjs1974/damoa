@@ -12,8 +12,10 @@ from types import MappingProxyType
 from typing import Any
 
 from app.integrations.lms.base import (
+    LmsAnnouncement,
     LmsAssignment,
     LmsAttachment,
+    LmsCalendarEvent,
     LmsCourse,
     LmsModule,
     LmsModuleItem,
@@ -313,5 +315,42 @@ def map_todo_item(data: Mapping[str, Any]) -> LmsTodoItem:
         html_url=html_url,
         assignment=assignment,
         raw_kind=raw_kind,
+        raw=_raw(data),
+    )
+
+
+# --- 11/19 달력 일정·공지 (Canvas 공식 REST API 문서의 필드 이름. eClass 실측 전) ---------------------
+
+
+def course_id_from_context(context_code: Any) -> str | None:
+    """Canvas context_code("course_123") → "123". 과목이 아닌 문맥(user_, group_)이나 형식이 다르면 None."""
+    text = _str(context_code)
+    if text is None or not text.startswith("course_"):
+        return None
+    return to_id(text[len("course_") :])
+
+
+def map_calendar_event(data: Mapping[str, Any]) -> LmsCalendarEvent:
+    """CalendarEvent 객체 → LmsCalendarEvent. 설명(description)·장소는 쓰지 않는다(저장하지 않음)."""
+    return LmsCalendarEvent(
+        external_id=to_id(data.get("id")) or "",
+        course_external_id=course_id_from_context(data.get("context_code")),
+        title=_str(data.get("title")) or "",
+        start_at=parse_datetime(data.get("start_at")),
+        end_at=parse_datetime(data.get("end_at")),
+        all_day=_bool(data.get("all_day")),
+        html_url=_str(data.get("html_url")),
+        raw=_raw(data),
+    )
+
+
+def map_announcement(data: Mapping[str, Any]) -> LmsAnnouncement:
+    """DiscussionTopic(공지) 객체 → LmsAnnouncement. 본문(message)은 담지 않는다."""
+    return LmsAnnouncement(
+        external_id=to_id(data.get("id")) or "",
+        course_external_id=course_id_from_context(data.get("context_code")),
+        title=_str(data.get("title")) or "",
+        posted_at=parse_datetime(data.get("posted_at")) or parse_datetime(data.get("delayed_post_at")),
+        html_url=_str(data.get("html_url")),
         raw=_raw(data),
     )
