@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { getReuseMetric, type Me, type ReuseBehavior, type ReuseWindow } from '../api/client.ts'
+import QualityMetrics from './QualityMetrics.tsx'
 import ServiceMetrics from './ServiceMetrics.tsx'
 
 // 지표(11/16 결정: 관리자만, 서비스 전체 집계만. 사람별 목록은 없음). 자료 재사용률은 다모아 DB에서 계산한다
@@ -143,10 +144,8 @@ function MetricsPage({ me }: { me: Me }) {
       )}
       {/* 재사용률 아래: M2 자동 분류 수정률, M3 자료 탐색, M4 비용(11/19, 서비스 전체 집계) */}
       <ServiceMetrics days={days} />
-      {/* 나중에 들어올 자리(다른 갈래가 만드는 집계, 아직 API 없음)
-          - 유사 파일 판단 정밀도(정의는 그 갈래의 docs/similar-files.md를 따른다)
-          - AI 결과 수정률(정의는 그 갈래의 docs/ai-tools.md를 따른다)
-          같은 기간(days)을 받는 섹션 컴포넌트로 이 아래에 둔다 */}
+      {/* 판별·생성 품질: 유사 파일 오탐률, AI 결과 근거율·수정률·틀림 표시(11/19) */}
+      <QualityMetrics days={days} />
     </div>
   )
 }

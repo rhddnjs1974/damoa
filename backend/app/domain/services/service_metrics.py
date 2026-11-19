@@ -218,11 +218,35 @@ def _rank_bucket(rank: int) -> str | None:
     return None
 
 
+KEY_CHUNK = 500  # session_key IN 조건 한 번에 넣는 수(SQLite 변수 수 제한 안쪽)
+
+
+def _outside_rows_of_attempts(
+    session: Session, events: Iterable[SearchEvent], start: datetime, end: datetime
+) -> list[SearchEvent]:
+    """기간 안 행과 같은 (사용자, session_key)인데 started_at이 기간 밖인 행. 시도를 통째로 보기 위해 읽는다."""
+    keys = {(e.user_id, e.session_key) for e in events if e.session_key}
+    found: list[SearchEvent] = []
+    names = sorted({k for _, k in keys})
+    for i in range(0, len(names), KEY_CHUNK):
+        found += session.scalars(
+            sa.select(SearchEvent).where(
+                SearchEvent.session_key.in_(names[i:i + KEY_CHUNK]),
+                sa.or_(SearchEvent.started_at < start, SearchEvent.started_at >= end),
+            )
+        ).all()
+    return [e for e in found if (e.user_id, e.session_key) in keys]
+
+
 def search_metric(session: Session, start: datetime, end: datetime) -> tuple[list[SearchGroup], int, int]:
     """experiment_tag별 묶음(평소 사용이 먼저). 함께 전체 행 수와 사람 수를 돌려준다.
 
     성공: 시도 안에 success=true인 행이 하나라도 있으면. 끝 기록이 없는 시도(결과를 누르지 않고 떠남)는 실패로 센다.
     결과 0건 비율과 클릭 순위는 검색 실행(행) 단위.
+
+    기간 경계(docs/metrics.md M3): 시도는 첫 started_at이 기간 안일 때만 넣는다. 그 시도의 행은 기간 밖(시작 전이나
+    끝 뒤)에 있어도 함께 읽어 시간·성공을 계산한다. 기간 시작 전에 시작한 시도는 그 앞 기간의 시도라 뺀다.
+    행 단위 수(rows, 결과 0건, 클릭 순위, 사람 수)는 started_at이 기간 안인 행만 센다.
     """
     events = session.scalars(
         sa.select(SearchEvent).where(SearchEvent.started_at >= start, SearchEvent.started_at < end)
@@ -230,12 +254,15 @@ def search_metric(session: Session, start: datetime, end: datetime) -> tuple[lis
     by_tag: dict[str | None, list[SearchEvent]] = defaultdict(list)
     for e in events:
         by_tag[e.experiment_tag].append(e)
+    extra_by_tag: dict[str | None, list[SearchEvent]] = defaultdict(list)
+    for e in _outside_rows_of_attempts(session, events, start, end):
+        extra_by_tag[e.experiment_tag].append(e)
     groups: list[SearchGroup] = []
     for tag in sorted(by_tag, key=lambda t: (t is not None, t or "")):
         rows = by_tag[tag]
         # (사용자, 묶였는지, session_key 또는 행 번호). session_key는 화면이 만든 값이라 사용자와 함께 묶는다
         attempts: dict[tuple[uuid.UUID, bool, str], list[SearchEvent]] = defaultdict(list)
-        for r in rows:
+        for r in [*rows, *extra_by_tag[tag]]:
             key = (r.user_id, True, r.session_key) if r.session_key else (r.user_id, False, str(r.id))
             attempts[key].append(r)
         g = SearchGroup(tag=tag, rows=len(rows), users=len({r.user_id for r in rows}))
@@ -243,6 +270,8 @@ def search_metric(session: Session, start: datetime, end: datetime) -> tuple[lis
         all_ms: list[int] = []
         ok_ms: list[int] = []
         for (_, grouped, _), items in attempts.items():
+            if not _in(min(r.started_at for r in items), start, end):
+                continue  # 기간 시작 전에 시작한 시도
             g.attempts += 1
             ok = any(r.success is True for r in items)
             g.successes += ok

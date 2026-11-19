@@ -438,17 +438,24 @@ def _rate(part: int, whole: int) -> float | None:
     return round(part / whole, 3) if whole else None
 
 
-def similar_quality(session: Session, *, since: datetime) -> dict[str, Any]:
-    """since 이후 사람이 처리한 쌍으로 본 유사 파일 판별 품질(모든 사용자 합계, 사람별 목록 없음).
+def similar_quality(session: Session, *, since: datetime, until: datetime | None = None) -> dict[str, Any]:
+    """since 이후(until이 있으면 그 전까지) 사람이 처리한 쌍으로 본 유사 파일 판별 품질(모든 사용자 합계, 사람별 목록 없음).
 
     '비슷하지 않음'으로 처리한 비율을 오탐률로 본다(정리할 필요가 없는 쌍을 정리함에 올렸다는 뜻).
-    아직 열려 있는 쌍은 판단이 없어 오탐률에 넣지 않고 open으로만 센다. 관리자 API는 없다(지표 화면 연결은 따로).
+    아직 열려 있는 쌍은 판단이 없어 오탐률에 넣지 않고 open으로만 센다. 관리자 지표 화면은 /api/metrics/quality.
+
+    처리한 쌍(resolved)은 지금 상태가 '처리함'이고 resolved_at이 기간 안인 쌍이다. '다시 정리함에'(reopen)로 되돌린
+    쌍은 처리 기록이 지워지므로(resolved_at 없음) 처리한 쌍에서 빠지고 open에 들어간다. 되돌린 뒤 다시 처리하면
+    그 시각으로 다시 센다.
+    open은 기간과 상관없이 지금 정리함에 보이는 쌍 전체다(open_pairs와 같은 조건: 열려 있고 두 파일 모두
+    백업본·이전 버전이 아님, 모든 사용자 합계). 한쪽 파일이 숨어 판단할 수 없는 쌍은 넣지 않는다.
 
     반환 형식(dict):
         {
           "since": "2026-11-19T00:00:00+00:00",   # 받은 since(ISO 문자열)
-          "resolved": 12,                          # since 이후 처리한 쌍 수(resolved_at 기준)
-          "open": 3,                               # since 이후 만들어져 아직 열려 있는 쌍 수(created_at 기준)
+          "until": None,                           # 받은 until(ISO 문자열, 없으면 None)
+          "resolved": 12,                          # 기간 안에 처리한 쌍 수(resolved_at 기준)
+          "open": 3,                               # 지금 정리함에 보이는 쌍 수(기간과 상관없음)
           "by_resolution": {"overwrite": 4, "keep_both": 2, "merge": 3, "not_similar": 3},
                                                    # 처리 종류별 수. 모든 종류가 늘 들어 있고 없으면 0
           "not_similar_rate": 0.25,                # 오탐률 = not_similar / resolved. 처리한 쌍이 없으면 None
@@ -465,15 +472,24 @@ def similar_quality(session: Session, *, since: datetime) -> dict[str, Any]:
           ]
         }
     """
-    rows = session.execute(
-        sa.select(SimilarPair.kind, SimilarPair.score, SimilarPair.resolution).where(
-            SimilarPair.status == SimilarStatus.RESOLVED, SimilarPair.resolved_at >= since
-        )
-    ).all()
+    q = sa.select(SimilarPair.kind, SimilarPair.score, SimilarPair.resolution).where(
+        SimilarPair.status == SimilarStatus.RESOLVED, SimilarPair.resolved_at >= since
+    )
+    if until is not None:
+        q = q.where(SimilarPair.resolved_at < until)
+    rows = session.execute(q).all()
+    file_a = aliased(File)
+    file_b = aliased(File)
     open_count = session.scalar(
         sa.select(sa.func.count())
         .select_from(SimilarPair)
-        .where(SimilarPair.status == SimilarStatus.OPEN, SimilarPair.created_at >= since)
+        .join(file_a, file_a.id == SimilarPair.file_a_id)
+        .join(file_b, file_b.id == SimilarPair.file_b_id)
+        .where(
+            SimilarPair.status == SimilarStatus.OPEN,
+            file_a.superseded_by_id.is_(None),
+            file_b.superseded_by_id.is_(None),
+        )
     )
 
     by_resolution = {str(r): 0 for r in SimilarResolution}
@@ -498,6 +514,7 @@ def similar_quality(session: Session, *, since: datetime) -> dict[str, Any]:
         bucket["not_similar_rate"] = _rate(bucket["not_similar"], bucket["resolved"])
     return {
         "since": since.isoformat(),
+        "until": until.isoformat() if until is not None else None,
         "resolved": len(rows),
         "open": int(open_count or 0),
         "by_resolution": by_resolution,

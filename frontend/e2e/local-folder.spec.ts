@@ -50,6 +50,10 @@ function makeFolder(stamp: string): string {
     utimesSync(join(course, name), when, when)
   }
   writeFileSync(join(root, `잡동사니_${stamp}.bin`), Buffer.from([0, 1, 2, 3, stamp.length]))
+  // 수정 시각이 오늘이면 같은 계정에 오늘 올린 파일들과 가까워 '이전에 넣어 둔 내 파일' 근거(11/19)로 그 과목에 들어간다.
+  // 이 시험은 근거가 없는 파일이 '분류 안 됨'에 남는지를 보므로 다른 파일과 떨어진 날짜로 둔다
+  const old = new Date('2019-02-03T03:00:00+09:00')
+  utimesSync(join(root, `잡동사니_${stamp}.bin`), old, old)
   mkdirSync(join(root, 'node_modules'))
   writeFileSync(join(root, 'node_modules', 'skip.js'), 'x')
   return root

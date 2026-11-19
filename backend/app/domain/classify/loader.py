@@ -223,9 +223,11 @@ def load_prior_files(session: Session, user_id: uuid.UUID, files: Sequence[Batch
 
     - 직접 올린 파일 중 지금 판(옛 판·백업본 제외)이고 과목이 있는 것
     - 이번 파일과 수정 시각이 PRIOR_NEAR 이내이거나 이름 꼴(name_skeleton)이 같은 것만 돌려준다
-    - 자동 분류만 되고 아직 사용자가 손대지 않은 파일은 확신도가 BATCH_ANCHOR_CONFIDENCE 이상일 때만 쓴다.
+    - 자동 분류만 되고 아직 사용자가 손대지 않은 파일은 확신도가 BATCH_ANCHOR_CONFIDENCE 이상일 때만 신뢰한다.
       묶음·이전 파일 근거로만 넣은 파일(확신 0.4)이 다시 근거가 되어 틀린 자리가 번지지 않게 한다.
-      분류 기록이 없는 파일(과목 카드에 직접 놓음)과 사용자가 확정·고친 파일은 그대로 쓴다.
+      분류 기록이 없는 파일(과목 카드에 직접 놓음)과 사용자가 확정·고친 파일은 신뢰한다.
+      신뢰하지 못한 파일도 trusted=False로 돌려준다. 넣는 근거로는 안 쓰지만 과목이 갈렸는지 볼 때는 쓴다
+      (검토에서 찾음: 아예 빼면 다른 과목 파일이 섞인 시간대를 한 과목으로 봤다).
     """
     if not files:
         return []
@@ -268,9 +270,8 @@ def load_prior_files(session: Session, user_id: uuid.UUID, files: Sequence[Batch
             or event.decided_at is not None
             or (event.confidence is not None and event.confidence >= BATCH_ANCHOR_CONFIDENCE)
         )
-        if trusted:
-            when = r.modified_at
-            if when is not None and when.tzinfo is None:
-                when = when.replace(tzinfo=UTC)
-            out.append(PriorFile(r.filename, when, r.course_id))
+        when = r.modified_at
+        if when is not None and when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
+        out.append(PriorFile(r.filename, when, r.course_id, trusted=trusted))
     return out

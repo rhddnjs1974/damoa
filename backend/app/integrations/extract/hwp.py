@@ -6,15 +6,18 @@ HWP 5.0 파일은 OLE 복합 파일(CFB)이다. 그 안에서 두 가지만 읽�
   레코드 중 문단 글자(HWPTAG_PARA_TEXT = 67)만 UTF-16LE로 읽는다. 표·각주·머리말 안 문단도 같은 스트림에 있다.
 
 암호를 건 문서와 배포용 문서(본문이 ViewText에 암호화돼 있음)는 읽지 않는다(예외로 알리면 extract_text가 method none으로 둔다).
-이상한 파일에 멈추지 않게 파일 크기, 디렉터리 항목 수, 구역 수, 압축 해제 크기, 섹터 사슬 길이에 상한을 둔다.
+이상한 파일에 멈추지 않게 파일 크기, 디렉터리 항목 수, 구역 수, 압축 해제 크기, 섹터 사슬 길이,
+구역 원시 읽기 합계, FAT·미니 FAT 크기에 상한을 둔다. FAT·미니 FAT는 파이썬 int 리스트 대신 array('I')에 담는다.
 """
 
 from __future__ import annotations
 
 import re
 import struct
+import sys
 import zlib
-from collections.abc import Callable
+from array import array
+from collections.abc import Callable, Sequence
 
 CFB_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 HWP_SIGNATURE = b"HWP Document File"
@@ -27,6 +30,7 @@ MAX_INFLATE_BYTES = 30_000_000  # 한 파일에서 풀어 읽는 구역 합계 �
 # (합성 압축 폭탄 실측: 상한 없이 5.6초). 보통 문서는 문단 하나에 레코드 서너 개라 넉넉하다
 MAX_RECORDS = 500_000
 _U32 = struct.Struct("<I")
+_U32_CODE = "I" if array("I").itemsize == 4 else "L"  # 4바이트 부호 없는 정수 배열 형식
 
 # CFB 섹터 번호의 특수 값
 _ENDOFCHAIN = 0xFFFFFFFE
@@ -113,8 +117,11 @@ class Cfb:
         if not self.entries or self.entries[0].kind != 5:
             raise CfbError("root")
         root = self.entries[0]
-        minifat_bytes = self._chain_bytes(_u32(data, 60), self.fat, self.sector_size, self._sector, None)
-        self.minifat = _u32_list(minifat_bytes)
+        # 미니 FAT는 미니 스트림(루트 크기)의 64바이트 칸 수만큼만 쓸모가 있다. 그 뒤는 읽지 않는다(파일 전체를 미니 FAT
+        # 사슬로 만든 파일이 메모리를 키우지 않게). 정상 파일은 미니 FAT가 이보다 짧아 그대로 다 읽는다
+        minifat_limit = max(self.sector_size, -(-min(root.size, len(data)) // self.mini_size) * 4)
+        minifat_bytes = self._chain_bytes(_u32(data, 60), self.fat, self.sector_size, self._sector, minifat_limit)
+        self.minifat = _u32_array(minifat_bytes)
         self.ministream = b""
         if root.start != _ENDOFCHAIN and root.size > 0:
             self.ministream = self._chain_bytes(root.start, self.fat, self.sector_size, self._sector, root.size)[: root.size]
@@ -126,9 +133,13 @@ class Cfb:
         chunk = self.data[offset : offset + self.sector_size]
         return chunk.ljust(self.sector_size, b"\x00")
 
-    def _read_fat(self, fat_count: int, difat_start: int) -> list[int]:
+    def _read_fat(self, fat_count: int, difat_start: int) -> array[int]:
         if fat_count > self.sector_count:
             raise CfbError("fat count")
+        # 정상 파일의 FAT는 파일 안 섹터 수만큼의 칸이면 된다(FAT 섹터 하나에 sector_size/4칸). 헤더가 이보다 크게 적어도
+        # 그 뒤 FAT 섹터는 파일 밖 섹터만 설명하므로 읽지 않는다. DIFAT가 같은 섹터를 수만 번 가리키게 만든 파일이
+        # FAT를 파일 크기의 몇 배로 부풀리지 못하게 한다(합성 51MB 파일 tracemalloc 실측: 최대 615MB에서 0.9MB로)
+        fat_count = min(fat_count, -(-self.sector_count * 4 // self.sector_size) + 1)
         fat_sectors = [s for s in _u32_list(self.data[76:512]) if s <= _MAXREGSECT]
         per = self.sector_size // 4 - 1
         seen: set[int] = set()
@@ -143,10 +154,10 @@ class Cfb:
         fat_sectors = fat_sectors[:fat_count]
         if not fat_sectors:
             raise CfbError("no fat")
-        return _u32_list(b"".join(self._sector(s) for s in fat_sectors))
+        return _u32_array(b"".join(self._sector(s) for s in fat_sectors))
 
     @staticmethod
-    def _chain_bytes(start: int, table: list[int], size: int, read: Callable[[int], bytes], limit: int | None) -> bytes:
+    def _chain_bytes(start: int, table: Sequence[int], size: int, read: Callable[[int], bytes], limit: int | None) -> bytes:
         """start에서 table(FAT 또는 미니 FAT)을 따라 이어 읽는다. 고리·범위 밖 번호는 깨진 파일로 본다."""
         parts: list[bytes] = []
         total = 0
@@ -226,6 +237,15 @@ def _u32_list(raw: bytes) -> list[int]:
     return list(struct.unpack_from(f"<{count}I", raw)) if count else []
 
 
+def _u32_array(raw: bytes) -> array[int]:
+    """리틀 엔디언 u32 열을 array로. 칸마다 파이썬 int 객체를 만들지 않아 큰 FAT도 원시 크기만큼만 쓴다."""
+    out = array(_U32_CODE)
+    out.frombytes(memoryview(raw)[: len(raw) // 4 * 4])
+    if sys.byteorder == "big":
+        out.byteswap()
+    return out
+
+
 def _section_number(name: str) -> int:
     return int(name[7:])
 
@@ -257,12 +277,25 @@ def hwp_text(data: bytes, budget: int) -> tuple[str, bool]:
     chars = 0
     left = MAX_INFLATE_BYTES
     records_left = MAX_RECORDS
+    # 구역 원시 읽기 합계 상한. 정상 파일은 구역마다 다른 섹터에 있어 합이 파일 크기를 넘지 못한다.
+    # 구역 여러 개가 같은 큰 스트림을 가리키면 풀린 글자가 0이어도 읽기만으로 수십 초가 걸리던 것을 막는다
+    raw_left = len(data)
+    read_starts: set[tuple[bool, int]] = set()
     cut = len(sections) > MAX_SECTIONS
     for _, index in sections[:MAX_SECTIONS]:
-        if chars >= budget or left <= 0 or records_left <= 0:
+        if chars >= budget or left <= 0 or records_left <= 0 or raw_left <= 0:
             cut = True
             break
-        raw = cfb.stream(index, None if compressed else left)
+        entry = cfb.entries[index]
+        start = (entry.size < cfb.cutoff, entry.start)  # 미니 스트림과 일반 섹터는 번호 공간이 따로다
+        if entry.size > 0 and start in read_starts:
+            continue  # 이미 읽은 시작 섹터를 다시 가리키는 구역(정상 파일에는 없다)
+        read_starts.add(start)
+        limit = raw_left if compressed else min(left, raw_left)
+        raw = cfb.stream(index, limit)
+        raw_left -= len(raw)
+        if entry.size > limit:
+            cut = True  # 원시 읽기 상한까지만 읽었다
         if compressed:
             inflater = zlib.decompressobj(-15)
             body = inflater.decompress(raw, left)
@@ -270,8 +303,6 @@ def hwp_text(data: bytes, budget: int) -> tuple[str, bool]:
                 cut = True  # 상한까지만 풀었다(남은 레코드는 버림)
         else:
             body = raw
-            if cfb.entries[index].size > left:
-                cut = True
         left -= len(body)
         text, used = section_text(body, budget - chars, records_left)
         records_left -= used

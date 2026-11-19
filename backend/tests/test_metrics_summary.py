@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -13,21 +14,29 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_storage_dir
+from app.api.metrics import SEED_DEMO_DISPLAY_NAME
 from app.config import settings
 from app.domain.models import (
     AiUsageLog,
+    Artifact,
     ClassificationEvent,
     ClassificationMethod,
     Course,
     File,
     FileOrigin,
     Season,
+    SimilarKind,
+    SimilarPair,
+    SimilarResolution,
+    SimilarStatus,
     Source,
+    SupersedeKind,
     Term,
     User,
     utcnow,
 )
 from app.domain.services.metrics import decide_classification, finish_search, log_event, record_classification, start_search
+from app.domain.services import service_metrics
 from app.domain.services.service_metrics import month_bounds, period_bounds, service_summary
 from app.domain.services.uploads import LOCAL_FOLDER_TAG
 from app.main import app as fastapi_app
@@ -186,6 +195,39 @@ def test_search_without_usual_rows_still_has_a_usual_group(session: Session, use
     assert [g.tag for g in groups] == [None] and groups[0].success_rate is None and groups[0].median_ms is None
 
 
+def test_search_attempt_belongs_to_the_period_its_first_search_started_in(session: Session, user: User) -> None:
+    """시도는 첫 검색이 기간 안일 때만 넣고, 그 시도의 기간 밖 행까지 읽어 시간·성공을 잰다(docs/metrics.md M3)."""
+    start, end = period_bounds(7, NOW)
+    other = _other_user(session, "b")
+
+    def search(u: User, at: datetime, key: str, *, click: int | None = None, end_after: float) -> None:
+        e = start_search(session, user_id=u.id, query="q", result_count=3, session_key=key, started_at=at)
+        finish_search(session, e, clicked_kind="FILE" if click else None, clicked_id=uuid.uuid4() if click else None,
+                      clicked_rank=click, ended_at=at + timedelta(seconds=end_after))
+
+    # 기간 시작(한국 0시) 3분 전에 시작해 시작 1분 뒤에 찾은 시도: 앞 기간의 시도
+    search(user, start - timedelta(minutes=3), "early", end_after=5)
+    search(user, start + timedelta(minutes=1), "early", click=1, end_after=60)
+    # 기간 끝 1분 전에 시작해 끝 1분 뒤에 찾은 시도: 이 기간의 시도, 끝 뒤 행까지 읽는다
+    search(user, end - timedelta(minutes=1), "late", end_after=5)
+    search(user, end + timedelta(minutes=1), "late", click=2, end_after=60)
+    # 다른 사람의 같은 session_key(기간 밖)는 남의 시도라 끌어오지 않는다
+    search(other, end + timedelta(minutes=5), "late", click=1, end_after=600)
+    session.commit()
+
+    s = service_summary(session, 7, now=NOW)
+    usual = s.search_groups[0]
+    # 행 단위 수는 기간 안 행만(early 둘째 행, late 첫 행)
+    assert (s.search_rows, usual.rows, usual.users) == (2, 2, 1)
+    assert (usual.attempts, usual.successes, usual.timed_attempts) == (1, 1, 1)
+    assert usual.median_ms == 180000  # late: 끝 1분 전 시작 ~ 끝 2분 뒤
+    assert {r.rank: r.clicks for r in usual.ranks}["1"] == 1  # 클릭 순위도 행 단위(early 둘째 행)
+
+    # 앞 기간에서는 early가 통째로 들어간다: 시작 3분 전 ~ 시작 2분 뒤
+    before = service_summary(session, 7, now=NOW - timedelta(days=7)).search_groups[0]
+    assert (before.attempts, before.successes, before.median_ms, before.rows) == (1, 1, 300000, 1)
+
+
 def test_cost_excludes_reservations_and_counts_unknown_prices(session: Session, world: dict[str, User]) -> None:
     s = service_summary(session, 7, now=NOW)
     p = s.cost_period
@@ -256,3 +298,71 @@ def test_summary_counts_reserved_rows_out_of_active_users(session: Session, user
     session.commit()
     p = service_summary(session, 7).cost_period
     assert (p.calls, p.active_users, p.cost_per_active_user) == (0, 0, None)
+
+
+def test_quality_api_is_admin_only_and_combines_similar_and_ai(
+    api: TestClient, anon_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """11/19: 유사 파일 판별 품질과 AI 결과 품질을 한 번에(서비스 전체, 사람별 목록 없음)."""
+    assert api.get("/api/metrics/quality").status_code == 403
+    monkeypatch.setattr(settings, "ADMIN_EMAILS", TEST_EMAIL)
+    body = api.get("/api/metrics/quality", params={"days": 30}).json()
+    assert body["days"] == 30
+    assert body["similar"]["resolved"] == 0 and body["similar"]["not_similar_rate"] is None
+    assert set(body["ai"]["tools"]) == {"vocab", "flowchart", "mindmap", "summary", "quiz", "compare"}
+    assert body["ai"]["total"]["artifacts"] == 0
+    assert api.get("/api/metrics/quality?days=5").status_code == 422
+    anon_client.cookies.clear()
+    assert anon_client.get("/api/metrics/quality").status_code == 401
+
+
+def test_quality_api_uses_the_korean_date_period_and_leaves_out_the_demo_account(
+    api: TestClient, session: Session, user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """품질도 재사용률·summary와 같은 기간(오늘 포함 한국 날짜 N일). AI 결과 품질은 시연 계정을 뺀다."""
+    monkeypatch.setattr(settings, "ADMIN_EMAILS", TEST_EMAIL)
+    monkeypatch.setattr(service_metrics, "utcnow", lambda: NOW)
+    start, end = period_bounds(7, NOW)
+    assert start == datetime(2026, 11, 12, 15, tzinfo=UTC)  # 한국 11/13 0시
+    eve, midnight = start - timedelta(minutes=1), start  # 한국 11/12 23:59, 11/13 00:00
+    demo = _other_user(session, "demo")
+    demo.display_name = SEED_DEMO_DISPLAY_NAME
+    mine, theirs = _course(session, user, "q"), _course(session, demo, "d")
+
+    def artifact(u: User, course: Course, at: datetime) -> None:
+        session.add(Artifact(user_id=u.id, kind="VOCAB", course_id=course.id, title="t", content={"tool": "vocab"},
+                             created_at=at))
+
+    artifact(user, mine, eve)  # 전날 23:59(한국): 빠진다
+    artifact(user, mine, midnight)  # 당일 0시(한국): 들어간다
+    artifact(demo, theirs, midnight + timedelta(hours=1))  # 시연 계정: 빠진다
+
+    f = [_file(session, user, f"쌍{i}.txt") for i in range(8)]
+
+    def pair(a: File, b: File, **kw: object) -> None:
+        session.add(SimilarPair(user_id=user.id, file_a_id=a.id, file_b_id=b.id, kind=SimilarKind.SIMILAR, score=0.5,
+                                **kw))
+
+    done = {"status": SimilarStatus.RESOLVED, "resolution": SimilarResolution.NOT_SIMILAR}
+    pair(f[0], f[1], resolved_at=eve, **done)  # 전날 23:59에 처리: 빠진다
+    pair(f[2], f[3], resolved_at=midnight, **done)  # 당일 0시에 처리: 들어간다
+    pair(f[4], f[5], created_at=NOW - timedelta(days=60))  # 기간 전에 생겨 지금 열린 쌍: open에 든다
+    f[7].superseded_by_id, f[7].supersede_kind = f[6].id, SupersedeKind.BACKUP
+    pair(f[6], f[7])  # 한쪽이 백업본이라 정리함에 안 보이는 쌍: open에서 빠진다
+    session.commit()
+
+    body = api.get("/api/metrics/quality", params={"days": 7}).json()
+    assert (body["start"], body["end"]) == (start.isoformat(), end.isoformat())
+    assert body["similar"]["resolved"] == 1 and body["similar"]["open"] == 1
+    assert body["ai"]["total"]["artifacts"] == 1
+    assert (body["ai"]["since"], body["ai"]["until"]) == (start.isoformat(), end.isoformat())
+
+
+def test_seed_demo_display_name_matches_the_backend_copy() -> None:
+    """백엔드는 scripts를 가져올 수 없어 시연 계정 표시 이름을 따로 둔다. 둘이 같아야 시연 계정이 빠진다."""
+    scripts = Path(__file__).resolve().parents[2] / "scripts"
+    if str(scripts) not in sys.path:
+        sys.path.insert(0, str(scripts))
+    import seed_demo
+
+    assert seed_demo.DEMO_DISPLAY_NAME == SEED_DEMO_DISPLAY_NAME

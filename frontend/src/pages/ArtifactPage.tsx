@@ -47,6 +47,18 @@ type ItemReview = {
 const ReviewContext = createContext<ItemReview | null>(null)
 
 // 항목 하나의 근거 확인 결과와 '틀림' 버튼. 사용자가 직접 고친 항목은 AI 결과가 아니므로 보이지 않는다
+// 처음 결과의 항목 키(예: cards.2, nodes.7)로 그 항목의 짧은 이름(고치거나 뺀 항목의 틀림 표시 목록용)
+function itemLabel(data: unknown, key: string): string {
+  const [name, idx] = key.split('.')
+  const list = (data as Record<string, unknown> | null)?.[name]
+  if (!Array.isArray(list)) return key
+  const item: unknown = name === 'nodes' ? list.find((n: { id?: number } | null) => String(n?.id) === idx) : list[Number(idx)]
+  if (typeof item === 'string') return item.slice(0, 40)
+  const o = (item ?? {}) as Record<string, unknown>
+  const text = ['term', 'text', 'heading', 'sentence', 'question', 'concept', 'point', 'lecture'].map((f) => o[f]).find((v) => typeof v === 'string' && v)
+  return typeof text === 'string' ? text.slice(0, 40) : key
+}
+
 function ItemCheck({ k }: { k: string }) {
   const r = useContext(ReviewContext)
   if (!r) return null
@@ -350,6 +362,12 @@ function MindView({ data, editing, save }: { data: MindData; editing: boolean; s
 
 function SummaryView({ data, editing, save }: { data: SummaryData; editing: boolean; save: SaveData }) {
   const [rows, setRows] = useState(data.sections.map((s) => ({ heading: s.heading, text: s.points.join('\n') })))
+  // 손대지 않은 주제는 처음 그대로 보낸다(앞뒤 공백·빈 줄 정리 때문에 '바뀜'으로 세지 않게)
+  const toSection = (r: { heading: string; text: string }, i: number) => {
+    const o = data.sections[i]
+    if (o && r.heading === o.heading && r.text === o.points.join('\n')) return o
+    return { heading: r.heading.trim(), points: r.text.split('\n').map((x) => x.trim()).filter(Boolean) }
+  }
   if (editing) {
     return (
       <div className="art-edit">
@@ -364,7 +382,7 @@ function SummaryView({ data, editing, save }: { data: SummaryData; editing: bool
           className="primary"
           disabled={rows.some((r) => !r.heading.trim() || !r.text.trim())}
           onClick={() =>
-            save({ ...data, sections: rows.map((r) => ({ heading: r.heading.trim(), points: r.text.split('\n').map((x) => x.trim()).filter(Boolean) })) })
+            save({ ...data, sections: rows.map(toSection) })
           }
         >
           저장
@@ -593,8 +611,13 @@ function ArtifactView({ a }: { a: ArtifactItem }) {
     flag: (key, wrong) => flag.mutate({ key, wrong }),
     busy: flag.isPending,
   }
-  const flagCount = Object.keys(quality.flags ?? {}).length
+  // 틀림 표시를 지금 보이는 항목에 이어진 것과 고치거나 뺀 항목에 남은 것으로 나눈다(남은 것은 아래 목록에서 지운다)
+  const shownOrig = review?.origin ? new Set(Object.values(review.origin)) : null
+  const flagKeys = Object.keys(quality.flags ?? {})
+  const flagCount = flagKeys.filter((k) => !shownOrig || shownOrig.has(k)).length
+  const hiddenFlags = shownOrig ? flagKeys.filter((k) => !shownOrig.has(k)) : []
   const edit = quality.original ? review?.edit : undefined
+  const moved = edit?.moved ?? 0
   const onAttempt = (total: number, correct: number) => attempt.mutate({ total, correct })
   const data = a.content.data
   const saveData: SaveData = (d) => save.mutate({ data: d })
@@ -659,8 +682,8 @@ function ArtifactView({ a }: { a: ArtifactItem }) {
           </summary>
           <p className="muted">
             AI를 다시 부르지 않고 규칙으로 맞춰 본 결과입니다. 항목의 핵심 글(용어, 정답, 노드 이름 등)이 넣은 자료 본문에 있는지를
-            띄어쓰기·대소문자·문장부호·조사를 무시하고 찾았습니다. 짧은 말은 통째로 있거나 핵심어가 모두 있어야, 긴 글(뜻, 단계 등)은
-            핵심어의 절반 이상이 있어야 찾음입니다. 찾음이 내용이 맞다는 뜻은 아니고, 못 찾음은 자료의 말을 바꿔 썼거나 자료에 없는
+            띄어쓰기·대소문자·문장부호·조사를 무시하고 찾았습니다. 영문·숫자는 낱말이 똑같아야 하고, 짧은 말은 한 글자 낱말까지
+            핵심어가 모두 있어야, 긴 글(뜻, 단계 등)은 핵심어의 절반 이상이 있어야 찾음입니다. 찾음이 내용이 맞다는 뜻은 아니고, 못 찾음은 자료의 말을 바꿔 썼거나 자료에 없는
             내용일 수 있습니다. 틀린 항목은 '틀림'을 눌러 주세요.
           </p>
         </details>
@@ -669,7 +692,24 @@ function ArtifactView({ a }: { a: ArtifactItem }) {
       {edit && edit.items > 0 && (
         <p className="muted no-print">
           처음 결과와 비교: 항목 {edit.items}개 중 바뀜 {edit.changed}개, 지움 {edit.removed}개{edit.added > 0 && `, 더함 ${edit.added}개`}
+          {moved > 0 && `, 위 노드만 옮김 ${moved}개`}
         </p>
+      )}
+      {hiddenFlags.length > 0 && (
+        <details className="no-print hidden-flags">
+          <summary className="muted">고치거나 뺀 항목의 틀림 표시 {hiddenFlags.length}개</summary>
+          <p className="muted">AI가 처음 만든 항목에 남은 표시입니다. 잘못 누른 표시라면 지워 주세요.</p>
+          <ul>
+            {hiddenFlags.map((k) => (
+              <li key={k}>
+                {itemLabel(quality.original?.data ?? data, k)}{' '}
+                <button type="button" className="link-button" disabled={flag.isPending} onClick={() => flag.mutate({ key: k, wrong: false })}>
+                  표시 지우기
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {(save.error ?? saveTitle.error ?? flag.error) && (
         <p className="status status-error">{(save.error ?? saveTitle.error ?? flag.error)?.message}</p>

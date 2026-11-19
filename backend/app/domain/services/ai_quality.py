@@ -3,7 +3,8 @@
 1층 근거 확인(ground): 산출물을 만들 때 항목마다 핵심 글이 고른 자료 본문에 있는지 규칙으로 맞춰 본다.
 2층 사용자 수정(align, edit_stats): 처음 고쳐 저장할 때 원래 생성 결과를 content.original에 한 번 보관하고,
     항목 단위로 그대로·바뀜·지움·더함을 센다. 항목마다 '틀림' 표시(content.flags)를 둘 수 있다.
-집계(ai_quality): 도구별 산출물 수, 평균 근거율, 고친 산출물 비율, 항목 수정률, 틀림 표시 수. 사람별 목록은 없다.
+집계(ai_quality): 도구별 산출물 수(지운 것 포함), 평균 근거율, 고친 산출물 비율, 항목 수정률, 틀림 표시 수.
+    사람별 목록은 없다. 지운 산출물은 지울 때 남긴 품질 요약(quality_summary, 사람 칸 없음)으로 센다.
 3층(사람이 직접 채점)은 6번 묶음.
 
 항목 키(item_keys): 도구 결과(content.data) 안의 목록 칸 이름과 순서 번호. 마인드맵만 노드 번호(id)를 쓴다
@@ -12,6 +13,7 @@
 
 from __future__ import annotations
 
+import bisect
 import difflib
 import json
 import re
@@ -19,15 +21,16 @@ import unicodedata
 import uuid
 from collections.abc import Collection
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from app.domain.models import Artifact
+from app.domain.models import Artifact, EventLog
 
 __all__ = [
+    "DELETED_EVENT",
     "GROUNDING_RULE",
     "Alignment",
     "ai_quality",
@@ -35,24 +38,30 @@ __all__ = [
     "edit_stats",
     "ground",
     "item_keys",
+    "legacy_edited",
     "original_data",
+    "quality_summary",
 ]
 
-GROUNDING_RULE = 1  # 규칙을 바꾸면 올린다(예전 결과와 섞어 평균내지 않게)
+# 규칙을 바꾸면 올린다. 집계(ai_quality)는 지금 규칙 번호로 확인한 근거율만 평균낸다(예전 결과와 섞지 않게).
+# 2(11/19 검토): 영문·숫자는 낱말 단위, 짧은 말의 한 글자 낱말도 맞춤, 공백을 넘는 부분 일치는 한글 낱말 경계에서만
+GROUNDING_RULE = 2
 TOOL_KEYS = ("vocab", "flowchart", "mindmap", "summary", "quiz", "compare")
+DELETED_EVENT = "artifact.deleted"  # 지운 산출물의 품질 요약(사람 칸 없음). quality_summary 참고
 
 # ---------------------------------------------------------------------------
 # 글 정규화
 # ---------------------------------------------------------------------------
 
 # 낱말 끝에서 떼는 조사·어미(긴 것부터 하나만, 떼고 남는 글자가 2자 이상일 때만)
-_ENDINGS = tuple(sorted({
+_ENDING_SET = frozenset({
     "으로써", "으로서", "에서는", "에서도", "에게서", "이라는", "이라고", "이므로", "하므로",
     "에서", "으로", "에게", "까지", "부터", "보다", "처럼", "마다", "이며", "이고", "이다", "이나",
     "하는", "하고", "하여", "해서", "한다", "된다", "되는", "되어", "라는", "라고", "에는", "에도",
-    "와는", "과는", "들은", "들이", "들을", "들의",
+    "와는", "과는", "들은", "들이", "들을", "들의", "하다", "되다",
     "은", "는", "이", "가", "을", "를", "의", "에", "로", "와", "과", "도", "만", "다", "인", "한", "된", "며", "고", "들",
-}, key=len, reverse=True))
+})
+_ENDINGS = tuple(sorted(_ENDING_SET, key=len, reverse=True))
 # 핵심어로 치지 않는 말(떼고 난 뒤 기준)
 _STOPWORDS = frozenset({
     "것", "수", "등", "및", "때", "중", "더", "또는", "그리고", "하지만", "그러나", "있는", "있다", "없다", "없는",
@@ -60,14 +69,15 @@ _STOPWORDS = frozenset({
     "시작", "끝", "종료", "the", "an", "of", "to", "and", "or", "is", "are", "in", "on", "for", "by", "with",
     "start", "end",
 })
-_WORD = re.compile(r"\w+")
-_HANGUL = re.compile(r"[가-힣]")
-SHORT_TOKENS = 3  # 핵심어가 이 수 이하면 '짧은 말', 넘으면 '긴 글'
+# 낱말 덩어리: 영문·숫자, 한글, 그 밖의 글자를 서로 나눈다('3개' → '3'·'개', 'LIFO는' → 'lifo'·'는')
+_CHUNK = re.compile(r"[a-z0-9]+|[가-힣]+|[^\W_a-z0-9가-힣]+")
+_HANGUL_WORD = re.compile(r"[가-힣]+")
+SHORT_TOKENS = 3  # 핵심어(2자 이상)가 이 수 이하면 '짧은 말', 넘으면 '긴 글'
 LONG_OVERLAP = 0.5  # 긴 글은 핵심어 중 이 비율 이상이 자료에 있으면 찾음
 
 
 def _nfkc(text: str) -> str:
-    return unicodedata.normalize("NFKC", text or "").lower()
+    return unicodedata.normalize("NFKC", text or "").lower().replace("_", " ")
 
 
 def squash(text: str) -> str:
@@ -75,56 +85,140 @@ def squash(text: str) -> str:
     return re.sub(r"[\W_]+", "", _nfkc(text))
 
 
+def _chunks(text: str) -> list[str]:
+    return _CHUNK.findall(_nfkc(text))
+
+
 def _stem(token: str) -> str:
-    if _HANGUL.search(token):
+    if _HANGUL_WORD.fullmatch(token):
         for end in _ENDINGS:
             if token.endswith(end) and len(token) - len(end) >= 2:
                 return token[: -len(end)]
     return token
 
 
-def core_tokens(text: str) -> list[str]:
-    """핵심어: 낱말로 나누고 조사·어미를 하나 뗀 뒤, 2자 미만과 흔한 말을 뺀 것(순서 유지, 겹침 제거)."""
-    out: list[str] = []
-    for raw in _WORD.findall(_nfkc(text).replace("_", " ")):
-        t = _stem(raw)
-        if len(t) >= 2 and t not in _STOPWORDS and t not in out:
-            out.append(t)
+def _heads(word: str) -> set[str]:
+    """자료 낱말의 머리: 낱말 그대로와 끝의 조사·어미 하나를 뗀 것(한 글자만 남아도). '힙을' → {'힙을', '힙'}."""
+    out = {word, _stem(word)}
+    if _HANGUL_WORD.fullmatch(word):
+        out |= {word[: -len(e)] for e in _ENDINGS if word.endswith(e) and len(word) > len(e)}
     return out
+
+
+def _content_words(text: str) -> list[tuple[str, str]]:
+    """낱말 덩어리 중 조사·어미만으로 된 것('는', '하는')과 흔한 말을 뺀 것. (조사를 뗀 꼴, 원래 꼴), 순서 유지."""
+    out: list[tuple[str, str]] = []
+    for raw in _chunks(text):
+        if raw in _ENDING_SET or raw in _STOPWORDS:
+            continue
+        t = _stem(raw)
+        if t not in _STOPWORDS:
+            out.append((t, raw))
+    return out
+
+
+def _token_forms(text: str, *, short: bool = False) -> dict[str, set[str]]:
+    """핵심어(조사를 뗀 꼴) → 그 핵심어의 원래 꼴들. short의 뜻은 core_tokens."""
+    out: dict[str, set[str]] = {}
+    for t, raw in _content_words(text):
+        if short or len(t) >= 2:
+            out.setdefault(t, set()).add(raw)
+    return out
+
+
+def core_tokens(text: str, *, short: bool = False) -> list[str]:
+    """핵심어: 낱말로 나누고 조사·어미를 하나 뗀 뒤 흔한 말을 뺀 것(순서 유지, 겹침 제거).
+
+    short=False(분류·긴 글)면 2자 미만을 버리고, short=True(짧은 말)면 한 글자 낱말('힙', 'B', '3')도 남긴다.
+    """
+    return list(_token_forms(text, short=short))
 
 
 @dataclass
 class _Source:
-    squashed: str
-    tokens: frozenset[str]
+    """맞춰 볼 자료 본문을 한 번만 정리해 둔 것."""
+
+    words: frozenset[str]  # 영문·숫자·기타 낱말과 한글 낱말의 머리(_heads). 낱말 단위 비교용
+    hangul: str  # 한글 낱말을 '|'로 이은 것. 한 낱말 안의 부분 일치용('구조' ⊂ '자료구조')
+    run: str  # 공백만 사이에 둔 한글 낱말을 붙여 이은 것(다른 글자가 끼면 '|'로 끊음). 낱말을 넘는 일치용
+    starts: frozenset[int]  # run 안에서 낱말이 시작하는 자리
+    ends: list[int]  # run 안에서 낱말이 끝나는 자리(오름차순)
 
     @classmethod
     def of(cls, text: str) -> _Source:
-        words = _WORD.findall(_nfkc(text).replace("_", " "))
-        return cls(squash(text), frozenset(words) | frozenset(_stem(w) for w in words))
+        norm = _nfkc(text)
+        others: set[str] = set()
+        hangul: dict[str, None] = {}
+        run: list[str] = []
+        starts: list[int] = []
+        ends: list[int] = []
+        pos = 0
+        prev_end = None
+        for m in _CHUNK.finditer(norm):
+            w = m.group()
+            if not ("가" <= w[0] <= "힣"):  # 덩어리는 한 종류 글자로만 되어 있다
+                others.add(w)
+                prev_end = None
+                continue
+            hangul[w] = None
+            if prev_end is None or not norm[prev_end:m.start()].isspace():
+                run.append("|")
+                pos += 1
+            starts.append(pos)
+            run.append(w)
+            pos += len(w)
+            ends.append(pos)
+            prev_end = m.end()
+        words = set(others)
+        for w in hangul:
+            words |= _heads(w)
+        return cls(frozenset(words), "|".join(hangul), "".join(run), frozenset(starts), ends)
+
+    def has(self, token: str) -> bool:
+        """핵심어 하나가 자료에 있는가.
+
+        - 영문·숫자·기타 글자: 자료의 낱말과 똑같아야('ROM'은 'from'에 걸리지 않음). 자료의 '3개'는 '3'으로 본다.
+        - 한글 한 글자: 자료 낱말의 머리와 똑같아야('힙'은 '힙을'에서 찾고 '힙스터'에서는 찾지 않음).
+        - 한글 2자 이상: 자료의 한 낱말 안에 들어 있거나, 낱말 처음에서 시작해 공백을 넘어 이어지고
+          낱말 끝(또는 조사·어미 바로 앞)에서 끝나야 한다('시간복잡도'는 '시간 복잡도는'에서 찾고,
+          '이진'은 '이 진행'에서 찾지 않음).
+        """
+        if not _HANGUL_WORD.fullmatch(token):
+            return token in self.words
+        if len(token) == 1:
+            return token in self.words
+        if token in self.hangul:
+            return True
+        i = self.run.find(token)
+        while i != -1:
+            j = i + len(token)
+            if i in self.starts:
+                end = self.ends[bisect.bisect_left(self.ends, j)]  # 마지막 글자가 든 낱말의 끝
+                if j == end or self.run[j:end] in _ENDING_SET:
+                    return True
+            i = self.run.find(token, i + 1)
+        return False
 
 
 def found_in(text: str, src: _Source) -> bool | None:
-    """text의 핵심 글이 자료에 있는가. 확인할 글이 없으면 None(근거율 계산에서 뺀다).
+    """text의 핵심 글이 자료에 있는가. 확인할 글이 없으면 None(근거율 계산에서 뺀다). 규칙 번호 GROUNDING_RULE.
 
-    - 흔한 말만 있으면('시작', '끝' 등) 확인하지 않는다(None).
-    - 짧은 말(핵심어 3개 이하: 용어·정답·노드 이름 등): 공백·문장부호를 지운 글이 자료에 통째로 있거나,
-      핵심어가 모두 자료에 있으면 찾음. 영문·숫자로만 된 2자 이하 한 낱말(예: 'I')은 자료의 낱말과 똑같아야 찾음.
-    - 긴 글(핵심어 4개 이상: 뜻·단계·강조점 등): 핵심어의 절반 이상이 자료에 있으면 찾음.
-    핵심어가 자료에 '있다'는 것은 조사를 뗀 핵심어가 공백을 지운 자료 글 안에 들어 있다는 뜻이다.
+    - 흔한 말이나 조사만 있으면('시작', '끝' 등) 확인하지 않는다(None).
+    - 짧은 말(2자 이상 핵심어가 3개 이하: 용어·정답·노드 이름 등): 한 글자 낱말까지 포함한 핵심어가
+      모두 자료에 있어야 찾음('B-트리'는 'b'와 '트리'가 모두 있어야, '2-3 트리'는 '2'·'3'·'트리').
+    - 긴 글(2자 이상 핵심어 4개 이상: 뜻·단계·강조점 등): 그 핵심어의 절반 이상이 자료에 있으면 찾음.
+    핵심어가 자료에 '있다'의 뜻은 _Source.has.
     """
-    whole = squash(text)
-    words = [_stem(w) for w in _WORD.findall(_nfkc(text).replace("_", " "))]
-    if not whole or all(w in _STOPWORDS for w in words):
+    if not _content_words(text):
         return None  # 확인할 글이 없음(빈 글, '시작'·'끝' 같은 말만)
-    tokens = core_tokens(text)
+
+    def has(t: str, raws: set[str]) -> bool:  # 조사를 뗀 꼴이나 원래 꼴('시간복잡도'는 '도'를 떼면 '시간복잡')
+        return src.has(t) or any(src.has(r) for r in raws if r != t)
+
+    tokens = _token_forms(text)
     if len(tokens) <= SHORT_TOKENS:
-        if len(whole) <= 2 and whole.isascii() and len(words) == 1:  # 'O(1)'처럼 낱말이 여럿이면 통째로 찾기
-            return whole in src.tokens
-        if whole in src.squashed:
-            return True
-        return bool(tokens) and all(t in src.squashed for t in tokens)
-    hits = sum(1 for t in tokens if t in src.squashed)
+        return all(has(t, raws) for t, raws in _token_forms(text, short=True).items())
+    hits = sum(1 for t, raws in tokens.items() if has(t, raws))
     return hits / len(tokens) >= LONG_OVERLAP
 
 
@@ -145,7 +239,7 @@ def ground(tool_key: str, data: dict[str, Any], source_text: str, note_text: str
     """도구 결과(data)의 항목마다 핵심 글이 자료에 있는지. content.grounding에 그대로 저장한다.
 
     source_text: 고른 자료 본문을 이은 것(교차분석은 강의안 쪽), note_text: 교차분석의 '내 필기' 쪽.
-    반환: {"rule": 1, "items": {항목 키: true/false}, "checked": 확인한 항목 수, "found": 찾은 수,
+    반환: {"rule": GROUNDING_RULE, "items": {항목 키: true/false}, "checked": 확인한 항목 수, "found": 찾은 수,
            "rate": found/checked(소수 셋째 자리, 확인한 항목이 없으면 None)}.
     확인할 핵심 글이 없는 항목(예: 순서도의 '시작')은 items에 넣지 않는다.
     """
@@ -241,6 +335,7 @@ class Alignment:
     changed: list[str] = field(default_factory=list)  # 처음 항목 키(내용이 바뀜)
     removed: list[str] = field(default_factory=list)  # 처음 항목 키(지워짐)
     added: list[str] = field(default_factory=list)  # 지금 항목 키(새로 더함)
+    moved: list[str] = field(default_factory=list)  # 처음 항목 키(마인드맵: 글은 그대로, 위 노드만 바뀜. origin에도 있음)
     total: int = 0  # 처음 결과의 항목 수
 
 
@@ -251,7 +346,8 @@ def _sig(item: Any) -> str:
 def align(tool_key: str, original: dict[str, Any] | None, current: dict[str, Any] | None) -> Alignment:
     """항목 맞추기. 목록은 순서를 지키는 가장 긴 일치(difflib)로 맞추고, 같은 자리에서 바뀐 것은 '바뀜',
     짝이 없는 처음 항목은 '지움', 짝이 없는 지금 항목은 '더함'. 마인드맵은 노드 번호로 맞춘다
-    (번호가 같고 글·위 노드가 같으면 그대로, 다르면 바뀜).
+    (번호가 같고 글이 같으면 그대로, 글이 다르면 바뀜). 마인드맵에서 글은 같고 위 노드만 바뀐 것
+    (예: 화면의 '빼기'가 뺀 노드의 아이를 가운데로 옮김)은 그대로로 보고 moved에 따로 적는다.
     """
     out = Alignment()
     for name in _LISTS.get(tool_key, ()):
@@ -264,8 +360,10 @@ def align(tool_key: str, original: dict[str, Any] | None, current: dict[str, Any
                 m = after.get(nid)
                 if m is None:
                     out.removed.append(f"nodes.{nid}")
-                elif (m.get("text"), m.get("parent")) == (n.get("text"), n.get("parent")):
+                elif m.get("text") == n.get("text"):
                     out.origin[f"nodes.{nid}"] = f"nodes.{nid}"
+                    if m.get("parent") != n.get("parent"):
+                        out.moved.append(f"nodes.{nid}")
                 else:
                     out.changed.append(f"nodes.{nid}")
             out.added += [f"nodes.{nid}" for nid in after if nid not in before]
@@ -283,11 +381,19 @@ def align(tool_key: str, original: dict[str, Any] | None, current: dict[str, Any
     return out
 
 
+def legacy_edited(content: dict[str, Any] | None) -> bool:
+    """11/19 이전에 고친 산출물: 고친 표시는 있는데 처음 결과(original)가 보관되지 않아 AI가 만든 항목을 모름."""
+    content = content or {}
+    return bool(content.get("edited")) and not isinstance(content.get("original"), dict)
+
+
 def edit_stats(tool_key: str, content: dict[str, Any] | None) -> dict[str, Any]:
     """산출물 하나의 수정 정도. 반환: {"items": 처음 항목 수, "changed", "removed", "added",
+    "moved": 마인드맵에서 글은 그대로이고 위 노드만 바뀐 수(수정률에 넣지 않음),
     "edit_rate": (changed + removed) / items(항목이 없으면 None), "known": 처음 결과가 보관돼 비교할 수 있는지}.
 
-    고친 적이 없으면 모두 0(known=True). 11/19 이전에 고친 산출물은 처음 결과가 없어 known=False이고 0으로 센다.
+    고친 적이 없으면 모두 0(known=True). 11/19 이전에 고친 산출물(legacy_edited)은 처음 결과가 없어
+    known=False이고 0으로 센다. 이런 산출물은 다시 고쳐 저장해도 처음 결과를 새로 만들지 않는다(산출물 API).
     """
     content = content or {}
     has_original = isinstance(content.get("original"), dict)
@@ -295,10 +401,10 @@ def edit_stats(tool_key: str, content: dict[str, Any] | None) -> dict[str, Any]:
     al = align(tool_key, original_data(content), current)
     if not has_original:
         al = Alignment(total=al.total)
-    known = has_original or not content.get("edited")
+    known = not legacy_edited(content)
     rate = round((len(al.changed) + len(al.removed)) / al.total, 3) if al.total else None
     return {"items": al.total, "changed": len(al.changed), "removed": len(al.removed), "added": len(al.added),
-            "edit_rate": rate, "known": known}
+            "moved": len(al.moved), "edit_rate": rate, "known": known}
 
 
 # ---------------------------------------------------------------------------
@@ -306,19 +412,76 @@ def edit_stats(tool_key: str, content: dict[str, Any] | None) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def quality_summary(content: dict[str, Any] | None, created_at: datetime) -> dict[str, Any] | None:
+    """산출물 하나의 품질 요약(사람 정보·글 없음). 집계에 쓰고, 산출물을 지울 때 event_logs(DELETED_EVENT,
+    user_id 없음)의 props로 그대로 남긴다. AI 도구 결과가 아니거나 시연 합성(content.synthetic)이면 None.
+
+    {"tool", "created_at": 만든 시각(UTC, 시 단위로 자름: 만든 기록과 짝짓기 어렵게),
+     "grounding": {"rule", "checked", "found", "rate"} 또는 None, "edited": 내용을 고쳐 저장했는지,
+     "edit": {"items", "changed", "removed", "added", "known"}, "flags": 틀림 표시 수}
+    """
+    content = content if isinstance(content, dict) else {}
+    tool = content.get("tool")
+    if tool not in TOOL_KEYS or content.get("synthetic"):
+        return None
+    g = content.get("grounding")
+    grounding = None
+    if isinstance(g, dict) and g.get("rate") is not None:
+        grounding = {"rule": g.get("rule"), "checked": int(g.get("checked") or 0), "found": int(g.get("found") or 0),
+                     "rate": float(g["rate"])}
+    stats = edit_stats(tool, content)
+    flags = content.get("flags")
+    hour = created_at.replace(minute=0, second=0, microsecond=0)
+    return {"tool": tool, "created_at": hour.isoformat(), "grounding": grounding, "edited": bool(content.get("edited")),
+            "edit": {k: stats[k] for k in ("items", "changed", "removed", "added", "known")},
+            "flags": len(flags) if isinstance(flags, dict) else 0}
+
+
 def _blank_row() -> dict[str, Any]:
-    return {"artifacts": 0, "grounded_artifacts": 0, "avg_grounding_rate": None, "grounding_checked": 0,
-            "grounding_found": 0, "edited_artifacts": 0, "edited_ratio": None, "items": 0, "changed_items": 0,
-            "removed_items": 0, "added_items": 0, "item_edit_rate": None, "flagged_items": 0, "flagged_artifacts": 0,
-            "_rates": []}
+    return {"artifacts": 0, "deleted_artifacts": 0, "grounded_artifacts": 0, "avg_grounding_rate": None,
+            "grounding_checked": 0, "grounding_found": 0, "edited_artifacts": 0, "edited_ratio": None, "items": 0,
+            "changed_items": 0, "removed_items": 0, "added_items": 0, "item_edit_rate": None, "flagged_items": 0,
+            "flagged_artifacts": 0, "_rates": []}
+
+
+def _add(row: dict[str, Any], s: dict[str, Any]) -> None:
+    row["artifacts"] += 1
+    g = s.get("grounding")
+    if isinstance(g, dict) and g.get("rule") == GROUNDING_RULE and g.get("rate") is not None:
+        row["grounded_artifacts"] += 1
+        row["_rates"].append(float(g["rate"]))
+        row["grounding_checked"] += int(g.get("checked") or 0)
+        row["grounding_found"] += int(g.get("found") or 0)
+    if s.get("edited"):
+        row["edited_artifacts"] += 1
+    e = s.get("edit") or {}
+    if e.get("known"):
+        row["items"] += int(e.get("items") or 0)
+        row["changed_items"] += int(e.get("changed") or 0)
+        row["removed_items"] += int(e.get("removed") or 0)
+        row["added_items"] += int(e.get("added") or 0)
+    flags = int(s.get("flags") or 0)
+    if flags:
+        row["flagged_items"] += flags
+        row["flagged_artifacts"] += 1
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def ai_quality(session: Session, *, since: datetime, until: datetime | None = None,
                exclude_user_ids: Collection[uuid.UUID] = ()) -> dict[str, Any]:
-    """AI 산출물 품질 집계(서비스 전체, 사람별 목록 없음). LLM을 부르지 않는다. 관리자 API는 아직 없다.
+    """AI 산출물 품질 집계(서비스 전체, 사람별 목록 없음). LLM을 부르지 않는다.
+    관리자 지표 API(GET /api/metrics/quality의 "ai")가 그대로 내보낸다.
 
     대상: since 이후(until이 있으면 그 전까지) 만든 산출물 중 AI 도구 결과(content.tool이 있는 것).
-    exclude_user_ids: 팀 계정 등 셈에서 뺄 사용자(6번 묶음에서 파일럿 참가자 구분과 함께 쓸 자리).
+    - 지운 산출물도 센다: 지울 때 남긴 품질 요약(event_logs의 DELETED_EVENT, quality_summary 꼴)을
+      만든 시각(시 단위) 기준으로 더한다. 그 기록에는 사람 칸이 없어 exclude_user_ids로 뺄 수 없다.
+      이 기록을 남기기 전(11/19 검토 반영 전)에 지운 것과, 과목·계정을 지울 때 함께 지워진 것은 빠진다.
+    - 시연 합성 산출물(content.synthetic, scripts/seed_demo.py)은 뺀다.
+    - 근거율은 지금 규칙 번호(GROUNDING_RULE)로 확인한 것만 평균낸다(예전 규칙의 결과는 근거율 없음으로 본다).
+    exclude_user_ids: 팀 계정 등 셈에서 뺄 사용자(남아 있는 산출물에만 적용).
 
     반환 형식:
         {
@@ -327,11 +490,12 @@ def ai_quality(session: Session, *, since: datetime, until: datetime | None = No
           "total": 줄(6개 도구를 합친 것),
         }
         줄 = {
-          "artifacts": 산출물 수,
-          "grounded_artifacts": 근거율이 있는 산출물 수(11/19 이후 만든 것 중 확인할 항목이 있던 것),
+          "artifacts": 산출물 수(지운 것 포함),
+          "deleted_artifacts": 그중 지운 산출물 수(화면 QualityMetrics에 '지운 것 N개'로 함께 보일 필드),
+          "grounded_artifacts": 근거율이 있는 산출물 수(지금 규칙으로 확인한 것 중 확인할 항목이 있던 것),
           "avg_grounding_rate": 산출물별 근거율의 평균(소수 셋째 자리, 없으면 None),
           "grounding_checked": 근거를 확인한 항목 수 합, "grounding_found": 그중 자료에서 찾은 수,
-          "edited_artifacts": 내용을 고쳐 저장한 산출물 수(제목만 바꾼 것은 아님),
+          "edited_artifacts": 내용을 고쳐 저장한 산출물 수(제목만 바꾼 것, 내용이 같은 저장은 아님),
           "edited_ratio": edited_artifacts / artifacts(없으면 None),
           "items": 처음 결과의 항목 수 합(비교할 수 있는 산출물만: 안 고친 것 + 처음 결과가 보관된 것),
           "changed_items": 바뀐 항목 수, "removed_items": 지운 항목 수, "added_items": 더한 항목 수,
@@ -339,37 +503,31 @@ def ai_quality(session: Session, *, since: datetime, until: datetime | None = No
           "flagged_items": '틀림' 표시된 항목 수, "flagged_artifacts": 틀림 표시가 하나라도 있는 산출물 수,
         }
     """
-    q = sa.select(Artifact.content).where(Artifact.created_at >= since)
+    q = sa.select(Artifact.content, Artifact.created_at).where(Artifact.created_at >= since)
     if until is not None:
         q = q.where(Artifact.created_at < until)
     if exclude_user_ids:
         q = q.where(Artifact.user_id.not_in(list(exclude_user_ids)))
     rows = {t: _blank_row() for t in TOOL_KEYS}
-    for content in session.scalars(q):
-        content = content if isinstance(content, dict) else {}
-        tool = content.get("tool")
-        if tool not in rows:
+    for content, created_at in session.execute(q):
+        s = quality_summary(content, created_at)
+        if s is not None:
+            _add(rows[s["tool"]], s)
+    # 지운 산출물: 지운 시각은 만든 시각보다 늦으므로 since 이후에 남은 기록만 읽고, 만든 시각으로 다시 거른다
+    lo, hi = _aware(since), _aware(until) if until is not None else None
+    deleted = sa.select(EventLog.props).where(EventLog.name == DELETED_EVENT, EventLog.created_at >= since)
+    for props in session.scalars(deleted):
+        if not isinstance(props, dict) or props.get("tool") not in rows:
             continue
-        row = rows[tool]
-        row["artifacts"] += 1
-        g = content.get("grounding")
-        if isinstance(g, dict) and g.get("rate") is not None:
-            row["grounded_artifacts"] += 1
-            row["_rates"].append(float(g["rate"]))
-            row["grounding_checked"] += int(g.get("checked") or 0)
-            row["grounding_found"] += int(g.get("found") or 0)
-        if content.get("edited"):
-            row["edited_artifacts"] += 1
-        stats = edit_stats(tool, content)
-        if stats["known"]:
-            row["items"] += stats["items"]
-            row["changed_items"] += stats["changed"]
-            row["removed_items"] += stats["removed"]
-            row["added_items"] += stats["added"]
-        flags = content.get("flags")
-        if isinstance(flags, dict) and flags:
-            row["flagged_items"] += len(flags)
-            row["flagged_artifacts"] += 1
+        try:
+            made = _aware(datetime.fromisoformat(str(props.get("created_at"))))
+        except ValueError:
+            continue
+        if made < lo or (hi is not None and made >= hi):
+            continue
+        row = rows[props["tool"]]
+        _add(row, props)
+        row["deleted_artifacts"] += 1
 
     total = _blank_row()
     for row in rows.values():

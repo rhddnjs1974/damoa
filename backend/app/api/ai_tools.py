@@ -25,7 +25,15 @@ from app.api.deps import get_current_user
 from app.config import settings
 from app.db import get_session
 from app.domain.models import Artifact, Course, QuizAttempt, QuizMethod, Term, User, utcnow
-from app.domain.services.ai_quality import align, edit_stats, item_keys, original_data
+from app.domain.services.ai_quality import (
+    DELETED_EVENT,
+    align,
+    edit_stats,
+    item_keys,
+    legacy_edited,
+    original_data,
+    quality_summary,
+)
 from app.domain.services.ai_tools import (
     MAX_INPUT_CHARS,
     TOOLS,
@@ -139,8 +147,9 @@ class ArtifactOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     attempts: list[dict[str, Any]] = []
-    # 정확도 검증(11/19): origin = 지금 항목 키 → 그대로 남은 처음 항목 키(고친 적이 없으면 None, 키가 같음),
-    # edit = 처음 결과와 비교한 수정 정도(ai_quality.edit_stats). 근거 확인·틀림 표시는 처음 항목 키 기준
+    # 정확도 검증(11/19): origin = 지금 항목 키 → 그대로 남은 처음 항목 키(고친 적이 없으면 None, 키가 같음.
+    # 11/19 이전에 고친 산출물은 AI가 만든 항목을 몰라 빈 사전), edit = 처음 결과와 비교한 수정 정도
+    # (ai_quality.edit_stats). 근거 확인·틀림 표시는 처음 항목 키 기준
     review: dict[str, Any] = {}
 
 
@@ -152,6 +161,8 @@ def _review(a: Artifact) -> dict[str, Any]:
     origin = None
     if isinstance(content.get("original"), dict):
         origin = align(tool, original_data(content), content.get("data")).origin
+    elif legacy_edited(content):
+        origin = {}  # 처음 결과가 없어 지금 항목 중 어느 것이 AI 결과인지 모른다(근거·틀림 버튼을 숨김)
     return {"origin": origin, "edit": edit_stats(tool, content)}
 
 
@@ -222,6 +233,19 @@ class ArtifactPatch(BaseModel):
     data: dict[str, Any] | None = None  # 사용자가 고친 결과(도구의 결과 꼴과 같아야 함)
 
 
+def _normalized(tool: Any, data: Any) -> dict[str, Any] | None:
+    """저장된 data를 PATCH와 같은 방식으로 정리한 것(같은 내용인지 견줄 때). 형식이 맞지 않으면 None."""
+    if not isinstance(data, dict):
+        return None
+    try:
+        out = tool.out.model_validate(data).model_dump()
+    except ValidationError:
+        return None
+    if tool.key == "flowchart":
+        out["steps"] = clean_flow(out["steps"])
+    return out
+
+
 @router.patch("/artifacts/{artifact_id}", response_model=ArtifactOut)
 def patch_artifact(artifact_id: uuid.UUID, body: ArtifactPatch, session: Session = Depends(get_session),
                    user: User = Depends(get_current_user)) -> ArtifactOut:
@@ -243,12 +267,15 @@ def patch_artifact(artifact_id: uuid.UUID, body: ArtifactPatch, session: Session
             raise HTTPException(status_code=400, detail={"message": "마인드맵을 저장할 수 없습니다: " + ", ".join(problems)})
         if tool.key == "flowchart":
             data["steps"] = clean_flow(data["steps"])
-        if "original" not in content and isinstance(content.get("data"), dict):
-            # 처음 고쳐 저장할 때 AI가 만든 결과를 한 번만 보관(정확도 검증 2층: 항목별로 바뀐·지운 비율)
-            content["original"] = {"data": content["data"], "saved_at": utcnow().isoformat()}
-        content["data"] = data
-        content["edited"] = True
-        a.content = content
+        if data != _normalized(tool, content.get("data")):
+            # 내용이 같은 저장(체크를 그대로 두고 저장 등)은 고친 것으로 치지 않는다(edited·original 그대로)
+            if "original" not in content and not content.get("edited") and isinstance(content.get("data"), dict):
+                # 처음 고쳐 저장할 때 AI가 만든 결과를 한 번만 보관(정확도 검증 2층: 항목별로 바뀐·지운 비율).
+                # 11/19 이전에 이미 고친 산출물(edited, original 없음)은 지금 data가 사용자 판이라 보관하지 않는다
+                content["original"] = {"data": content["data"], "saved_at": utcnow().isoformat()}
+            content["data"] = data
+            content["edited"] = True
+            a.content = content
     session.commit()
     return _artifact_out(session, a, with_attempts=True)
 
@@ -256,7 +283,12 @@ def patch_artifact(artifact_id: uuid.UUID, body: ArtifactPatch, session: Session
 @router.delete("/artifacts/{artifact_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_artifact(artifact_id: uuid.UUID, session: Session = Depends(get_session),
                     user: User = Depends(get_current_user)) -> Response:
-    session.delete(_own_artifact(session, user, artifact_id))
+    a = _own_artifact(session, user, artifact_id)
+    # 지운 산출물도 품질 집계에 남게 품질 요약만 남긴다(사람 칸·제목·내용 없음, 만든 시각은 시 단위). ai_quality 참고
+    summary = quality_summary(a.content, a.created_at)
+    if summary is not None:
+        log_event(session, DELETED_EVENT, user_id=None, props=summary)
+    session.delete(a)
     session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -269,13 +301,19 @@ class FlagIn(BaseModel):
 @router.post("/artifacts/{artifact_id}/flags", response_model=ArtifactOut)
 def flag_item(artifact_id: uuid.UUID, body: FlagIn, session: Session = Depends(get_session),
               user: User = Depends(get_current_user)) -> ArtifactOut:
-    """AI가 만든 항목 하나에 '틀림' 표시(정확도 검증 2층). 내용은 바꾸지 않고 고친 표시(edited)도 남기지 않는다."""
+    """AI가 만든 항목 하나에 '틀림' 표시(정확도 검증 2층). 내용은 바꾸지 않고 고친 표시(edited)도 남기지 않는다.
+
+    이미 있는 표시를 지우는 것(wrong=False)은 늘 된다(고치거나 뺀 항목에 남은 표시도 화면에서 지울 수 있게).
+    11/19 이전에 고친 산출물은 AI가 만든 항목을 몰라 새 표시를 받지 않는다.
+    """
     a = _own_artifact(session, user, artifact_id)
     content = dict(a.content or {})
     tool = content.get("tool")
-    if tool not in TOOLS or body.key not in item_keys(tool, original_data(content)):
-        raise HTTPException(status_code=400, detail={"message": "표시할 항목이 없습니다"})
     flags = dict(content.get("flags") or {})
+    clearing = not body.wrong and body.key in flags
+    if not clearing and (tool not in TOOLS or legacy_edited(content)
+                         or body.key not in item_keys(tool, original_data(content))):
+        raise HTTPException(status_code=400, detail={"message": "표시할 항목이 없습니다"})
     if body.wrong:
         flags.setdefault(body.key, utcnow().isoformat())
     else:

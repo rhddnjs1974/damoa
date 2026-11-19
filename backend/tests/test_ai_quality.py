@@ -15,8 +15,12 @@ from typing import Any
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.domain.models import Artifact, User
+import sqlalchemy as sa
+
+from app.domain.models import Artifact, EventLog, User
 from app.domain.services.ai_quality import (
+    DELETED_EVENT,
+    GROUNDING_RULE,
     _Source,
     ai_quality,
     align,
@@ -67,7 +71,7 @@ def test_ground_checks_the_key_text_of_each_tool() -> None:
                        {"term": "큐", "definition": "먼저 넣은 것을 먼저 꺼내는 자료구조로 대기열에 쓴다", "example": ""}]}
     g = ground("vocab", vocab, NOTE)
     assert g["items"] == {"cards.0": True, "cards.1": False, "cards.2": False}  # 2: 용어는 있지만 뜻의 핵심어가 없음
-    assert (g["checked"], g["found"], g["rate"], g["rule"]) == (3, 1, 0.333, 1)
+    assert (g["checked"], g["found"], g["rate"], g["rule"]) == (3, 1, 0.333, GROUNDING_RULE) and GROUNDING_RULE == 2
 
     flow = {"steps": [{"text": "시작", "kind": "start", "no": ""}, {"text": "스택에 넣는다", "kind": "process", "no": ""},
                       {"text": "끝", "kind": "end", "no": ""}]}
@@ -104,7 +108,7 @@ def test_generate_stores_grounding_against_the_chosen_sources(
                 keys=[f"file:{course['note'].id}", f"assignment:{course['assignment'].id}"])
     assert both["content"]["grounding"]["items"]["cards.1"] is True
     assert both["review"] == {"origin": None, "edit": {"items": 2, "changed": 0, "removed": 0, "added": 0,
-                                                       "edit_rate": 0.0, "known": True}}
+                                                       "moved": 0, "edit_rate": 0.0, "known": True}}
     # 교차분석: 강의안 쪽과 필기 쪽을 따로 본다
     cmp_ = _gen(client, course, llm, "compare",
                 {"missing": [{"concept": "덱", "lecture_point": "", "why": ""}], "covered": [{"concept": "덱", "note": ""}],
@@ -129,14 +133,16 @@ def test_first_edit_keeps_the_original_once_and_counts_item_changes(
     assert res["content"]["original"]["data"]["cards"] == cards and res["content"]["edited"] is True
     assert res["content"]["grounding"] == art["content"]["grounding"]  # 근거 확인은 처음 결과 그대로
     assert res["review"]["origin"] == {"cards.0": "cards.0"}  # 0번만 그대로
-    assert res["review"]["edit"] == {"items": 3, "changed": 1, "removed": 1, "added": 0, "edit_rate": 0.667, "known": True}
+    assert res["review"]["edit"] == {"items": 3, "changed": 1, "removed": 1, "added": 0, "moved": 0, "edit_rate": 0.667,
+                                     "known": True}
 
     # 두 번째 저장: 처음 결과는 덮어쓰지 않는다. 앞 카드를 지우면 뒤 카드는 자리만 옮겨도 '그대로'
     second = {"cards": [cards[1], cards[2], {"term": "덱", "definition": "양쪽", "example": ""}], "note": ""}
     res = client.patch(f"/api/artifacts/{art['id']}", json={"data": second}).json()
     assert res["content"]["original"]["data"]["cards"] == cards
     assert res["review"]["origin"] == {"cards.0": "cards.1", "cards.1": "cards.2"}
-    assert res["review"]["edit"] == {"items": 3, "changed": 0, "removed": 1, "added": 1, "edit_rate": 0.333, "known": True}
+    assert res["review"]["edit"] == {"items": 3, "changed": 0, "removed": 1, "added": 1, "moved": 0, "edit_rate": 0.333,
+                                     "known": True}
 
 
 def test_flowchart_and_mindmap_edits_keep_existing_checks(
@@ -244,7 +250,7 @@ def test_ai_quality_summarizes_per_tool_without_people(
 
     q = ai_quality(session, since=start, exclude_user_ids=[other.id])
     v = q["tools"]["vocab"]
-    assert v == {"artifacts": 3, "grounded_artifacts": 2, "avg_grounding_rate": 0.75, "grounding_checked": 3,
+    assert v == {"artifacts": 3, "deleted_artifacts": 0, "grounded_artifacts": 2, "avg_grounding_rate": 0.75, "grounding_checked": 3,
                  "grounding_found": 2, "edited_artifacts": 2, "edited_ratio": 0.667, "items": 3, "changed_items": 0,
                  "removed_items": 1, "added_items": 0, "item_edit_rate": 0.333, "flagged_items": 1, "flagged_artifacts": 1}
     assert q["tools"]["summary"]["artifacts"] == 1 and q["tools"]["summary"]["avg_grounding_rate"] is None
@@ -255,3 +261,155 @@ def test_ai_quality_summarizes_per_tool_without_people(
     # 팀 계정을 빼지 않으면 들어간다
     assert ai_quality(session, since=start)["tools"]["vocab"]["artifacts"] == 4
     assert ai_quality(session, since=start, until=start)["total"]["artifacts"] == 0
+
+
+# ---------- 11/19 검토 반영 ----------
+
+
+def test_rule_2_matches_words_not_letters() -> None:
+    """검토 9: 영문은 낱말 단위, 짧은 말의 한 글자 낱말도 맞춤, 공백을 넘는 일치는 한글 낱말 경계에서만."""
+    cases = [
+        ("ROM", "Data is loaded from disk", False), ("RAM", "This program runs", False),
+        ("set", "Press reset now", False), ("tree", "Walk down the street", False),
+        ("RAM", "RAM is fast", True),
+        ("B-트리", "트리는 자료구조다", False), ("B-트리", "B 트리는 균형 트리다", True),
+        ("2-3 트리", "트리는 자료구조다", False), ("A* 탐색", "너비 우선 탐색", False),
+        ("힙", "정렬은 데이터 구조를 이용한다", False), ("힙", "힙은 완전 이진 트리다", True),
+        ("힙", "힙스터", False),  # 한 글자는 낱말의 머리와 똑같아야
+        ("이진 트리", "이 진행 과정에서 트리를 만든다", False),  # 낱말을 넘는 부분 일치 막음
+        ("3", "노드가 3개 있다", True),  # 숫자 뒤 한글 단위를 뗌
+        ("정렬하다", "배열을 정렬한다", True),
+        ("시간복잡도", "시간 복잡도는 O(1)이다.", True), ("자료구조", "이것은 자료 구조의 하나", True),
+        ("O(1)", "시간 복잡도는 O(1)이다.", True),
+    ]
+    for text, source, want in cases:
+        assert found_in(text, _Source.of(source)) is want, (text, source)
+    assert core_tokens("B-트리", short=True) == ["b", "트리"] and core_tokens("B-트리") == ["트리"]
+    # 빈칸 정답 '3'은 자료의 '3개'에서 찾는다
+    quiz = {"blanks": [{"sentence": "노드는 ____개", "answer": "3"}], "questions": []}
+    assert ground("quiz", quiz, "노드가 3개 있다")["items"] == {"blanks.0": True}
+
+
+def test_legacy_edited_artifact_never_gets_an_original(
+    client: TestClient, session: Session, user: User, course: dict[str, Any]  # noqa: F811
+) -> None:
+    """검토 7: 11/19 이전에 고친 산출물(edited, original 없음)은 다시 고쳐도 사용자 판을 처음 결과로 보관하지 않는다."""
+    cards = [{"term": "스택", "definition": "LIFO", "example": ""}, {"term": "큐", "definition": "FIFO", "example": ""}]
+    old = Artifact(user_id=user.id, kind="VOCAB", course_id=course["course"].id, title="예전에 고친 단어장",
+                   content={"version": 1, "tool": "vocab", "data": {"cards": cards, "note": ""}, "edited": True,
+                            "flags": {"cards.0": "2026-11-19T00:00:00+00:00"}})
+    session.add(old)
+    session.commit()
+    changed = {"cards": [cards[0], {**cards[1], "definition": "선입선출"}], "note": ""}
+    res = client.patch(f"/api/artifacts/{old.id}", json={"data": changed}).json()
+    assert "original" not in res["content"] and res["content"]["edited"] is True
+    assert res["review"]["edit"]["known"] is False and res["review"]["edit"]["changed"] == 0
+    assert res["review"]["origin"] == {}  # AI가 만든 항목을 몰라 근거·틀림 버튼을 숨긴다
+    url = f"/api/artifacts/{old.id}/flags"
+    assert client.post(url, json={"key": "cards.1"}).status_code == 400  # 새 표시는 받지 않음
+    assert client.post(url, json={"key": "cards.0", "wrong": False}).json()["content"]["flags"] == {}  # 남은 표시는 지움
+    v = ai_quality(session, since=datetime.now(UTC) - timedelta(days=1))["tools"]["vocab"]
+    assert (v["artifacts"], v["edited_artifacts"], v["items"]) == (1, 1, 0)  # 항목 수정 계산에서 빠짐
+
+
+def test_mindmap_moved_children_stay_the_same(
+    client: TestClient, course: dict[str, Any], llm: FakeLlmClient  # noqa: F811
+) -> None:
+    """검토 10: 노드를 빼서 아이가 가운데로 옮겨져도 글이 같으면 그대로(근거·틀림 표시 유지), 옮김은 따로 센다."""
+    nodes = [{"id": 1, "parent": 0, "text": "자료구조"}, {"id": 2, "parent": 1, "text": "스택"},
+             {"id": 3, "parent": 1, "text": "큐"}, {"id": 4, "parent": 1, "text": "덱"}]
+    after = [{**n, "parent": 0} for n in nodes[1:]]  # 화면의 '빼기'와 같은 결과
+    al = align("mindmap", {"nodes": nodes}, {"nodes": after})
+    assert al.origin == {"nodes.2": "nodes.2", "nodes.3": "nodes.3", "nodes.4": "nodes.4"}
+    assert (al.changed, al.removed, al.moved) == ([], ["nodes.1"], ["nodes.2", "nodes.3", "nodes.4"])
+    mind = _gen(client, course, llm, "mindmap", {"title": "자료구조", "nodes": nodes, "note": ""})
+    res = client.patch(f"/api/artifacts/{mind['id']}", json={"data": {"title": "자료구조", "nodes": after, "note": ""}}).json()
+    assert res["review"]["edit"] == {"items": 4, "changed": 0, "removed": 1, "added": 0, "moved": 3, "edit_rate": 0.25,
+                                     "known": True}
+    assert set(res["review"]["origin"]) == {"nodes.2", "nodes.3", "nodes.4"}
+    # 글이 바뀌면 위 노드가 같아도 바뀜
+    al = align("mindmap", {"nodes": nodes}, {"nodes": [nodes[0], {**nodes[1], "text": "스택(LIFO)"}, *nodes[2:]]})
+    assert al.changed == ["nodes.2"] and al.moved == []
+
+
+def test_saving_the_same_content_is_not_an_edit(
+    client: TestClient, course: dict[str, Any], llm: FakeLlmClient  # noqa: F811
+) -> None:
+    """검토 11: 정리한 새 data가 지금 data와 같으면 edited·original을 건드리지 않는다."""
+    quiz = {"blanks": [{"sentence": "스택은 ____ 구조", "answer": "LIFO", "explanation": ""}],
+            "questions": [{"question": "FIFO는?", "choices": ["스택", "큐"], "answer_index": 1, "explanation": ""}], "note": ""}
+    art = _gen(client, course, llm, "quiz", quiz)
+    res = client.patch(f"/api/artifacts/{art['id']}", json={"data": art["content"]["data"], "title": "새 제목"}).json()
+    assert res["title"] == "새 제목" and res["content"]["edited"] is False and "original" not in res["content"]
+    steps = [{"text": "시작", "kind": "start", "no": ""}, {"text": "스택에 넣는다", "kind": "process", "no": ""},
+             {"text": "끝", "kind": "end", "no": ""}]
+    flow = _gen(client, course, llm, "flowchart", {"title": "넣기", "steps": steps, "note": ""})
+    same = {**flow["content"]["data"], "steps": [{k: v for k, v in s.items() if k != "no"} for s in steps]}  # 정리하면 같음
+    res = client.patch(f"/api/artifacts/{flow['id']}", json={"data": same}).json()
+    assert res["content"]["edited"] is False and "original" not in res["content"]
+    res = client.patch(f"/api/artifacts/{art['id']}", json={"data": {**quiz, "questions": []}}).json()
+    assert res["content"]["edited"] is True and res["content"]["original"]["data"]["questions"] == quiz["questions"]
+
+
+def test_flags_left_on_edited_items_can_be_cleared(
+    client: TestClient, course: dict[str, Any], llm: FakeLlmClient  # noqa: F811
+) -> None:
+    """검토 12: 틀림 표시를 한 뒤 그 항목을 고치거나 빼도 표시는 처음 키로 남고(집계에 셈), 지울 수 있다."""
+    cards = [{"term": t, "definition": d, "example": ""} for t, d in (("스택", "LIFO 구조"), ("큐", "FIFO 구조"), ("힙", "트리"))]
+    art = _gen(client, course, llm, "vocab", {"cards": cards, "note": ""})
+    url = f"/api/artifacts/{art['id']}/flags"
+    client.post(url, json={"key": "cards.1"})
+    client.post(url, json={"key": "cards.2"})
+    res = client.patch(f"/api/artifacts/{art['id']}",
+                       json={"data": {"cards": [cards[0], {**cards[1], "definition": "선입선출"}], "note": ""}}).json()
+    assert set(res["content"]["flags"]) == {"cards.1", "cards.2"}
+    assert "cards.1" not in res["review"]["origin"].values()  # 화면에서는 항목 옆 버튼이 없어 따로 목록으로 보인다
+    res = client.post(url, json={"key": "cards.2", "wrong": False}).json()
+    assert set(res["content"]["flags"]) == {"cards.1"}
+
+
+def test_deleted_artifacts_stay_in_quality_without_people(
+    client: TestClient, session: Session, user: User, course: dict[str, Any], llm: FakeLlmClient  # noqa: F811
+) -> None:
+    """검토 3·13: 지운 산출물은 사람 칸 없는 품질 요약으로 남아 집계에 들고, 지운 수를 따로 보인다."""
+    since = datetime.now(UTC) - timedelta(days=1)
+    cards = [{"term": "스택", "definition": "LIFO 구조", "example": ""}, {"term": "힙", "definition": "트리", "example": ""}]
+    _gen(client, course, llm, "vocab", {"cards": cards, "note": ""})
+    gone = _gen(client, course, llm, "vocab", {"cards": cards, "note": ""})
+    client.post(f"/api/artifacts/{gone['id']}/flags", json={"key": "cards.1"})
+    client.patch(f"/api/artifacts/{gone['id']}", json={"data": {"cards": cards[:1], "note": ""}})
+    before = ai_quality(session, since=since)["tools"]["vocab"]
+    assert client.delete(f"/api/artifacts/{gone['id']}").status_code == 204
+    event = session.scalars(sa.select(EventLog).where(EventLog.name == DELETED_EVENT)).one()
+    assert event.user_id is None
+    assert set(event.props) == {"tool", "created_at", "grounding", "edited", "edit", "flags"}
+    dumped = json.dumps(event.props, ensure_ascii=False)
+    assert gone["title"] not in dumped and "스택" not in dumped and gone["id"] not in dumped
+    assert event.props["created_at"].endswith(":00:00+00:00")  # 시 단위
+    after = ai_quality(session, since=since)["tools"]["vocab"]
+    assert after == {**before, "deleted_artifacts": 1}  # 지워도 숫자가 그대로
+    assert (after["artifacts"], after["flagged_items"], after["removed_items"], after["grounded_artifacts"]) == (2, 1, 1, 2)
+    # 기간 밖(만든 시각 기준)이면 빠진다
+    later = ai_quality(session, since=datetime.now(UTC) + timedelta(hours=2))["tools"]["vocab"]
+    assert later["artifacts"] == 0 and later["deleted_artifacts"] == 0
+    # 도구 결과가 아닌 산출물은 남기지 않는다
+    plain = Artifact(user_id=user.id, kind="VOCAB", course_id=course["course"].id, title="도구 아님", content={})
+    session.add(plain)
+    session.commit()
+    assert client.delete(f"/api/artifacts/{plain.id}").status_code == 204
+    assert session.scalar(sa.select(sa.func.count()).select_from(EventLog).where(EventLog.name == DELETED_EVENT)) == 1
+
+
+def test_quality_skips_synthetic_and_old_rule_results(session: Session, user: User, course: dict[str, Any]) -> None:  # noqa: F811
+    """검토 8: 시연 합성 산출물(content.synthetic)은 빼고, 예전 규칙 번호의 근거율은 평균에 넣지 않는다."""
+    cards = [{"term": "스택", "definition": "LIFO", "example": ""}]
+    session.add_all([
+        Artifact(user_id=user.id, kind="VOCAB", course_id=course["course"].id, title="합성",
+                 content={"tool": "vocab", "data": {"cards": cards}, "edited": False, "synthetic": True}),
+        Artifact(user_id=user.id, kind="VOCAB", course_id=course["course"].id, title="규칙 1",
+                 content={"tool": "vocab", "data": {"cards": cards}, "edited": False,
+                          "grounding": {"rule": 1, "rate": 1.0, "checked": 1, "found": 1}}),
+    ])
+    session.commit()
+    v = ai_quality(session, since=datetime.now(UTC) - timedelta(days=1))["tools"]["vocab"]
+    assert (v["artifacts"], v["grounded_artifacts"], v["avg_grounding_rate"], v["items"]) == (1, 0, None, 1)

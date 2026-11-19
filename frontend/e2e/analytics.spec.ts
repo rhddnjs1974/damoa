@@ -137,6 +137,10 @@ test('지표 화면은 관리자만 보고, 서비스 전체 재사용률을 보
   await expect(page.getByRole('heading', { name: '자료 탐색(M3)' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '비용(M4)' })).toBeVisible()
   await expect(page.getByRole('row', { name: /평소 사용/ })).toBeVisible()
+  // 판별·생성 품질(유사 파일 오탐률, AI 결과 근거율·수정률)
+  await expect(page.getByRole('heading', { name: '유사 파일 판별(정리함)' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'AI 결과 품질' })).toBeVisible()
+  await expect(page.getByRole('row', { name: /합계/ })).toBeVisible()
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/metrics.png`, fullPage: true })
 })
 
@@ -147,6 +151,7 @@ test('관리자가 아니면 지표 메뉴가 없고 API는 403', async ({ page 
   await expect(page.getByRole('link', { name: '지표' })).toHaveCount(0)
   expect((await page.request.get('/api/metrics/reuse')).status()).toBe(403)
   expect((await page.request.get('/api/metrics/summary')).status()).toBe(403)
+  expect((await page.request.get('/api/metrics/quality')).status()).toBe(403)
   await page.goto('/metrics')
   await expect(page.getByText('관리자만 볼 수 있습니다.')).toBeVisible()
 })

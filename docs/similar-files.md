@@ -84,11 +84,12 @@
 
 판별 기준(겹침 0.45, 이름 조건 0.25)은 11/16 최재원 한 사람의 파일로 정했다. 다른 사람 파일에서도 맞는지 두 가지로 본다.
 
-### 사용 중 오탐률: `similar_quality(session, *, since)`
+### 사용 중 오탐률: `similar_quality(session, *, since, until=None)`
 
-`backend/app/domain/services/similar_files.py`. since 이후 사람이 처리한 쌍(resolved_at 기준, 모든 사용자 합계)에서 "비슷하지 않음"의 비율을 오탐률로 본다. 사람별 목록은 없다. 관리자 API와 지표 화면 연결은 아직 없다(함수와 시험만).
+`backend/app/domain/services/similar_files.py`. since 이후(until이 있으면 그 전까지) 사람이 처리한 쌍(resolved_at 기준, 모든 사용자 합계)에서 "비슷하지 않음"의 비율을 오탐률로 본다. 사람별 목록은 없다. 관리자 지표 화면은 `GET /api/metrics/quality`가 재사용률과 같은 기간(오늘 포함 한국 날짜 N일)으로 부른다(`docs/metrics.md` '판별·생성 품질').
 
-- `resolved`: 처리한 쌍 수, `open`: since 이후 만들어져 아직 열린 쌍 수(판단이 없어 오탐률에 안 넣음)
+- `resolved`: 기간 안에 처리한 쌍 수. '다시 정리함에'로 되돌린 쌍은 처리 기록이 지워져 빠지고, 다시 처리하면 그 시각으로 센다
+- `open`: 지금 열린 쌍 수. 기간과 상관없이 지금 정리함에 보이는 쌍(`open_pairs`와 같은 조건: 열려 있고 두 파일 모두 백업본·이전 버전이 아님)만 센다. 한쪽이 숨어 판단할 수 없는 쌍은 넣지 않는다. 판단이 없어 오탐률에 안 넣음
 - `by_resolution`: 처리 종류별 수(overwrite / keep_both / merge / not_similar, 없으면 0)
 - `not_similar_rate`: not_similar / resolved(처리한 쌍이 없으면 None)
 - `by_kind`: 쌍 종류(same 내용이 똑같음 / similar 본문 겹침 / name 이름이 같음)마다 resolved, not_similar, not_similar_rate

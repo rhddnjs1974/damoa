@@ -167,6 +167,27 @@ def test_gaps_count_only_missing_regular_semesters(user: User) -> None:
     assert [g.missing for g in find_gaps([tm(2021, Season.SPRING), tm(2022, Season.SPRING)])] == [1]
 
 
+def test_gap_year_is_the_year_of_its_first_missing_semester(user: User) -> None:
+    """빈 기간의 연도 묶음은 앞뒤 학기가 아니라 첫 빠진 학기의 연도로 정한다(11/19 검토 18)."""
+
+    def tm(y: int, s: Season) -> Term:
+        term = _term(user, f"{y}-{s}", y, s, None)
+        term.id = uuid.uuid4()
+        return term
+
+    def years(*terms: Term) -> list[tuple[str, int]]:
+        return [(g.from_label, g.from_year) for g in find_gaps(list(terms))]
+
+    # 2학기 휴학: 2023-1 → (2023년 2학기) → 2024-1. 빈 기간은 2023년
+    assert years(tm(2023, Season.SPRING), tm(2024, Season.SPRING)) == [("2023년 2학기", 2023)]
+    # 1학기 휴학: 2023-2 → (2024년 1학기) → 2024-2. 빈 기간은 2024년
+    assert years(tm(2023, Season.FALL), tm(2024, Season.FALL)) == [("2024년 1학기", 2024)]
+    # 겨울 계절학기 뒤: 2023 겨울 → (2024년 1학기) → 2024 여름
+    assert years(tm(2023, Season.WINTER), tm(2024, Season.SUMMER)) == [("2024년 1학기", 2024)]
+    # 여러 해에 걸치면 첫 칸의 연도
+    assert years(tm(2022, Season.SPRING), tm(2025, Season.SPRING)) == [("2022년 2학기", 2022)]
+
+
 def test_credit_rule_and_user_override(world: dict[str, Any]) -> None:
     c = world["courses"]
     assert credit_of(c["linalg"]) == (True, "rule")
@@ -194,6 +215,8 @@ def test_timeline_orders_terms_marks_gap_current_and_undated(client: TestClient,
     ]
     gap = body["entries"][4]["gap"]
     assert (gap["to_label"], gap["missing"]) == ("2024년 2학기", 5)
+    # 빈 기간마다 첫 빠진 학기의 연도(화면의 연도 묶음)
+    assert [e["gap"]["from_year"] for e in body["entries"] if e["gap"]] == [2022, 2022, 2025]
     terms = {e["term"]["label"]: e["term"] for e in body["entries"] if e["term"]}
     assert terms["2026년 2학기"]["is_current"] and not terms["2026년 2학기"]["is_past"]
     assert terms["2021년 1학기"]["is_past"] and terms["2025년 1학기"]["raw_name"] == "2025-1"

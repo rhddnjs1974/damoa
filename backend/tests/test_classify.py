@@ -590,3 +590,99 @@ def test_earlier_files_do_not_override_a_placement_or_the_batch_context() -> Non
     named, photo = classify_batch(files, cands, tfidf, prior)
     assert named.course_id == dm.id and photo.course_id == dm.id
     assert "같이 올린 파일" in photo.reasons[0]
+
+
+# --- 이전 파일 근거 검토 반영(11/19 검토 14·15) -----------------------------------
+
+
+def test_name_skeleton_ignores_copy_numbers_and_subject_neutral_words() -> None:
+    """브라우저가 붙이는 ' (1)'은 번호가 아니고, 과목과 무관한 말만 남는 꼴은 과목 근거가 못 된다."""
+    from app.domain.classify import name_skeleton
+
+    for name in ("download (1).pdf", "다운로드 (1).pdf", "file (2).pdf", "Chapter 3.pdf", "연습문제 3.pdf",
+                 "3장 연습문제.pdf", "교재 3장.pdf", "회의록 3.docx", "슬라이드3.pdf", "note 3.pdf", "sample 2.pdf",
+                 "data1.csv", "main (1).py", "output (1).csv", "3주차 필기.pdf"):
+        assert name_skeleton(name) is None, name
+    # 끝 번호만 지우고 연작 번호는 남긴다
+    assert name_skeleton("Lab3_clustering (1).ipynb") == name_skeleton("Lab3_clustering.ipynb") == "lab# clustering"
+    assert name_skeleton("이산수학 3주차 필기 (2).pdf") == "이산수학 #주차 필기"
+
+
+def test_one_earlier_file_with_the_same_shape_counts_only_in_that_course_term() -> None:
+    """이름 꼴 근거: 같은 꼴 파일이 2개 이상이거나, 그 과목 학기에 만든 새 파일일 때만 쓴다."""
+    from app.domain.classify import PriorFile
+
+    cands, tfidf = setup_courses()
+    ml = by_name(cands, "머신러닝")  # 2026년 2학기
+    one = [PriorFile("Lab3_clustering.ipynb", ts(2025, 3, 10), ml.id)]
+    spring = BatchFile("Lab5_clustering.ipynb", "", ts(2026, 4, 10))  # 머신러닝 학기 밖
+    fall = BatchFile("Lab5_clustering.ipynb", "", ts(2026, 10, 30))
+    assert classify_batch([spring], cands, tfidf, one)[0].course_id is None
+    [s] = classify_batch([fall], cands, tfidf, one)
+    assert s.course_id == ml.id
+    assert s.reasons == ["이름 꼴이 같은 내 파일 'Lab3_clustering.ipynb'이(가) 머신러닝프로젝트 01분반에 있어 함께 넣었습니다"]
+    two = [*one, PriorFile("Lab4_clustering.ipynb", ts(2025, 3, 17), ml.id)]
+    assert classify_batch([spring], cands, tfidf, two)[0].course_id == ml.id
+    # 검토에서 찾은 경우: 흔한 이름은 몇 학기 전 파일 하나로 과목을 정하지 않는다
+    for old, new in [("연습문제 1.pdf", "연습문제 2.pdf"), ("download (1).pdf", "download (2).pdf"),
+                     ("Chapter 3.pdf", "Chapter 7.pdf"), ("data1.csv", "data2.csv"), ("main (1).py", "main (2).py")]:
+        prior = [PriorFile(old, ts(2025, 3, 10), ml.id)]
+        assert classify_batch([BatchFile(new, "", ts(2026, 9, 16))], cands, tfidf, prior)[0].course_id is None, new
+
+
+def test_untrusted_and_dropped_course_files_still_count_as_a_split() -> None:
+    """신뢰하지 못한 파일과 후보 밖 과목 파일은 넣는 근거로는 안 쓰지만, 과목이 갈렸다는 근거로는 쓴다."""
+    from app.domain.classify import PriorFile
+
+    cands, tfidf = setup_courses()
+    dm, ml = by_name(cands, "이산수학"), by_name(cands, "머신러닝")
+    photo = BatchFile("IMG_1234.jpg", "", ts(2026, 9, 16, 13, 0))
+    trusted = [PriorFile("a1.pdf", ts(2026, 9, 16, 12, 50), dm.id), PriorFile("a2.pdf", ts(2026, 9, 16, 13, 10), dm.id)]
+    assert classify_batch([photo], cands, tfidf, trusted)[0].course_id == dm.id
+    # 확신이 낮게 자동 분류된 다른 과목 파일이 더 가까이 있다
+    shaky = [PriorFile(f"b{n}.pdf", ts(2026, 9, 16, 13, n), ml.id, trusted=False) for n in (1, 2, 3)]
+    assert classify_batch([photo], cands, tfidf, trusted + shaky)[0].course_id is None
+    # 후보에서 빠진 과목(종료 과목 등)의 파일도 마찬가지
+    gone = [PriorFile("c1.pdf", ts(2026, 9, 16, 13, 5), uuid.uuid4())]
+    assert classify_batch([photo], cands, tfidf, trusted + gone)[0].course_id is None
+    # 신뢰하지 못한 파일만으로는 넣지 않는다(같은 과목이어도)
+    assert classify_batch([photo], cands, tfidf, shaky)[0].course_id is None
+    # 이름 꼴도 같다: 신뢰하지 못한 다른 과목 파일이 같은 꼴이면 넣지 않는다
+    lab = BatchFile("Lab5_clustering.ipynb", "", ts(2026, 10, 30))
+    shape = [PriorFile("Lab3_clustering.ipynb", ts(2026, 9, 10), ml.id), PriorFile("Lab4_clustering.ipynb", None, ml.id)]
+    assert classify_batch([lab], cands, tfidf, shape)[0].course_id == ml.id
+    other = PriorFile("Lab2_clustering.ipynb", None, dm.id, trusted=False)
+    assert classify_batch([lab], cands, tfidf, [*shape, other])[0].course_id is None
+
+
+def test_load_prior_files_marks_untrusted_files_instead_of_dropping_them(session, user) -> None:  # type: ignore[no-untyped-def]
+    from app.domain.classify import load_prior_files
+    from app.domain.models import ClassificationEvent, ClassificationMethod, Course, File, FileOrigin, Source
+
+    a = Course(user_id=user.id, source=Source.MANUAL, name="과목 A")
+    b = Course(user_id=user.id, source=Source.MANUAL, name="과목 B")
+    session.add_all([a, b])
+    session.flush()
+
+    def upload(name: str, course: Course, minute: int) -> File:
+        f = File(user_id=user.id, origin=FileOrigin.USER_UPLOAD, filename=name, course_id=course.id,
+                 modified_at=ts(2026, 9, 16, 13, minute))
+        session.add(f)
+        session.flush()
+        return f
+
+    upload("a1.pdf", a, 0)  # 과목 카드에 직접 놓음(분류 기록 없음)
+    confident = upload("a2.pdf", a, 10)
+    shaky = upload("b1.pdf", b, 2)
+    fixed = upload("b2.pdf", b, 3)
+    session.add_all([
+        ClassificationEvent(user_id=user.id, file_id=confident.id, suggested_course_id=a.id,
+                            method=ClassificationMethod.RULE_SIMILARITY, confidence=0.8),
+        ClassificationEvent(user_id=user.id, file_id=shaky.id, suggested_course_id=b.id,
+                            method=ClassificationMethod.RULE_SIMILARITY, confidence=0.3),
+        ClassificationEvent(user_id=user.id, file_id=fixed.id, suggested_course_id=a.id, final_course_id=b.id,
+                            method=ClassificationMethod.RULE_SIMILARITY, confidence=0.3, decided_at=ts(2026, 9, 17)),
+    ])
+    session.commit()
+    prior = load_prior_files(session, user.id, [BatchFile("IMG_1234.jpg", "", ts(2026, 9, 16, 13, 1))])
+    assert {p.filename: p.trusted for p in prior} == {"a1.pdf": True, "a2.pdf": True, "b1.pdf": False, "b2.pdf": True}

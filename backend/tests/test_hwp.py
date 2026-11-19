@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import dataclasses
 import struct
+import time
+import tracemalloc
 import zlib
 from typing import Any
 
@@ -243,6 +245,140 @@ def test_section_count_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(hwp_module, "MAX_SECTIONS", 2)
     out = extract_text("a.hwp", make_hwp([para(u(f"구역{i}")) for i in range(4)]))
     assert out.text == "구역0\n구역1" and out.truncated is True
+
+
+# ---------------------------------------------------------------------------
+# 일부러 만든 이상한 파일: 같은 스트림을 여러 구역이 가리킴, FAT·미니 FAT 부풀리기
+# ---------------------------------------------------------------------------
+
+
+def _dir_entry(name: str, kind: int, right: int, child: int, start: int, size: int) -> bytes:
+    raw = (name + "\x00").encode("utf-16-le") if name else b""
+    return (raw.ljust(64, b"\x00") + struct.pack("<HBB3I", len(raw), kind, 1, NOSTREAM, right, child)
+            + b"\x00" * 36 + struct.pack("<IQ", start, size))
+
+
+def _cfb_header(fat_count: int, dir_start: int, minifat_start: int, difat_start: int, difat: list[int]) -> bytes:
+    header = bytearray(512)
+    header[:8] = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+    struct.pack_into("<HHHHH", header, 24, 0x3E, 3, 0xFFFE, 9, 6)
+    struct.pack_into("<II", header, 44, fat_count, dir_start)
+    struct.pack_into("<III", header, 56, 4096, minifat_start, 0)
+    struct.pack_into("<I", header, 68, difat_start)
+    struct.pack_into("<109I", header, 76, *(difat + [FREE] * (109 - len(difat))))
+    return bytes(header)
+
+
+def shared_stream_hwp(data_sectors: int, stream: bytes, *, sections: int = 512, overlap: bool = False) -> bytes:
+    """압축 HWP. 구역 sections개가 모두 data_sectors 섹터짜리 스트림 하나를 가리킨다.
+    overlap이면 i번째 구역은 같은 사슬의 i번째 섹터에서 시작한다(시작 섹터는 다르지만 사슬이 겹침)."""
+    dir_sectors = ((3 + sections) * 128 + SS - 1) // SS
+    head_sectors = 8  # FileHeader 4096바이트(미니 스트림 기준 이상이라 일반 섹터)
+    fat_count = 0
+    while fat_count * (SS // 4) < fat_count + dir_sectors + head_sectors + data_sectors:
+        fat_count += 1
+    assert fat_count <= 109
+    dir_start = fat_count
+    head_start = dir_start + dir_sectors
+    data_start = head_start + head_sectors
+    fat = [0xFFFFFFFD] * fat_count
+    for first, count in ((dir_start, dir_sectors), (head_start, head_sectors), (data_start, data_sectors)):
+        fat += list(range(first + 1, first + count)) + [END]
+    fat += [FREE] * (fat_count * (SS // 4) - len(fat))
+    entries = [_dir_entry("Root Entry", 5, NOSTREAM, 1, END, 0), _dir_entry("FileHeader", 2, 2, NOSTREAM, head_start, 4096),
+               _dir_entry("BodyText", 1, NOSTREAM, 3, 0, 0)]
+    for i in range(sections):
+        shift = i if overlap else 0
+        right = 4 + i if i + 1 < sections else NOSTREAM
+        entries.append(_dir_entry(f"Section{i}", 2, right, NOSTREAM, data_start + shift, (data_sectors - shift) * SS))
+    header = (b"HWP Document File".ljust(32, b"\x00") + struct.pack("<II", 0x05000300, 1)).ljust(4096, b"\x00")
+    assert len(stream) <= data_sectors * SS
+    return (_cfb_header(fat_count, dir_start, END, END, list(range(fat_count))) + struct.pack(f"<{len(fat)}I", *fat)
+            + b"".join(entries).ljust(dir_sectors * SS, b"\x00") + header + stream.ljust(data_sectors * SS, b"\x00"))
+
+
+def _deflate(raw: bytes) -> bytes:
+    packer = zlib.compressobj(9, zlib.DEFLATED, -15)
+    return packer.compress(raw) + packer.flush()
+
+
+def _timed(data: bytes) -> tuple[Any, float]:
+    started = time.perf_counter()
+    out = extract_text("a.hwp", data)
+    return out, time.perf_counter() - started
+
+
+def test_sections_sharing_one_big_stream_are_read_once() -> None:
+    # 지적의 합성 파일: 구역 512개가 6MB 스트림 하나를 함께 가리키고, 스트림은 빈 마지막 deflate 블록(03 00)뿐이다.
+    # 고치기 전에는 구역마다 6MB 사슬을 다시 읽어 13.9초 걸렸다(상한에 걸린 표시도 없었다)
+    data = shared_stream_hwp(12_000, b"\x03\x00" * (12_000 * SS // 2))
+    out, seconds = _timed(data)
+    assert seconds < 1.0, seconds
+    assert out.method == "hwp" and out.text == ""
+    # 글자가 든 스트림이면 같은 글자를 512번 잇지 않고 한 번만 낸다
+    out, seconds = _timed(shared_stream_hwp(12_000, _deflate(para(u("한 번만 나오는 본문")))))
+    assert seconds < 1.0, seconds
+    assert (out.method, out.text, out.truncated) == ("hwp", "한 번만 나오는 본문", False)
+
+
+def test_overlapping_section_chains_stop_at_raw_read_limit() -> None:
+    # 시작 섹터를 하나씩 밀어 '이미 읽은 시작'을 피해도, 원시로 읽은 합계가 파일 크기에 닿으면 멈추고 덜 읽었다고 표시한다
+    data = shared_stream_hwp(12_000, b"\x03\x00" * (12_000 * SS // 2), overlap=True)
+    out, seconds = _timed(data)
+    assert seconds < 1.0, seconds
+    assert out.method == "hwp" and out.truncated is True
+
+
+def test_inflated_fat_count_does_not_blow_up_memory() -> None:
+    # 지적의 합성 파일(51MB): 헤더의 FAT 섹터 수를 10만으로 적고 DIFAT 칸이 모두 같은 섹터 0을 가리킨다.
+    # 고치기 전에는 1,280만 칸짜리 int 리스트를 만들어 tracemalloc 최대 615MB였다
+    count = 100_000
+    body = bytearray(count * SS)
+    struct.pack_into("<128I", body, 0, *range(0x10000000, 0x10000000 + 128))  # 섹터 0: 범위 밖 번호뿐인 FAT
+    difat_sectors = (count - 109 + 126) // 127
+    for d in range(difat_sectors):  # 섹터 1부터 DIFAT 사슬. 칸은 모두 0(같은 FAT 섹터)
+        struct.pack_into("<I", body, (1 + d) * SS + 508, 2 + d if d < difat_sectors - 1 else END)
+    data = _cfb_header(count, 0, END, 1, [0] * 109) + bytes(body)
+    tracemalloc.start()
+    try:
+        out = extract_text("a.hwp", data)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert (out.method, out.error) == ("none", "CfbError")
+    assert peak < len(data) // 10, peak
+
+
+def test_long_minifat_chain_is_read_only_as_far_as_the_mini_stream() -> None:
+    # 미니 FAT 사슬이 파일 대부분(6.6MB)을 차지해도, 미니 스트림 크기(64바이트)에 필요한 만큼만 읽는다
+    count = 13_000
+    fat_count = (count + SS // 4 - 1) // (SS // 4)
+    first = fat_count + 1  # FAT 섹터들, 디렉터리 1섹터, 그 뒤가 모두 미니 FAT 사슬
+    fat = [0xFFFFFFFD] * fat_count + [END] + list(range(first + 1, count)) + [END]
+    fat += [FREE] * (fat_count * (SS // 4) - len(fat))
+    directory = _dir_entry("Root Entry", 5, NOSTREAM, NOSTREAM, END, 64).ljust(SS, b"\x00")
+    data = (_cfb_header(fat_count, fat_count, first, END, list(range(fat_count))) + struct.pack(f"<{len(fat)}I", *fat)
+            + directory + b"\x00" * ((count - first) * SS))
+    cfb = hwp_module.Cfb(data)
+    assert len(cfb.minifat) == SS // 4  # 사슬 전부(고치기 전 실측 1,650,816칸)가 아니라 섹터 하나
+    assert len(cfb.fat) <= (count * 4 // SS + 1) * (SS // 4)
+    tracemalloc.start()
+    try:
+        out = extract_text("a.hwp", data)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert (out.method, out.error) == ("none", "HwpError")
+    assert peak < len(data) // 10, peak
+
+
+def test_fat_count_above_what_the_file_needs_still_reads() -> None:
+    # 헤더가 FAT 섹터 수를 실제보다 크게 적어도(파일 밖만 설명하는 칸) 정상 파일은 그대로 읽는다
+    good = bytearray(make_hwp([para(u("늘어난 FAT 수"))]))
+    sector_count = (len(good) - SS + SS - 1) // SS
+    struct.pack_into("<I", good, 44, sector_count)  # 상한(전체 섹터 수)까지 부풀림. DIFAT 칸은 원래 하나뿐
+    out = extract_text("a.hwp", bytes(good))
+    assert (out.method, out.text) == ("hwp", "늘어난 FAT 수")
 
 
 # ---------------------------------------------------------------------------

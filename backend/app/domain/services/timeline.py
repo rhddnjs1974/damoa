@@ -87,6 +87,7 @@ class Gap:
     from_label: str
     to_label: str
     missing: int  # 비어 있는 정규 학기 수
+    from_year: int  # 첫 빠진 학기의 연도(화면이 연도 묶음을 고를 때 쓴다)
     labels: list[str] = field(default_factory=list)
 
 
@@ -108,7 +109,8 @@ def find_gaps(terms: list[Term]) -> list[Gap]:
         slots = [s for s in range(first, int(b) + 1) if a < s < b]
         if slots:
             labels = [regular_label(s) for s in slots]
-            gaps.append(Gap(before_term_id=term_b.id, from_label=labels[0], to_label=labels[-1], missing=len(slots), labels=labels))
+            gaps.append(Gap(before_term_id=term_b.id, from_label=labels[0], to_label=labels[-1], missing=len(slots),
+                            from_year=slots[0] // 2, labels=labels))
     return gaps
 
 

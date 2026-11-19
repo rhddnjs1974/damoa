@@ -36,10 +36,24 @@ test('지난 학기 과목을 꺼내 본다(합성 데이터)', async ({ page })
   const rows = () => list.locator('.tl-term-head h3, .tl-gap').allTextContents()
   const at = (all: string[], text: string) => all.findIndex((r) => r.includes(text))
   const gap = '2022년 2학기 ~ 2024년 2학기'
+  // 빈 기간은 순서와 상관없이 첫 빠진 학기의 연도 묶음에 있다(11/19 검토 18)
+  const yearGaps = (year: string) =>
+    list
+      .locator('.tl-year')
+      .filter({ has: page.getByRole('heading', { level: 2, name: year, exact: true }) })
+      .locator('.tl-gap')
+  // 합성 학기: 2021-1, 2022 여름, 2025-1, 2026-2
+  const gapsInRightYears = async () => {
+    await expect(yearGaps('2021')).toHaveText([/2021년 2학기 ~ 2022년 1학기/])
+    await expect(yearGaps('2022')).toHaveText([new RegExp(gap)])
+    await expect(yearGaps('2025')).toHaveText([/2025년 2학기 ~ 2026년 1학기/])
+    await expect(yearGaps('2026')).toHaveCount(0)
+  }
   let all = await rows()
   expect(at(all, '2025년 1학기')).toBeLessThan(at(all, gap))
   expect(at(all, gap)).toBeLessThan(at(all, '2022년 여름 계절학기'))
   expect(at(all, '2022년 여름 계절학기')).toBeLessThan(at(all, '2021년 1학기'))
+  await gapsInRightYears()
   await expect(list.locator('.tl-year-head').last()).toHaveText('학기 없음') // 학기 없는 과목은 순서와 상관없이 맨 아래
 
   await page.getByRole('button', { name: '오래된순' }).click()
@@ -48,6 +62,7 @@ test('지난 학기 과목을 꺼내 본다(합성 데이터)', async ({ page })
   all = await rows()
   expect(at(all, '2022년 여름 계절학기')).toBeLessThan(at(all, gap))
   expect(at(all, gap)).toBeLessThan(at(all, '2025년 1학기'))
+  await gapsInRightYears()
   await expect(list.locator('.tl-year-head').last()).toHaveText('학기 없음')
 
   // 학점 과목만: 비교과와 학기 없는 과목이 숨는다(순서 선택은 그대로)

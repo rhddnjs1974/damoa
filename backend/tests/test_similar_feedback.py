@@ -28,9 +28,10 @@ from app.domain.models import (
     SimilarPair,
     SimilarResolution,
     SimilarStatus,
+    SupersedeKind,
     User,
 )
-from app.domain.services.similar_files import similar_quality
+from app.domain.services.similar_files import reopen, similar_quality
 from app.domain.similar.detect import jaccard, sketch
 from tests.test_api_files import api, courses, ms, upload  # noqa: F401  (픽스처 재사용)
 from tests.test_similar import edited, ids_by_name, prose, three  # noqa: F401
@@ -168,6 +169,41 @@ def test_similar_quality_with_nothing_resolved(session: Session) -> None:
     assert q["resolved"] == 0 and q["not_similar_rate"] is None
     assert all(b["not_similar_rate"] is None for b in q["by_score"])
     assert set(q["by_resolution"]) == {"overwrite", "keep_both", "merge", "not_similar"}
+
+
+def test_similar_quality_open_counts_every_pair_visible_in_the_inbox_now(
+    session: Session, user: User, made_files: list[File]
+) -> None:
+    """open은 기간과 상관없이 지금 정리함에 보이는 쌍(open_pairs와 같은 조건). 되돌린 쌍은 처리한 쌍에서 빠진다."""
+    f = made_files
+    since = datetime(2026, 11, 19, tzinfo=UTC)
+    long_ago = since - timedelta(days=30)
+    # 기간 전에 생겨 아직 열린 쌍: 지금 정리함에 보이므로 넣는다
+    session.add(SimilarPair(user_id=user.id, file_a_id=f[0].id, file_b_id=f[1].id, kind=SimilarKind.SIMILAR,
+                            score=0.5, created_at=long_ago))
+    # 한쪽 파일이 이전 버전이 되어 정리함에 보이지 않는 쌍(x1-x2를 묶은 뒤의 x2-x3): 뺀다
+    f[3].superseded_by_id, f[3].supersede_kind = f[2].id, SupersedeKind.VERSION
+    session.add(SimilarPair(user_id=user.id, file_a_id=f[3].id, file_b_id=f[4].id, kind=SimilarKind.SIMILAR,
+                            score=0.5))
+    # 기간 전에 생겨 기간 안에 '비슷하지 않음'으로 처리한 쌍
+    dismissed = SimilarPair(user_id=user.id, file_a_id=f[5].id, file_b_id=f[6].id, kind=SimilarKind.SIMILAR,
+                            score=0.3, status=SimilarStatus.RESOLVED, resolution=SimilarResolution.NOT_SIMILAR,
+                            resolved_at=since + timedelta(hours=1), created_at=long_ago)
+    session.add(dismissed)
+    session.commit()
+
+    q = similar_quality(session, since=since)
+    assert (q["open"], q["resolved"], q["not_similar_rate"]) == (1, 1, 1.0)
+    # 기간이 끝난 뒤에 처리한 쌍은 그 기간에 넣지 않는다(끝 미포함)
+    q = similar_quality(session, since=since, until=since + timedelta(hours=1))
+    assert (q["resolved"], q["open"], q["until"]) == (0, 1, (since + timedelta(hours=1)).isoformat())
+    # 나중에 미래의 since로 봐도 open은 그대로(기간과 상관없음)
+    assert similar_quality(session, since=since + timedelta(days=365))["open"] == 1
+
+    # '다시 정리함에'로 되돌린 쌍은 처리 기록이 지워져 처리한 쌍에서 빠지고, 지금 열린 쌍으로 센다
+    reopen(session, user.id, dismissed)
+    q = similar_quality(session, since=since)
+    assert (q["open"], q["resolved"], q["not_similar_rate"]) == (2, 0, None)
 
 
 # --- 옛 판(묶은 판과 덮어쓴 판) -------------------------------------------------------

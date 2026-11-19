@@ -95,6 +95,7 @@ class TimelineGap(BaseModel):
     from_label: str
     to_label: str
     missing: int
+    from_year: int  # 첫 빠진 학기의 연도. 화면은 이 값으로 연도 묶음을 고른다(순서와 상관없이 같은 묶음)
 
 
 class TimelineEntry(BaseModel):
@@ -196,7 +197,9 @@ def timeline(session: Session = Depends(get_session), lms: tuple[User, LmsConnec
     entries: list[TimelineEntry] = []
     for t in dated:
         if (g := gaps.get(t.id)) is not None:
-            entries.append(TimelineEntry(kind="gap", gap=TimelineGap(from_label=g.from_label, to_label=g.to_label, missing=g.missing)))
+            entries.append(TimelineEntry(kind="gap", gap=TimelineGap(
+                from_label=g.from_label, to_label=g.to_label, missing=g.missing, from_year=g.from_year,
+            )))
         entries.append(TimelineEntry(kind="term", term=term_out(t)))
 
     undated = [term_out(t) for t in sorted(terms, key=lambda t: t.name) if by_term.get(t.id) and t not in dated]

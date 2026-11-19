@@ -219,7 +219,7 @@ export type TimelineTerm = {
 
 export type TimelineEntry =
   | { kind: 'term'; term: TimelineTerm; gap: null }
-  | { kind: 'gap'; term: null; gap: { from_label: string; to_label: string; missing: number } }
+  | { kind: 'gap'; term: null; gap: { from_label: string; to_label: string; missing: number; from_year?: number } }
 
 export type Timeline = {
   entries: TimelineEntry[]
@@ -1098,7 +1098,53 @@ export type ArtifactQuality = {
 }
 export type ArtifactReview = {
   origin?: Record<string, string> | null // 지금 항목 키 → 그대로 남은 처음 항목 키(고친 적이 없으면 null)
-  edit?: { items: number; changed: number; removed: number; added: number; edit_rate: number | null; known: boolean }
+  edit?: {
+    items: number
+    changed: number
+    removed: number
+    added: number
+    moved?: number // 마인드맵: 글은 그대로이고 위 노드만 바뀐 항목(수정률에 넣지 않음)
+    edit_rate: number | null
+    known: boolean
+  }
 }
 export const flagArtifactItem = (id: string, key: string, wrong: boolean): Promise<ArtifactItem> =>
   fetchJson(`/api/artifacts/${id}/flags`, jsonInit('POST', { key, wrong }))
+
+// 판별·생성 품질(11/19, 관리자 지표 화면). 형식은 backend similar_quality, ai_quality 설명 그대로
+export type QualityRate = { resolved: number; not_similar: number; not_similar_rate: number | null }
+export type AiQualityRow = {
+  artifacts: number
+  grounded_artifacts: number
+  avg_grounding_rate: number | null
+  grounding_checked: number
+  grounding_found: number
+  edited_artifacts: number
+  edited_ratio: number | null
+  items: number
+  changed_items: number
+  removed_items: number
+  added_items: number
+  item_edit_rate: number | null
+  flagged_items: number
+  flagged_artifacts: number
+  deleted_artifacts: number // artifacts 중 지운 산출물(지울 때 남긴 품질 요약으로 셈)
+}
+export type QualityMetrics = {
+  days: number
+  start: string // 기간(재사용률과 같음: 한국 날짜 N일, 오늘 포함)
+  end: string
+  similar: {
+    resolved: number
+    open: number
+    by_resolution: Record<string, number>
+    not_similar_rate: number | null
+    by_kind: Record<string, QualityRate>
+    by_score: (QualityRate & { band: string; low: number; high: number })[]
+  }
+  ai: { tools: Record<string, AiQualityRow>; total: AiQualityRow }
+}
+
+export function getQualityMetrics(days: 7 | 30 | 90): Promise<QualityMetrics> {
+  return fetchJson(`/api/metrics/quality?days=${days}`)
+}

@@ -93,14 +93,36 @@ function orderEntries(entries: TimelineEntry[], newestFirst: boolean): TimelineE
   return newestFirst ? [...entries].reverse() : entries
 }
 
-// 연도별 묶음. 빈 기간은 화면에서 바로 위 학기의 연도 묶음 끝에 붙는다
+// 서버가 빈 기간에 주는 첫 빠진 학기의 연도(11/19 검토 18). 공용 타입(api/client.ts)에는 아직 없어 여기서 읽는다
+
+// 빈 기간의 연도 묶음: 첫 빠진 학기의 연도. 다만 앞뒤 학기 연도 사이로 맞춰(특별학기처럼 칸을 못 정한 학기가 끼어도)
+// 연도가 화면 순서대로 이어지게 한다. 연도를 모르면(예전 서버) 화면에서 바로 위 묶음에 붙인다.
+function entryYears(entries: TimelineEntry[]): (number | null)[] {
+  const termYear = (i: number) => (entries[i].kind === 'term' ? entries[i].term.year : null)
+  return entries.map((e, i) => {
+    if (e.kind === 'term') return e.term.year
+    const own = e.gap.from_year
+    if (own === undefined) return null
+    let before: number | null = null
+    for (let j = i - 1; j >= 0 && before === null; j--) before = termYear(j)
+    let after: number | null = null
+    for (let j = i + 1; j < entries.length && after === null; j++) after = termYear(j)
+    const near = [before, after].filter((y): y is number => y !== null)
+    if (near.length === 0) return own
+    return Math.min(Math.max(own, Math.min(...near)), Math.max(...near))
+  })
+}
+
+// 연도별 묶음. 순서(최신순·오래된순)와 상관없이 빈 기간은 자기 연도 묶음에 들어간다.
+// 그 연도에 학기가 하나도 없으면(2022-2 → 2023년 내내 쉼 → 2024-1) 빈 기간만 있는 연도 묶음이 생긴다
 function byYear(entries: TimelineEntry[]): { year: number; entries: TimelineEntry[] }[] {
   const groups: { year: number; entries: TimelineEntry[] }[] = []
-  for (const e of entries) {
-    const year = e.kind === 'term' ? e.term.year : null
+  const years = entryYears(entries)
+  entries.forEach((e, i) => {
+    const year = years[i]
     if (year !== null && (groups.length === 0 || groups[groups.length - 1].year !== year)) groups.push({ year, entries: [] })
     if (groups.length > 0) groups[groups.length - 1].entries.push(e)
-  }
+  })
   return groups
 }
 

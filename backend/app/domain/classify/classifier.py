@@ -507,6 +507,8 @@ class PriorFile:
     filename: str
     file_date: datetime | None  # 브라우저가 알려 준 수정 시각. 모르면 None(시각 근거에 쓰지 않음)
     course_id: uuid.UUID
+    # False: 자동 분류만 되고 사용자가 손대지 않은 확신 낮은 파일. 넣는 근거로는 쓰지 않고, 과목이 갈렸는지 볼 때만 쓴다
+    trusted: bool = True
 
 
 def classify_batch(
@@ -593,27 +595,42 @@ PRIOR_NEAR = BATCH_NEAR
 PRIOR_MIN_NEAR = 2
 PRIOR_CONFIDENCE = BATCH_CONFIDENCE
 PRIOR_SKELETON_MIN_LETTERS = 3  # 이름 꼴에서 숫자를 뺀 글자가 이보다 적으면('Q1' → 'q') 꼴로 보지 않는다
+# 이름 꼴 근거는 같은 꼴 파일이 이만큼 있거나, 그 과목 학기(끝난 뒤 2주까지)에 만든 새 파일일 때만 쓴다.
+# 검토에서 찾음: 몇 학기 전 과목의 파일 1개로 이번 파일의 과목이 정해졌다(수정 시각 근거는 2개를 요구한다)
+PRIOR_MIN_SHAPE = 2
 # 카메라·캡처·메신저가 붙이는 이름. 어느 과목 파일이든 이 꼴이라 과목 근거가 못 된다
 _SKELETON_STOPWORDS = frozenset(
     "img image dsc dscn pxl photo pic picture scan scanned screenshot screen shot capture kakaotalk mov vid video "
     "스크린샷 캡처 사진 제목 없음 새 문서 untitled document copy 복사본".split()
 )
+# 어느 과목에서나 번호만 바꿔 붙이는 말. 이 말(과 _GENERIC_WORDS, 위 목록)과 번호만 남는 꼴은 과목 근거가 못 된다.
+# 검토에서 찾음: 'Chapter 3', '연습문제 2', 'data1', '회의록 3'이 꼴로 잡혀 다른 과목 파일 하나를 따라갔다
+_SKELETON_NEUTRAL = frozenset(
+    """download downloads file files chapter chap ch part section sec page pages note notes memo sample samples
+    example examples ex exercise exercises problem problems question questions answer answers solution solutions sol
+    data dataset main output out input result results test tmp temp new draft ver version rev doc docs handout
+    summary week wk unit day 다운로드 파일 장 절 쪽 교재 연습문제 연습 문제 문항 예제 예시 회의록 슬라이드 노트 필기 메모
+    요약 정리 결과 최종 수정 초안 샘플 데이터 출력 입력 버전 주 주차 차 회 번 강""".split()
+)
+# 브라우저·탐색기가 이름 겹침을 피하려 끝에 붙이는 번호("download (1)", "notes [2]"). 연작 번호가 아니다
+_COPY_NUMBER = re.compile(r"(?:\s*[(\[]\s*\d{1,3}\s*[)\]])+\s*$")
 
 
 def name_skeleton(filename: str) -> str | None:
     """번호만 바뀌는 연작 파일의 이름 꼴. "Lab3_clustering.ipynb" → "lab# clustering".
 
-    숫자가 없거나, 숫자를 뺀 글자가 짧거나, 흔한 말과 번호뿐인 이름("HW3", "3주차", "과제 1")이나
+    끝에 괄호로 붙은 번호("download (1)")는 먼저 지운다. 숫자가 없거나, 숫자를 뺀 글자가 짧거나,
+    흔한 말과 번호뿐인 이름("HW3", "3주차", "과제 1", "Chapter 3", "연습문제 2")이나
     카메라·캡처 이름("IMG_1234")이면 None. 어느 과목에나 있을 수 있는 꼴이라서다.
     """
-    stem = normalize(PurePath(filename).stem)
+    stem = normalize(_COPY_NUMBER.sub("", PurePath(filename).stem))
     if not re.search(r"\d", stem) or _is_generic_title(stem):
         return None
     words = stem.split()
     letters = [re.sub(r"\d+", "", w) for w in words]
     if sum(len(w) for w in letters) < PRIOR_SKELETON_MIN_LETTERS:
         return None
-    if all(not w or w in _SKELETON_STOPWORDS for w in letters):
+    if all(not w or w in _SKELETON_STOPWORDS or w in _SKELETON_NEUTRAL or w in _GENERIC_WORDS for w in letters):
         return None
     return " ".join(re.sub(r"\d+", "#", w) for w in words)
 
@@ -626,30 +643,42 @@ def apply_prior_context(
 ) -> list[Suggestion]:
     """분류 못 한 파일을 이전에 넣어 둔 내 파일 근거로 넣는다(같은 요청 밖, 이미 과목이 정해진 파일).
 
-    - 이름 꼴이 같은 내 파일(번호만 다른 연작: "Lab3_clustering" ~ "Lab5_clustering")이 모두 한 과목이면 그 과목
+    - 이름 꼴이 같은 내 파일(번호만 다른 연작: "Lab3_clustering" ~ "Lab5_clustering")이 모두 한 과목이고,
+      그런 파일이 PRIOR_MIN_SHAPE개 이상이거나 새 파일 날짜가 그 과목 학기 안이면 그 과목
     - 수정 시각이 PRIOR_NEAR 이내인 내 파일이 PRIOR_MIN_NEAR개 이상이고 모두 한 과목이면 그 과목
     두 근거가 서로 다른 과목을 가리키거나, 한 근거 안에서 과목이 갈리면 넣지 않는다.
+    넣는 근거는 신뢰하는 파일(trusted)이면서 후보에 있는 과목의 파일만 센다. 갈렸는지는 받은 파일 전부로 본다.
+    신뢰하지 못한 파일이나 종료되어 후보에서 빠진 과목의 파일도 "이 시간대·이 꼴은 다른 과목에도 있다"는 반대 근거다
+    (검토에서 찾음: 이런 파일을 아예 버리면 두 과목이 섞인 시간대의 사진이 한 과목으로 갔다).
     폴더 경로는 저장하지 않으므로(docs/classification.md 흐름 1) 이전 파일과의 폴더 비교는 하지 않는다.
     """
     by_id = {c.id: c for c in candidates}
-    usable = [p for p in prior if p.course_id in by_id]
-    if not usable:
+    if not any(p.trusted and p.course_id in by_id for p in prior):
         return list(results)
-    skeletons = [name_skeleton(p.filename) for p in usable]
+    skeletons = [name_skeleton(p.filename) for p in prior]
     out = list(results)
     for i, (f, r) in enumerate(zip(files, results, strict=True)):
         if r.course_id is not None:
             continue
         key = name_skeleton(f.filename)
-        same_shape = [p for p, k in zip(usable, skeletons, strict=True) if key is not None and k == key]
-        near = [p for p in usable if p.file_date is not None and abs(p.file_date - f.file_date) <= PRIOR_NEAR]
+        shape_all = [p for p, k in zip(prior, skeletons, strict=True) if key is not None and k == key]
+        near_all = [p for p in prior if p.file_date is not None and abs(p.file_date - f.file_date) <= PRIOR_NEAR]
+        if len(near_all) < PRIOR_MIN_NEAR:
+            near_all = []  # 가까운 파일 하나는 근거도 반대 근거도 아니다(dev 실측: 3분 차이 다른 과목 파일)
+        courses = {p.course_id for p in shape_all + near_all}
+        if len(courses) != 1:
+            continue  # 근거가 없거나, 과목이 갈린다
+        course = by_id.get(next(iter(courses)))
+        if course is None:
+            continue  # 후보에 없는 과목(종료 과목 등)
+        same_shape = [p for p in shape_all if p.trusted]
+        if len(same_shape) < PRIOR_MIN_SHAPE and not course.contains(f.file_date):
+            same_shape = []
+        near = [p for p in near_all if p.trusted]
         if len(near) < PRIOR_MIN_NEAR:
             near = []
-        shape_courses = {p.course_id for p in same_shape}
-        near_courses = {p.course_id for p in near}
-        if len(shape_courses | near_courses) != 1:
-            continue  # 근거가 없거나, 과목이 갈린다
-        course = by_id[next(iter(shape_courses | near_courses))]
+        if not (same_shape or near):
+            continue
         reasons: list[str] = []
         if same_shape:
             more = f" 등 {len(same_shape)}개" if len(same_shape) > 1 else ""
