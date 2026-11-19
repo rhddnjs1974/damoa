@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { getMe, getSimilar, getSyncState, logout, startSync, type Me } from './api/client.ts'
+import { getMe, getSimilar, getSyncState, logout, startSync, syncProgressText, type Me } from './api/client.ts'
 import AuthPage from './pages/AuthPage.tsx'
 import CourseDetailPage from './pages/CourseDetailPage.tsx'
 import HomePage from './pages/HomePage.tsx'
@@ -20,6 +20,7 @@ import LocalFolderPage from './pages/LocalFolderPage.tsx'
 import { loadSaved } from './local/folder.ts'
 import { resetAnalytics, track } from './analytics.ts'
 import { AnalyticsBridge, ConsentBanner } from './components/AnalyticsConsent.tsx'
+import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import { colorOf, courseColors, useThisMonthDashboard } from './ui/format.ts'
 import { isFileDrag, useUpload } from './upload/state.ts'
 import { UploadProvider } from './upload/UploadContext.tsx'
@@ -60,7 +61,11 @@ function EclassCard({ me }: { me: Me }) {
     onMutate: () => {
       window.setTimeout(() => void queryClient.invalidateQueries({ queryKey: ['sync'] }), 700)
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['sync'] }),
+    // 빨리 끝난 실패(토큰 만료)는 '진행 중'을 한 번도 못 볼 수 있어, 끝나면 연결 상태(['me'])도 다시 읽는다
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['sync'] })
+      void queryClient.invalidateQueries({ queryKey: ['me'] })
+    },
   })
   // 끝나면 화면 데이터를 다시 읽는다
   const wasRunning = useRef(false)
@@ -78,20 +83,37 @@ function EclassCard({ me }: { me: Me }) {
 
   const last = sync.data?.last_synced_at ?? me.lms.last_synced_at
   const configured = sync.data?.configured ?? me.lms.configured
+  // 동기화 상태를 읽었으면 그 값이 더 새롭다(방금 끝난 동기화 결과)
+  // 다시 동기화하는 중에는 지난 실패 표시를 걷는다(진행 상황만 보인다)
+  const problem = running ? null : sync.data ? sync.data.problem : me.lms.problem
+  const step = running ? syncProgressText(run) : null
   return (
-    <div className="connect-card">
+    <div className={`connect-card ${problem === 'auth' ? 'connect-bad' : ''}`}>
       <div className="connect-head">
-        <span className={`dot ${configured ? 'on' : 'off'}`} />
+        <span className={`dot ${!configured ? 'off' : problem ? (problem === 'auth' ? 'dot-bad' : 'dot-warn') : 'on'}`} />
         eClass
         {configured && (
-          <button type="button" onClick={() => start.mutate()} disabled={running || start.isPending}>
-            {running ? '동기화 중' : '동기화'}
+          <button
+            type="button"
+            onClick={() => start.mutate()}
+            disabled={running || start.isPending}
+            aria-label={running ? `동기화 중${step ? `, ${step}` : ''}` : '동기화'}
+          >
+            {running ? (step ?? '동기화 중') : '동기화'}
           </button>
         )}
       </div>
       <div className="connect-sub">
         {!configured ? (
           <Link to="/settings">토큰을 넣으면 연결됩니다</Link>
+        ) : problem === 'auth' ? (
+          <>
+            저장된 토큰으로 연결하지 못했습니다. 만료되었거나 지워졌을 수 있습니다. <Link to="/settings">새 토큰 넣기</Link>
+          </>
+        ) : problem === 'sync' ? (
+          '마지막 동기화가 eClass 쪽 문제로 실패했습니다. 잠시 뒤 다시 해 주세요'
+        ) : problem === 'internal' ? (
+          '마지막 동기화가 실패했습니다. 잠시 뒤 다시 해 주세요'
         ) : last ? (
           `${new Date(last).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 동기화됨`
         ) : (
@@ -294,7 +316,15 @@ function PageDrop({ children }: { children: ReactNode }) {
   )
 }
 
+// 화면 오류 뒤 '다시 시도': 깨진 응답이 캐시에 남아 같은 오류가 반복되지 않게 서버 데이터를 새로 받는다.
+// 로그인 정보(['me'])는 두어 앱 전체가 '불러오는 중'으로 깜빡이지 않게 한다
+function resetScreenData(queryClient: ReturnType<typeof useQueryClient>) {
+  return queryClient.resetQueries({ predicate: (query) => query.queryKey[0] !== 'me' })
+}
+
 function Shell({ me }: { me: Me }) {
+  const location = useLocation()
+  const queryClient = useQueryClient()
   return (
     <UploadProvider userId={me.id}>
       <PageDrop>
@@ -304,21 +334,24 @@ function Shell({ me }: { me: Me }) {
             <Topbar me={me} />
             <AnalyticsBridge me={me} />
             <ConsentBanner me={me} />
-            <Routes>
-              <Route path="/" element={<HomePage me={me} />} />
-              <Route path="/courses" element={<TimelinePage />} />
-              <Route path="/courses/:courseId" element={<CourseDetailPage />} />
-              <Route path="/settings" element={<SettingsPage me={me} />} />
-              <Route path="/similar" element={<SimilarPage />} />
-              <Route path="/search" element={<SearchPage />} />
-              <Route path="/portfolio" element={<PortfolioPage me={me} />} />
-              <Route path="/portfolio/projects/:projectId" element={<ProjectPage />} />
-              <Route path="/tools/:tool" element={<ToolPage />} />
-              <Route path="/artifacts/:artifactId" element={<ArtifactPage />} />
-              <Route path="/metrics" element={<MetricsPage me={me} />} />
-              <Route path="/local" element={<LocalFolderPage me={me} />} />
-              <Route path="*" element={<NotFoundPage />} />
-            </Routes>
+            {/* 화면 하나가 예외를 내도 메뉴·검색창은 남긴다. 주소가 바뀌면 다시 그린다 */}
+            <ErrorBoundary key={location.pathname} onReset={() => resetScreenData(queryClient)}>
+              <Routes>
+                <Route path="/" element={<HomePage me={me} />} />
+                <Route path="/courses" element={<TimelinePage />} />
+                <Route path="/courses/:courseId" element={<CourseDetailPage />} />
+                <Route path="/settings" element={<SettingsPage me={me} />} />
+                <Route path="/similar" element={<SimilarPage />} />
+                <Route path="/search" element={<SearchPage />} />
+                <Route path="/portfolio" element={<PortfolioPage me={me} />} />
+                <Route path="/portfolio/projects/:projectId" element={<ProjectPage />} />
+                <Route path="/tools/:tool" element={<ToolPage />} />
+                <Route path="/artifacts/:artifactId" element={<ArtifactPage />} />
+                <Route path="/metrics" element={<MetricsPage me={me} />} />
+                <Route path="/local" element={<LocalFolderPage me={me} />} />
+                <Route path="*" element={<NotFoundPage />} />
+              </Routes>
+            </ErrorBoundary>
           </div>
         </div>
       </PageDrop>
@@ -333,7 +366,7 @@ function SignedInApp() {
     return (
       <div className="auth">
         <div className="auth-card">
-          <p className="status status-error">서버에 연결할 수 없습니다. ({me.error.message})</p>
+          <p className="status status-error">로그인 상태를 확인하지 못했습니다. {me.error.message}</p>
           <button type="button" onClick={() => me.refetch()}>
             다시 시도
           </button>

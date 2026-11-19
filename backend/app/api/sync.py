@@ -16,7 +16,7 @@ import os
 import threading
 import uuid
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 import sqlalchemy as sa
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
@@ -33,7 +33,7 @@ from app.api.deps import (
 )
 from app.db import get_session
 from app.domain.models import LmsConnection, SyncRun, SyncStatus, User, utcnow
-from app.domain.services.lms_sync import SyncScope, sync
+from app.domain.services.lms_sync import SyncScope, connection_problem, sync
 from app.integrations.lms.base import LmsAdapter, LmsAuthError
 
 logger = logging.getLogger(__name__)
@@ -64,6 +64,10 @@ class SyncRunOut(BaseModel):
     assignment_count: int
     module_count: int
     error_count: int
+    # 진행 중일 때만: 어느 단계인지('courses' 과목 목록 받는 중, 'details' 과목별 과제·주차)와 끝낸 과목 수/대상 과목 수
+    progress_stage: Literal["courses", "details"] | None = None
+    progress_done: int | None = None
+    progress_total: int | None = None
 
 
 class SyncStateOut(BaseModel):
@@ -71,6 +75,7 @@ class SyncStateOut(BaseModel):
     connection_status: str
     last_synced_at: datetime | None
     last_error: str | None
+    problem: Literal["auth", "sync", "internal"] | None  # 'auth'면 토큰을 새로 넣어야 함, 'sync'면 eClass 쪽 문제(lms_sync.connection_problem)
     has_full_sync: bool  # 전체 학기 동기화를 한 번이라도 끝냈는지
     auto_sync: bool  # 하루 1회 자동 동기화가 켜져 있는지(배포 서버 + CRON_SECRET, app/api/cron.py)
     run: SyncRunOut | None
@@ -78,6 +83,9 @@ class SyncStateOut(BaseModel):
 
 def _run_out(run: SyncRun) -> SyncRunOut:
     details: dict[str, Any] = run.details or {}
+    progress = details.get("progress") if run.status == SyncStatus.RUNNING else None
+    if not isinstance(progress, dict) or progress.get("stage") not in ("courses", "details"):
+        progress = None
     return SyncRunOut(
         id=run.id,
         status=run.status,
@@ -91,6 +99,9 @@ def _run_out(run: SyncRun) -> SyncRunOut:
         assignment_count=run.assignment_count or 0,
         module_count=run.module_count or 0,
         error_count=len(run.errors or []),
+        progress_stage=progress["stage"] if progress else None,
+        progress_done=int(progress.get("done") or 0) if progress else None,
+        progress_total=int(progress.get("total") or 0) if progress else None,
     )
 
 
@@ -222,6 +233,7 @@ def sync_state(
         connection_status=str(connection.status),
         last_synced_at=connection.last_synced_at,
         last_error=connection.last_error,
+        problem=connection_problem(connection) if lms_configured(connection) else None,
         has_full_sync=_has_full_sync(session, user),
         auto_sync=auto_sync_enabled(),
         run=_run_out(run) if run is not None else None,

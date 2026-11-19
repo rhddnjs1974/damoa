@@ -258,3 +258,82 @@ def test_demo_creation_race_rereads_the_row_created_by_the_other_request(
 
     assert user.email == DEMO_EMAIL and connection.user_id == user.id
     assert session.scalar(sa.select(sa.func.count()).select_from(User)) == 1
+
+
+# ---------- 11/19 연결 문제 알림(토큰 만료와 eClass 쪽 문제를 가름) ----------
+
+
+def test_problem_tells_token_expiry_apart_from_eclass_trouble(
+    api: TestClient, adapter_factory: list[Callable[[], LmsAdapter]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.api import auth as auth_api
+
+    monkeypatch.setattr(auth_api, "lms_configured", lambda connection: True)
+    assert api.get("/api/sync").json()["problem"] is None
+
+    # eClass가 토큰을 거절함 → 토큰을 새로 넣어야 함
+    adapter_factory[0] = lambda: FakeAdapter(LmsAuthError("토큰 만료", status_code=401, path="/api/v1/courses"))
+    api.post("/api/sync")
+    state = api.get("/api/sync").json()
+    assert (state["connection_status"], state["problem"]) == ("ERROR", "auth")
+    assert api.get("/api/auth/me").json()["lms"]["problem"] == "auth"
+
+    # 과목 목록을 못 받음(eClass 쪽 문제) → 토큰 문제가 아니다
+    from app.integrations.lms.base import LmsError
+
+    adapter_factory[0] = lambda: FakeAdapter(LmsError("eClass 점검", status_code=503, path="/api/v1/courses"))
+    api.post("/api/sync")
+    assert api.get("/api/sync").json()["problem"] == "sync"
+
+    # 다시 되면 알림이 사라진다
+    adapter_factory[0] = make_adapter
+    api.post("/api/sync")
+    assert api.get("/api/sync").json()["problem"] is None
+    assert api.get("/api/auth/me").json()["lms"]["problem"] is None
+
+
+def test_problem_is_hidden_when_no_token_is_saved(api: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.domain.models import ConnectionStatus
+    from app.domain.services.lms_sync import AUTH_FAILED_MESSAGE
+
+    api.get("/api/sync")
+    conn = session.scalars(sa.select(LmsConnection)).one()
+    conn.status, conn.last_error = ConnectionStatus.ERROR, AUTH_FAILED_MESSAGE
+    session.commit()
+    assert api.get("/api/sync").json()["problem"] == "auth"
+    # 토큰을 지웠으면 '토큰을 넣으면 연결됩니다'가 이미 보이므로 따로 알리지 않는다
+    monkeypatch.setattr(sync_api, "lms_configured", lambda connection: False)
+    assert api.get("/api/sync").json()["problem"] is None
+
+
+def test_running_run_shows_course_progress_and_finished_run_does_not(api: TestClient, session: Session) -> None:
+    api.get("/api/sync")
+    user = demo_user(session)
+    running = SyncRun(user_id=user.id, status=SyncStatus.RUNNING, started_at=utcnow(),
+                      details={"progress": {"stage": "details", "done": 3, "total": 7}})
+    session.add(running)
+    session.commit()
+    run = api.get("/api/sync").json()["run"]
+    assert (run["progress_stage"], run["progress_done"], run["progress_total"]) == ("details", 3, 7)
+
+    running.details = {"progress": {"stage": "이상한 값", "done": 1, "total": 2}}
+    session.commit()
+    assert api.get("/api/sync").json()["run"]["progress_stage"] is None  # 모르는 단계는 보이지 않는다
+
+    running.status, running.finished_at = SyncStatus.SUCCEEDED, utcnow()
+    running.details = {"progress": {"stage": "details", "done": 7, "total": 7}}
+    session.commit()
+    run = api.get("/api/sync").json()["run"]
+    assert (run["progress_stage"], run["progress_done"], run["progress_total"]) == (None, None, None)
+
+
+def test_our_own_error_is_not_blamed_on_eclass(
+    api: TestClient, adapter_factory: list[Callable[[], LmsAdapter]]
+) -> None:
+    class Broken(FakeAdapter):
+        def list_courses(self) -> Any:
+            raise RuntimeError("코드 버그")
+
+    adapter_factory[0] = lambda: Broken([])
+    api.post("/api/sync")
+    assert api.get("/api/sync").json()["problem"] == "internal"

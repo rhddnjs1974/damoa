@@ -1,6 +1,6 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { deleteLmsToken, saveLmsToken, type Me } from '../api/client.ts'
+import { deleteLmsToken, getSyncState, saveLmsToken, type Me } from '../api/client.ts'
 import SyncPanel from '../components/SyncPanel.tsx'
 import { AnalyticsCard } from '../components/AnalyticsConsent.tsx'
 
@@ -8,6 +8,9 @@ import { AnalyticsCard } from '../components/AnalyticsConsent.tsx'
 function TokenCard({ me }: { me: Me }) {
   const queryClient = useQueryClient()
   const [token, setToken] = useState('')
+  // 사이드바와 같은 값을 쓴다: 동기화 상태를 읽었으면 그것이 me보다 새롭다
+  const sync = useQuery({ queryKey: ['sync'], queryFn: getSyncState })
+  const problem = sync.data?.run?.status === 'RUNNING' ? null : sync.data ? sync.data.problem : me.lms.problem
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['me'] })
     void queryClient.invalidateQueries({ queryKey: ['sync'] })
@@ -40,7 +43,12 @@ function TokenCard({ me }: { me: Me }) {
       </ol>
       <p>
         상태:{' '}
-        {me.lms.token_saved ? (
+        {me.lms.token_saved && problem === 'auth' ? (
+          <strong className="status-error" role="alert">
+            저장된 토큰으로 eClass에 연결하지 못했습니다. 만료되었거나 eClass에서 지워졌을 수 있습니다. 새 토큰을 발급해 아래에
+            넣어 주세요
+          </strong>
+        ) : me.lms.token_saved ? (
           <strong className="status-ok">
             저장됨
             {me.lms.token_set_at && ` (${new Date(me.lms.token_set_at).toLocaleDateString('ko-KR')})`}

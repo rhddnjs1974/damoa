@@ -375,7 +375,7 @@ function CourseView({ courseId }: { courseId: string }) {
   const close = useCallback(() => setSelected(null), [])
 
   if (course.isPending) return <p className="page placeholder">불러오는 중…</p>
-  if (course.error || !c) return <p className="page status status-error">과목을 불러오지 못했습니다. ({course.error?.message})</p>
+  if (course.error || !c) return <p className="page status status-error">과목을 불러오지 못했습니다. {course.error?.message}</p>
 
   const age = c.is_past && c.term_year !== null && c.current_term_year !== null ? c.current_term_year - c.term_year : null
   const tabs: { key: Tab; label: string }[] = [

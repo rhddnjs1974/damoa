@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { getSyncState, startSync, type SyncRun, type SyncScope } from '../api/client.ts'
+import { getSyncState, startSync, syncProgressText, type SyncRun, type SyncScope } from '../api/client.ts'
 
 const SCOPE_LABEL: Record<SyncScope, string> = {
   current_term: '이번 학기',
@@ -42,11 +42,26 @@ function useNow(active: boolean): number {
 function RunSummary({ run, now }: { run: SyncRun; now: number }) {
   const scope = run.scope ? SCOPE_LABEL[run.scope] : '동기화'
   if (run.status === 'RUNNING') {
+    const step = syncProgressText(run)
+    const total = run.progress_stage === 'details' ? run.progress_total ?? 0 : 0
     return (
-      <p className="status status-pending" role="status">
-        {run.trigger === 'auto' ? '자동 ' : ''}{scope} 가져오는 중… {seconds(run.started_at, now).toFixed(0)}초
-        {run.scope === 'all' && ' (전체 학기는 1분 남짓 걸립니다)'}
-      </p>
+      <div className="status status-pending" role="status">
+        {run.trigger === 'auto' ? '자동 ' : ''}
+        {scope} 가져오는 중… {step ? `${step} · ` : ''}
+        {seconds(run.started_at, now).toFixed(0)}초{run.scope === 'all' && ' (전체 학기는 1분 남짓 걸립니다)'}
+        {total > 0 && (
+          <div
+            className="bar sync-bar"
+            role="progressbar"
+            aria-label="동기화 진행"
+            aria-valuemin={0}
+            aria-valuemax={total}
+            aria-valuenow={run.progress_done ?? 0}
+          >
+            <i style={{ width: `${Math.min(100, ((run.progress_done ?? 0) / total) * 100)}%` }} />
+          </div>
+        )}
+      </div>
     )
   }
   const tone = run.status === 'FAILED' ? 'error' : run.status === 'PARTIAL' ? 'warn' : 'ok'
@@ -84,7 +99,11 @@ function SyncPanel() {
     onMutate: () => {
       window.setTimeout(() => void queryClient.invalidateQueries({ queryKey: ['sync'] }), 700)
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['sync'] }),
+    // 빨리 끝난 실패(토큰 만료)는 '진행 중'을 한 번도 못 볼 수 있어, 끝나면 연결 상태(['me'])도 다시 읽는다
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['sync'] })
+      void queryClient.invalidateQueries({ queryKey: ['me'] })
+    },
   })
   const resetStart = start.reset
 
@@ -107,7 +126,7 @@ function SyncPanel() {
   if (state.error) {
     return (
       <section className="card sync-panel">
-        <p className="status status-error">백엔드에 연결할 수 없습니다. ({state.error.message})</p>
+        <p className="status status-error">동기화 상태를 읽지 못했습니다. {state.error.message}</p>
       </section>
     )
   }

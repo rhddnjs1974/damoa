@@ -1,21 +1,37 @@
 // 백엔드 API 호출 도우미. 경로는 항상 /api 로 시작한다(개발 서버가 백엔드로 프록시).
 
 export class ApiError extends Error {
-  readonly status: number
+  readonly status: number // 0이면 서버에 닿지 못함
+  readonly path: string | null
 
-  constructor(status: number, message: string) {
-    super(message)
+  constructor(status: number, message: string, path: string | null = null, options?: ErrorOptions) {
+    super(message, options)
     this.name = 'ApiError'
     this.status = status
+    this.path = path
   }
 }
 
+// 서버가 사람이 읽을 문구를 주지 않았을 때(500 평문, Vercel 504 HTML 등) 상태 번호로 고르는 안내.
+// 요청 경로는 화면에 내지 않는다(오류 경계의 '자세히'에만 남김)
+function statusMessage(status: number): string {
+  if (status === 401) return '로그인이 풀렸습니다. 다시 로그인해 주세요'
+  if (status === 403) return '이 작업을 할 권한이 없습니다'
+  if (status === 404) return '찾는 항목이 없습니다. 이미 지워졌을 수 있습니다'
+  if (status === 413) return '보낸 내용이 너무 큽니다. 파일 크기를 확인해 주세요'
+  if (status === 429) return '요청이 너무 많습니다. 잠시 뒤 다시 시도해 주세요'
+  if (status === 502 || status === 503 || status === 504) return '서버가 잠시 응답하지 않습니다. 잠시 뒤 다시 시도해 주세요'
+  if (status >= 500) return '서버에서 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요'
+  return `요청을 처리하지 못했습니다(상태 ${status})`
+}
+
 // FastAPI 오류 응답 { detail: { message } } 또는 { detail: "..." }에서 사람이 읽을 문구를 꺼낸다
-async function errorMessage(response: Response, path: string): Promise<string> {
+async function errorMessage(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as { detail?: unknown }
     const detail = body.detail
-    if (typeof detail === 'string') return detail
+    // 우리 API는 한국어로 답한다. 한글이 없는 문자열은 프레임워크 기본 문구('Not Found' 등)라 상태별 안내로 바꾼다
+    if (typeof detail === 'string') return /[가-힣]/.test(detail) ? detail : statusMessage(response.status)
     if (detail && typeof detail === 'object' && 'message' in detail) {
       return String((detail as { message: unknown }).message)
     }
@@ -23,19 +39,55 @@ async function errorMessage(response: Response, path: string): Promise<string> {
   } catch {
     // JSON이 아닌 응답
   }
-  return `요청 실패 (${response.status}) ${path}`
+  return statusMessage(response.status)
+}
+
+// 서버에 닿지 못함(인터넷 끊김, 서버 꺼짐, CORS 등). fetch는 이때 영어 TypeError('Failed to fetch')를 던진다
+export const OFFLINE_MESSAGE = '서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요'
+
+export const STALE_BUNDLE_MESSAGE = '새 버전이 올라와 화면 파일이 바뀌었습니다. 새로고침한 뒤 다시 해 주세요'
+
+function isAbort(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'AbortError'
+}
+
+// 배포 뒤 열려 있던 탭이 옛 화면 조각(Vite 동적 import)을 찾다 실패한 경우. 새로고침하면 새 파일을 받는다
+export function isStaleBundle(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    /dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(error.message)
+  )
+}
+
+// fetch 자체가 실패하면 상태 0의 ApiError로 바꾼다(취소는 그대로 던짐)
+export async function request(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, init)
+  } catch (error) {
+    if (isAbort(error)) throw error
+    throw new ApiError(0, OFFLINE_MESSAGE, path)
+  }
 }
 
 export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
+  const response = await request(path, {
     ...init,
     headers: { Accept: 'application/json', ...init?.headers },
   })
   if (!response.ok) {
-    throw new ApiError(response.status, await errorMessage(response, path))
+    throw new ApiError(response.status, await errorMessage(response), path)
   }
   if (response.status === 204) return undefined as T // 본문 없는 성공(예: 유사 파일 처리)
-  return (await response.json()) as T
+  try {
+    return (await response.json()) as T
+  } catch (error) {
+    if (isAbort(error)) throw error
+    // 본문을 읽다 끊김(TypeError) 또는 JSON이 아닌 응답(프록시 오류 화면 등, SyntaxError)
+    if (error instanceof SyntaxError) {
+      throw new ApiError(response.status, '서버 응답을 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요', path, { cause: error })
+    }
+    throw new ApiError(0, OFFLINE_MESSAGE, path, { cause: error })
+  }
 }
 
 export type Health = {
@@ -65,13 +117,30 @@ export type SyncRun = {
   assignment_count: number
   module_count: number
   error_count: number
+  // 진행 중일 때만: 'courses' 과목 목록 받는 중, 'details' 과목별 과제·주차(끝낸 과목 수/대상 과목 수)
+  progress_stage: 'courses' | 'details' | null
+  progress_done: number | null
+  progress_total: number | null
 }
+
+// 진행 중 동기화를 한 줄로('과목 3/7'). 진행 정보가 없으면(옛 서버, 막 시작) null
+export function syncProgressText(run: SyncRun | null | undefined): string | null {
+  if (!run || run.status !== 'RUNNING' || !run.progress_stage) return null
+  if (run.progress_stage === 'courses') return '과목 목록 받는 중'
+  if (!run.progress_total) return '과목 정리 중'
+  return `과목 ${run.progress_done ?? 0}/${run.progress_total}`
+}
+
+// 'auth': 저장된 토큰으로 연결하지 못함(만료·eClass에서 지움·서버가 토큰을 풀지 못함) → 새 토큰을 넣어야 함.
+// 'sync': eClass가 과목 목록을 주지 않음 → 잠시 뒤 다시. 'internal': 우리 서버 쪽 오류(eClass 탓이 아님)
+export type LmsProblem = 'auth' | 'sync' | 'internal'
 
 export type SyncState = {
   configured: boolean
   connection_status: string
   last_synced_at: string | null
   last_error: string | null
+  problem: LmsProblem | null
   has_full_sync: boolean
   auto_sync: boolean // 하루 1회 자동 동기화가 켜져 있는지(배포 서버 + CRON_SECRET)
   run: SyncRun | null
@@ -441,6 +510,7 @@ export type LmsState = {
   token_set_at: string | null
   status: string
   last_synced_at: string | null
+  problem: LmsProblem | null
 }
 
 export type Me = {
@@ -482,7 +552,7 @@ export function signup(input: { email: string; password: string; display_name: s
 }
 
 export async function logout(): Promise<void> {
-  const response = await fetch('/api/auth/logout', { method: 'POST' })
+  const response = await request('/api/auth/logout', { method: 'POST' })
   if (!response.ok && response.status !== 401) throw new ApiError(response.status, '로그아웃하지 못했습니다')
 }
 
@@ -546,21 +616,38 @@ export function getConfig(): Promise<ClientConfig> {
 
 // 배포 서버: Vercel 함수는 요청 하나에 4.5MB까지만 받으므로, 파일을 Vercel Blob(비공개)에 바로 올리고
 // 서버에는 올라간 경로만 알린다. 경로는 u/<내 id>/ 아래(업로드 토큰 /api/blob-upload와 등록이 같은 규칙으로 확인)
+// Vercel Blob 직접 올리기. 라이브러리 오류는 영어라('Vercel Blob: ...') 한국어 안내로 바꾸고 원래 오류는 cause에 둔다
+async function putBlob(pathname: string, file: File, multipart: boolean): Promise<{ pathname: string }> {
+  try {
+    const { upload } = await import('@vercel/blob/client')
+    return await upload(pathname, file, {
+      access: 'private',
+      handleUploadUrl: '/api/blob-upload',
+      multipart,
+      contentType: file.type || undefined,
+    })
+  } catch (error) {
+    if (isAbort(error) || error instanceof ApiError) throw error
+    // 라이브러리는 연결 문제를 fetch의 TypeError 그대로 던진다(onLine은 와이파이가 흔들려도 true로 남는 일이 많음)
+    const offline = (typeof navigator !== 'undefined' && navigator.onLine === false) || error instanceof TypeError
+    const message = isStaleBundle(error)
+      ? STALE_BUNDLE_MESSAGE
+      : offline
+        ? OFFLINE_MESSAGE
+        : `'${file.name}'을(를) 파일 저장소에 올리지 못했습니다. 로그인 상태와 파일 크기를 확인하고 다시 시도해 주세요`
+    throw new ApiError(0, message, '/api/blob-upload', { cause: error })
+  }
+}
+
 export async function uploadViaBlob(
   files: { file: File; path: string; placement?: Placement }[],
   userId: string,
   courseId?: string,
 ): Promise<{ results: UploadResult[] }> {
-  const { upload } = await import('@vercel/blob/client')
   const items = []
   for (const { file, path, placement } of files) {
     const safe = file.name.replace(/[^\w.\-가-힣]/g, '_').slice(-120) || 'file'
-    const blob = await upload(`u/${userId}/${safe}`, file, {
-      access: 'private',
-      handleUploadUrl: '/api/blob-upload',
-      multipart: file.size > 8 * 1024 * 1024,
-      contentType: file.type || undefined,
-    })
+    const blob = await putBlob(`u/${userId}/${safe}`, file, file.size > 8 * 1024 * 1024)
     items.push({
       pathname: blob.pathname,
       filename: file.name,
@@ -715,13 +802,8 @@ export const unlinkEvidence = (id: string): Promise<ProfileItem> => fetchJson(`/
 // 증빙 파일: 배포 서버는 Blob에 올린 뒤 등록, 내 PC는 서버로 바로
 export async function uploadEvidence(itemId: string, file: File, mode: 'blob' | 'direct', userId: string): Promise<ProfileItem> {
   if (mode === 'blob') {
-    const { upload } = await import('@vercel/blob/client')
     const safe = file.name.replace(/[^\w.\-가-힣]/g, '_').slice(-120) || 'file'
-    const blob = await upload(`u/${userId}/evidence-${safe}`, file, {
-      access: 'private',
-      handleUploadUrl: '/api/blob-upload',
-      contentType: file.type || undefined,
-    })
+    const blob = await putBlob(`u/${userId}/evidence-${safe}`, file, false)
     return fetchJson(
       `/api/profile-items/${itemId}/evidence/register`,
       jsonInit('POST', { pathname: blob.pathname, filename: file.name, content_type: file.type || null }),

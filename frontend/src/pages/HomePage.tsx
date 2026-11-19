@@ -181,7 +181,7 @@ function SidePanel({ data, colors }: { data: Dashboard | undefined; colors: Map<
   )
 }
 
-function CourseCardView({ c, color, term }: { c: CourseCard; color: string; term: Dashboard['current_term'] }) {
+function CourseCardView({ c, color }: { c: CourseCard; color: string }) {
   const { busy, dropFrom } = useUpload()
   const [over, setOver] = useState(false)
   const onDrop = (e: DragEvent) => {
@@ -192,8 +192,6 @@ function CourseCardView({ c, color, term }: { c: CourseCard; color: string; term
     dropFrom(e.dataTransfer, c.id)
     document.getElementById('upload')?.scrollIntoView({ behavior: 'smooth' })
   }
-  const week = term?.week_no ?? null
-  const total = term?.week_total ?? null
   return (
     <article
       className={`ccard ${over ? 'drop' : ''}`}
@@ -214,19 +212,6 @@ function CourseCardView({ c, color, term }: { c: CourseCard; color: string; term
         <div className="ccard-name">{c.base_name}</div>
         <Link to={`/courses/${c.id}`}>과목 열기 →</Link>
       </div>
-      {week !== null && total !== null && (
-        <>
-          <div className="ccard-progress">
-            <span>진도</span>
-            <span>
-              {week} / {total}주차
-            </span>
-          </div>
-          <div className="bar">
-            <i style={{ width: `${Math.min(100, (week / total) * 100)}%` }} />
-          </div>
-        </>
-      )}
       <div className="stats">
         <div className="stat">
           <b className={c.todo_this_week ? 'hot' : ''}>{c.todo_this_week}</b>
@@ -309,7 +294,7 @@ function HomePage({ me }: { me: Me }) {
       {courses.length ? (
         <div className="course-grid">
           {courses.map((c) => (
-            <CourseCardView key={c.id} c={c} color={colorOf(colors, c.id)} term={thisMonth.data?.current_term ?? null} />
+            <CourseCardView key={c.id} c={c} color={colorOf(colors, c.id)} />
           ))}
         </div>
       ) : (

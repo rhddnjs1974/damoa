@@ -95,6 +95,7 @@
 - 11/17 운영 배포(커밋 fb15a04, 배포 dpl_AJBXgShVbMCejmopv4hnxoyD3kpb, 지표·로컬 폴더 함께, 마이그레이션 f6a7b8c9d0e1 포함): 배포 직후 상태 확인 6번 연속 200, 로그인 없이 새 API(`/api/metrics/reuse`, `/api/local/preview`, `PUT /api/auth/analytics`)와 `/api/auth/me` 모두 401, 틀린 비밀번호 로그인 401(동의 칸이 추가된 사용자 표를 읽는 질의가 오류 없이 돎), `/local`·`/metrics` 화면 200, 화면 번들이 스테이징과 같음, pdf.js 작업용 파일이 JavaScript 형식으로 내려감, 배포 뒤 오류 로그 없음. 운영에 로그인해 보는 확인은 하지 않았다.
 - 운영에 `AMPLITUDE_API_KEY`·`ADMIN_EMAILS`를 넣기 전까지 사용 통계는 보내지 않고 지표 화면은 아무도 볼 수 없다.
 - 11/17 최재원이 Amplitude(EU) 프로젝트를 만들어 `AMPLITUDE_API_KEY`를 넣고(개인 메일로는 가입이 막혀 학교 메일 등 다른 메일 필요), 팀원 세 명의 로그인 이메일을 `ADMIN_EMAILS`에 넣어(숨김 값, 이름·환경만 확인) 다시 배포했다(같은 커밋, 배포 dpl_Ci2WXx7ng4hqr4pAeySpGdRi6Y6t). 배포 직후 상태 확인 6번 연속 200, 로그인 없이 `/api/auth/me`·`/api/metrics/reuse` 401, 오류 로그 없음. 동의 안내·지표 메뉴·Amplitude에 기록이 들어오는지는 운영에 로그인해야 볼 수 있어 확인하지 않았다.
+- 11/17 같은 날 운영 확인: 최재원이 운영에 로그인해 동의 안내와 "관리 → 지표" 메뉴가 뜨는 것을 확인했다. Amplitude 화면(이벤트 및 사용자 → 라이브 이벤트)에 운영에서 보낸 `page_view` 3건이 들어왔다(UTC 08:22~08:26, Web, 같은 사용자 1명). 그중 1건을 열어 보니 사용자 ID는 다모아 내부 번호, 이벤트 속성은 `page: /settings` 하나, IP 주소·언어·도시·국가는 비어 있었다. 나머지 2건과 `page_view` 밖의 이벤트(검색, AI 도구 등)는 아직 확인하지 않았다.
 
 ## 한계
 

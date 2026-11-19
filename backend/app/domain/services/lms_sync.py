@@ -117,7 +117,27 @@ class SyncScope(StrEnum):
     CURRENT_TERM = "current_term"
 
 
-AUTH_FAILED_MESSAGE ="LMS 인증 실패(토큰·쿠키 없음, 오류 또는 만료) — 다시 연결이 필요합니다"
+AUTH_FAILED_PREFIX = "LMS 인증 실패"
+AUTH_FAILED_MESSAGE = f"{AUTH_FAILED_PREFIX}(토큰·쿠키 없음, 오류 또는 만료). 다시 연결이 필요합니다"
+
+
+LIST_FAILED_MESSAGE = "과목 목록을 가져오지 못했습니다"
+
+
+def connection_problem(connection: LmsConnection) -> str | None:
+    """화면에 알릴 연결 문제.
+
+    - 'auth': 저장된 토큰으로 연결하지 못함(만료, eClass에서 지움, 서버가 토큰을 풀지 못함) → 새 토큰을 넣어야 함
+    - 'sync': eClass가 과목 목록을 주지 않음(점검·장애) → 잠시 뒤 다시
+    - 'internal': 우리 서버 쪽 예외 → 원인을 eClass로 돌리지 않는다
+    last_error 문구로 가른다. 인증 실패는 이 모듈과 자동 동기화(app/api/cron.py) 모두 AUTH_FAILED_PREFIX로 시작한다.
+    """
+    if connection.status != ConnectionStatus.ERROR:
+        return None
+    error = connection.last_error or ""
+    if error.startswith(AUTH_FAILED_PREFIX):
+        return "auth"
+    return "sync" if error.startswith(LIST_FAILED_MESSAGE) else "internal"
 
 
 # ---------------------------------------------------------------------------
@@ -214,6 +234,7 @@ class _RunState:
     detail_course_count: int = 0
     submission_text_count: int = 0
     submission_text_skipped: int = 0
+    token_mark: datetime | None = None
 
     def record(self, stage: str, exc: BaseException, course_external_id: str | None = None) -> None:
         """errors에 한 건 추가. 메시지는 어댑터가 비밀값·query 없이 만든 것만 쓴다."""
@@ -321,9 +342,10 @@ def sync(
         raise ValueError("run은 이 사용자의 RUNNING 상태 기록이어야 합니다")
 
     state = _RunState(scope=SyncScope(scope))
+    state.token_mark = connection.token_set_at  # 도는 중에 사용자가 토큰을 바꾸면 끝날 때 연결 상태를 덮지 않는다
     try:
         _sync_all(
-            session, user, connection, adapter, source, state, now or utcnow(), max_workers, submission_texts
+            session, user, connection, adapter, source, state, now or utcnow(), max_workers, submission_texts, run
         )
     except LmsAuthError:
         # 진행 중이던 과목만 되돌린다(이미 commit한 과목은 남는다). 오류는 _call이 기록했다.
@@ -349,7 +371,7 @@ def sync(
         raise
 
     if not state.courses_listed:
-        status, message = SyncStatus.FAILED, "과목 목록을 가져오지 못했습니다"
+        status, message = SyncStatus.FAILED, LIST_FAILED_MESSAGE
         conn_status = ConnectionStatus.ERROR
     elif state.errors:
         status, message = SyncStatus.PARTIAL, f"일부 항목을 가져오지 못했습니다({len(state.errors)}건)"
@@ -392,8 +414,12 @@ def _finish(
     }
     if trigger:
         run.details["trigger"] = trigger
-    connection.status = connection_status
-    connection.last_error = _clip(last_error, 1000)
+    # 이 실행이 도는 동안 사용자가 새 토큰을 저장했으면(PUT /api/lms/token) 옛 토큰으로 얻은 결과로
+    # 연결 상태를 덮지 않는다. 새 토큰을 '받지 않는다'고 잘못 알리게 되기 때문이다
+    session.refresh(connection, attribute_names=["token_set_at"])
+    if connection.token_set_at == state.token_mark:
+        connection.status = connection_status
+        connection.last_error = _clip(last_error, 1000)
     if status != SyncStatus.FAILED:
         connection.last_synced_at = run.finished_at
     session.commit()
@@ -414,7 +440,18 @@ def _sync_all(
     now: datetime,
     max_workers: int,
     submission_texts: bool = False,
+    run: SyncRun | None = None,
 ) -> None:
+    def progress(stage: str, done: int, total: int) -> None:
+        """진행 중인 실행에 어디까지 왔는지 적는다(화면이 'n/m 과목'으로 보임). 바로 다음 commit에 함께 저장된다.
+
+        _finish가 details를 새로 쓰므로 끝나면 사라진다. JSON 칸은 새 dict를 넣어야 바뀐 것으로 잡힌다.
+        """
+        if run is not None:
+            run.details = {**(run.details or {}), "progress": {"stage": stage, "done": done, "total": total}}
+
+    progress("courses", 0, 0)
+    session.commit()  # '과목 목록 받는 중'을 바로 보이게
     lms_user = _call(state, "current_user", None, adapter.get_current_user)
     if lms_user is not None and _ext(lms_user.external_id):
         connection.external_user_id = _clip(_ext(lms_user.external_id), 64)
@@ -454,6 +491,8 @@ def _sync_all(
     targets = synced
     if state.scope == SyncScope.CURRENT_TERM:
         targets = _current_term_courses(synced, now, state)
+    progress("details", 0, len(targets))
+    session.commit()
 
     # 3) 과목별 과제·주차 요청은 동시에, 저장은 과목 순서대로 → 과목 단위 commit
     auth_failed = threading.Event()  # 인증 실패를 본 뒤에는 새 요청을 보내지 않는다
@@ -518,8 +557,9 @@ def _sync_all(
     with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="lms-sync") as pool:
         futures: list[Future[dict[str, _Fetched]]] = [pool.submit(fetch, dto) for dto, _ in targets]
         try:
-            for (dto, course), future in zip(targets, futures, strict=True):
+            for index, ((dto, course), future) in enumerate(zip(targets, futures, strict=True)):
                 result = _sync_course(session, user, source, dto, course, state, future.result())
+                progress("details", index + 1, len(targets))
                 session.commit()
                 state.add_course(result)
                 if not dto.access_restricted:

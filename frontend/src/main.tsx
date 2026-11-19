@@ -5,6 +5,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { resetAnalytics } from './analytics.ts'
 import { ApiError } from './api/client.ts'
 import App from './App.tsx'
+import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import './index.css'
 
 // 쓰는 중에 로그인이 풀리면(만료·다른 곳에서 로그아웃) 어느 요청이든 401 → 로그인 화면으로 돌아간다
@@ -30,10 +31,13 @@ const queryClient: QueryClient = new QueryClient({
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
-    </QueryClientProvider>
+    {/* 메뉴까지 그리지 못하는 오류(로그인 확인 화면, 공개 프로필 등)는 여기서 받는다 */}
+    <ErrorBoundary whole>
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </QueryClientProvider>
+    </ErrorBoundary>
   </StrictMode>,
 )

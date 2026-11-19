@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
@@ -42,6 +43,7 @@ from app.domain.services.auth import (
     normalize_email,
     signup,
 )
+from app.domain.services.lms_sync import connection_problem
 from app.domain.services.metrics import log_event
 from app.domain.services.token_box import encrypt_token
 from app.integrations.lms.base import LmsAuthError, LmsError
@@ -73,6 +75,7 @@ class LmsOut(BaseModel):
     token_set_at: datetime | None
     status: str
     last_synced_at: datetime | None
+    problem: Literal["auth", "sync", "internal"] | None  # 'auth'면 토큰을 새로 넣어야 함(만료·삭제), 'sync'면 eClass 쪽 문제
 
 
 class AnalyticsOut(BaseModel):
@@ -130,6 +133,7 @@ def _lms_out(connection: LmsConnection) -> LmsOut:
         token_set_at=connection.token_set_at,
         status=str(connection.status),
         last_synced_at=connection.last_synced_at,
+        problem=connection_problem(connection) if lms_configured(connection) else None,
     )
 
 

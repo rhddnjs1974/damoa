@@ -377,7 +377,7 @@ function ProjectPage() {
   const { projectId = '' } = useParams()
   const project = useQuery({ queryKey: ['project', projectId], queryFn: () => getProject(projectId) })
   if (project.isPending) return <p className="page placeholder">불러오는 중…</p>
-  if (project.error) return <p className="page status status-error">프로젝트를 불러오지 못했습니다. ({project.error.message})</p>
+  if (project.error) return <p className="page status status-error">프로젝트를 불러오지 못했습니다. {project.error.message}</p>
   return <ProjectView key={project.data.id} project={project.data} />
 }
 

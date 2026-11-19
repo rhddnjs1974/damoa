@@ -604,7 +604,7 @@ function ArtifactPage() {
   const { artifactId = '' } = useParams()
   const a = useQuery({ queryKey: ['artifact', artifactId], queryFn: () => getArtifact(artifactId) })
   if (a.isPending) return <p className="page placeholder">불러오는 중…</p>
-  if (a.error) return <p className="page status status-error">산출물을 불러오지 못했습니다. ({a.error.message})</p>
+  if (a.error) return <p className="page status status-error">산출물을 불러오지 못했습니다. {a.error.message}</p>
   return <ArtifactView key={a.data.id} a={a.data} />
 }
 

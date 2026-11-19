@@ -10,6 +10,7 @@ import {
   type TimelineCourse,
   type TimelineEntry,
   type TimelineTerm,
+  syncProgressText,
 } from '../api/client.ts'
 import SourceBadge from '../components/SourceBadge.tsx'
 
@@ -115,7 +116,11 @@ function FullSyncNotice() {
     onMutate: () => {
       window.setTimeout(() => void queryClient.invalidateQueries({ queryKey: ['sync'] }), 700)
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['sync'] }),
+    // 빨리 끝난 실패(토큰 만료)는 '진행 중'을 한 번도 못 볼 수 있어, 끝나면 연결 상태(['me'])도 다시 읽는다
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['sync'] })
+      void queryClient.invalidateQueries({ queryKey: ['me'] })
+    },
   })
   const was = useRef(false)
   useEffect(() => {
@@ -141,7 +146,9 @@ function FullSyncNotice() {
         disabled={!configured || running || start.isPending}
         onClick={() => start.mutate()}
       >
-        {running || start.isPending ? '가져오는 중…' : '전체 학기 가져오기'}
+        {running || start.isPending
+          ? `가져오는 중…${syncProgressText(sync.data?.run) ? ` ${syncProgressText(sync.data?.run)}` : ''}`
+          : '전체 학기 가져오기'}
       </button>
     </div>
   )
@@ -163,7 +170,7 @@ function TimelinePage() {
   if (timeline.isPending) {
     body = <p className="placeholder">불러오는 중…</p>
   } else if (timeline.error) {
-    body = <p className="status status-error">타임라인을 불러오지 못했습니다. ({timeline.error.message})</p>
+    body = <p className="status status-error">타임라인을 불러오지 못했습니다. {timeline.error.message}</p>
   } else if (timeline.data.course_count === 0) {
     body = <p className="placeholder">아직 가져온 과목이 없습니다. 설정에서 eClass 토큰을 넣고 동기화해 주세요.</p>
   } else {

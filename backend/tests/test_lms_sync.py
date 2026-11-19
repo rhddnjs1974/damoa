@@ -920,3 +920,77 @@ def test_resubmission_unlinks_files_of_the_earlier_attempt(session: Session, own
     ).all())
     assert linked == {"9001", "9003"}
     assert by_external(session, File, "9002") is not None  # 행은 남는다
+
+
+def test_progress_is_saved_with_each_course_commit_and_cleared_at_the_end(
+    session: Session, owner: tuple[User, LmsConnection], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """11/19: 화면이 'n/m 과목'을 보이도록 과목마다 commit할 때 진행 정도를 함께 저장한다."""
+    user, connection = owner
+    pending = SyncRun(user_id=user.id, connection_id=connection.id, status=SyncStatus.RUNNING,
+                      details={"trigger": "auto"})
+    session.add(pending)
+    session.commit()
+    seen: list[tuple[str, int, int]] = []
+    real_commit = session.commit
+
+    def recording_commit() -> None:
+        progress = (pending.details or {}).get("progress")
+        if progress and pending.status == SyncStatus.RUNNING:
+            seen.append((progress["stage"], progress["done"], progress["total"]))
+        real_commit()
+
+    monkeypatch.setattr(session, "commit", recording_commit)
+    run = sync(session, user, connection, make_adapter(), run=pending)
+
+    # 과목 목록 받는 중 → 대상 6과목(접근 제한 606 포함, 요청은 안 해도 차례는 센다) 하나씩
+    assert seen[0] == ("courses", 0, 0)
+    details = [s for s in seen if s[0] == "details"]
+    assert details[0] == ("details", 0, 6) and details[-1] == ("details", 6, 6)
+    assert [d[1] for d in details] == sorted(d[1] for d in details)
+    # 끝나면 진행 표시는 지우고 자동 동기화 표시는 남긴다
+    assert "progress" not in run.details and run.details["trigger"] == "auto"
+
+
+def test_token_saved_during_a_run_is_not_blamed_for_the_old_tokens_failure(
+    session: Session, owner: tuple[User, LmsConnection]
+) -> None:
+    """11/19 검토: 옛 토큰으로 도는 동안 사용자가 새 토큰을 저장하면, 끝날 때 연결 상태를 덮지 않는다."""
+    user, connection = owner
+    connection.token_set_at = datetime(2026, 11, 19, 1, 0, tzinfo=UTC)
+    session.commit()
+
+    class Replaced(FakeAdapter):
+        def get_current_user(self) -> LmsUser:
+            # 다른 요청(PUT /api/lms/token)이 새 토큰을 저장한 것과 같은 DB 변화
+            session.execute(
+                sa.update(LmsConnection)
+                .where(LmsConnection.id == connection.id)
+                .values(token_set_at=datetime(2026, 11, 19, 1, 5, tzinfo=UTC), status=ConnectionStatus.ACTIVE,
+                        last_error=None)
+            )
+            session.commit()  # 다른 요청의 트랜잭션이 끝난 것과 같게
+            raise LmsAuthError("옛 토큰 만료", status_code=401, path="/api/v1/users/self")
+
+    run = sync(session, user, connection, Replaced([]))
+
+    assert run.status == SyncStatus.FAILED  # 이 실행 자체는 실패로 남는다
+    session.refresh(connection)
+    assert connection.status == ConnectionStatus.ACTIVE and connection.last_error is None
+    assert lms_sync.connection_problem(connection) is None
+
+
+def test_connection_problem_kinds() -> None:
+    conn = LmsConnection(status=ConnectionStatus.ACTIVE, last_error="일부 항목을 가져오지 못했습니다(1건)")
+    assert lms_sync.connection_problem(conn) is None
+    conn.status = ConnectionStatus.ERROR
+    for error, kind in (
+        (AUTH_FAILED_MESSAGE, "auth"),
+        ("LMS 인증 실패(토큰·쿠키 없음, 오류 또는 만료) — 다시 연결이 필요합니다", "auth"),  # 11/19 전에 저장된 문구
+        ("LMS 인증 실패: 저장된 eClass 토큰을 풀 수 없습니다", "auth"),  # 자동 동기화
+        (lms_sync.LIST_FAILED_MESSAGE, "sync"),
+        ("동기화 중 예기치 않은 오류(IntegrityError)", "internal"),
+        (None, "internal"),
+    ):
+        conn.last_error = error
+        assert lms_sync.connection_problem(conn) == kind, error

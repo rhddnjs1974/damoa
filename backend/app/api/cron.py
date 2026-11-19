@@ -30,7 +30,7 @@ from app.api import sync as sync_api
 from app.api.deps import AdapterFactory, SessionFactory, get_adapter_factory, get_session_factory
 from app.config import settings
 from app.domain.models import ConnectionStatus, LmsConnection, SyncRun, SyncStatus, User, utcnow
-from app.domain.services.lms_sync import SyncScope
+from app.domain.services.lms_sync import AUTH_FAILED_PREFIX, SyncScope
 from app.integrations.lms.base import LmsAuthError
 
 logger = logging.getLogger(__name__)
@@ -142,7 +142,8 @@ def _record_auth_failure(session: Session, user: User, connection: LmsConnection
         )
     )
     connection.status = ConnectionStatus.ERROR
-    connection.last_error = message[:1000]
+    # 화면이 '토큰을 다시 넣어 주세요'로 알리도록 인증 실패 머리말을 붙인다(lms_sync.connection_problem)
+    connection.last_error = f"{AUTH_FAILED_PREFIX}: {message}"[:1000]
     session.commit()
 
 
