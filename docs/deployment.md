@@ -108,6 +108,8 @@ E2E_EMAIL=... E2E_PASSWORD=... E2E_SIGNUP_CODE=... npm run e2e
 
 인수인계 9절 "하루 1회 이상". `vercel.json`의 `crons`가 매일 UTC 20시(한국 오전 5시)에 `GET /api/cron/daily-sync`를 부른다. 무료 요금제는 하루 한 번까지이고 그 1시간 안 아무 때나 온다(Vercel 문서 기준). 코드는 `backend/app/api/cron.py`.
 
+같은 실행이 동기화를 마친 뒤 Blob 고아 실물 정리를 한 번 한다(11/19 검토 2번, `backend/app/api/files.py`의 `sweep_orphan_blobs`). `vercel` 라이브러리(이미 쓰는 의존성)의 `query_blobs`로 `u/` 아래 목록을 읽어, 올린 지 하루가 지났고 어느 `files.storage_key`도 가리키지 않는 실물을 `delete_blob`으로 지운다. Blob을 쓰는 서버에서만 돌고, 실패해도 동기화 응답은 그대로이며 다음 날 다시 한다. 지운 수는 응답의 `orphan_blobs_removed`와 서버 로그(수만, 경로·이름 없음)에 남는다. 내 PC 시험은 목록·지우기를 가짜로 바꿔 끼워 확인했고(`backend/tests/test_my_files.py`), 실제 Blob 목록으로는 아직 돌려 보지 않았다.
+
 Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 만들었으나, 11/15 스테이징에서 등록됐는지 확인할 방법이 없었다(설치된 CLI 59.10에 명령이 없고 프로젝트 정보에도 안 나옴). 그래서 목록 확인(`vercel crons ls`)과 수동 실행(`vercel crons run`)이 되는 Cron Jobs로 바꿨다. Vercel 문서는 Cron Jobs를 나중에 Schedules로 옮긴다고 한다.
 
 - 인증: Vercel이 `Authorization: Bearer <CRON_SECRET>`을 붙여 보낸다. 값이 없으면 503, 다르면 401이고 아무것도 하지 않는다. 사람이 부르는 API가 아니다
@@ -141,6 +143,13 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
   파일) 크기 합. eClass 제출물은 본문만 받으므로 0으로 센다. 바로 올리기(`POST /api/files`)는 받은 크기로, Blob 경로는 업로드 토큰을
   줄 때(남은 칸이 없으면 거절하고, 토큰이 올릴 수 있는 최대 크기를 남은 칸으로 줄임) 미리 막고 등록(`/api/files/register`) 때 다시
   확인한다. 등록 때 넘으면 방금 올라간 실물을 Blob에서 지우고 거절한다. 사용자는 설정 화면 '내가 쓴 용량'에서 큰 파일을 지울 수 있다
+- Blob 실물이 상한 밖에 쌓이지 않게(11/19 검토 2번, 설정값 아님): 등록을 거절하는 모든 경로(내 자료·수상 사진·증빙)가 받은 실물을 지운다.
+  업로드 토큰은 사용자마다 한 시간에 300개까지(`backend/app/api/files.py`의 `BLOB_TOKENS_PER_HOUR`, 넘으면 429). 올리고 등록하지 않은
+  실물은 아래 하루 1회 작업이 지운다. 화면은 수상 사진·증빙을 Blob에 올리기 전에도 남은 칸을 확인하고, 올리기가 실패하면 용량을 다시 읽어
+  넘쳤으면 "저장 공간 … 설정에서 안 쓰는 파일을 지워 주세요"를 보인다(11/19 검토 4번)
+- 원본 열기(`GET /api/files/{id}/content`)는 `Cache-Control: private, no-cache`와 파일 id로 만든 `ETag`를 준다(11/19 검토 5번). 브라우저는
+  열 때마다 서버에 묻고, 서버는 로그인·소유를 확인한 뒤 같은 판이면 304로 답한다. 그래서 공용 PC에서 로그아웃했거나 지운 파일은 캐시가
+  남아 있어도 다시 열리지 않는다(401·404)
 - `AI_DEMO_RESERVE_USD`(기본 `5`): 한 달 AI 예산 중 시연 몫. 관리자(`ADMIN_EMAILS`)와 시연 계정만 쓴다(`docs/ai-tools.md`)
 - 내 파일 지우기(`DELETE /api/files/{id}`)는 Blob 실물을 `vercel` 라이브러리(이미 쓰는 의존성)의 `delete_blob`으로 지운다.
   `BLOB_READ_WRITE_TOKEN`이 지우기 권한도 가진다. 실물을 지우지 못해도 DB 행은 지우고 `event_logs`에 `file.deleted`(`blob_failed`)를 남긴다.

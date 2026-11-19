@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import struct
 import uuid
 import zlib
@@ -43,6 +44,21 @@ def jpeg(*, exif: bool = False, comment: bool = False) -> bytes:
     parts.append(b"\x12\x34\xff\x00\x56")  # 화소 데이터(FF 00 채움 포함)
     parts.append(b"\xff\xd9")
     return b"".join(parts)
+
+
+# Apple ImageIO(맥·아이폰 Safari의 canvas.toBlob)가 내는 것으로 알려진 JPEG 머리: APP0 JFIF(72dpi), APP1 Exif(색 공간과
+# 가로세로 화소 수만, GPS 없음), APP13 Photoshop 3.0. 널리 보이는 base64 시작부를 그대로 옮겼다(실제 Safari로 만든 표본은 아님)
+SAFARI_HEAD = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAAAqADAAQAAAABAAAAAgAAAAD/"
+    "7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+"
+)
+_JPEG_BODY = b"\xff\xdb\x00\x43\x00" + bytes(64) + b"\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00\x12\x34\xff\x00\x56\xff\xd9"
+
+
+def safari_jpeg(*, browser_stripped: bool) -> bytes:
+    """browser_stripped=True는 화면(photo.ts stripJpegMetadata)이 APP0 말고 APPn·주석을 지운 뒤 보내는 꼴."""
+    head = SAFARI_HEAD[:20] if browser_stripped else SAFARI_HEAD  # SOI(2) + APP0(18)
+    return head + _JPEG_BODY
 
 
 def _png_chunk(kind: bytes, data: bytes) -> bytes:
@@ -245,6 +261,23 @@ def test_blob_register_rejects_photos_with_metadata(
     assert other.status_code == 403
 
 
+def test_safari_canvas_jpeg_passes_once_the_browser_strips_app_segments(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch, user: User
+) -> None:
+    """11/19 검토 7: Safari canvas JPEG는 위치가 없어도 APP1·APP13이 붙는다. 서버 검사는 그대로(그대로 오면 거절),
+    화면이 APP0 말고 APPn·주석을 지워 보내면 서버가 지울 것이 없어 통과한다."""
+    raw, stripped = safari_jpeg(browser_stripped=False), safari_jpeg(browser_stripped=True)
+    assert raw[20:22] == b"\xff\xe1" and b"Photoshop 3.0" in raw  # 표본이 APP1·APP13을 가졌는지
+    assert clean_photo(raw)[1] == stripped  # 서버가 지우는 것과 화면이 지우는 것이 같다
+    assert clean_photo(stripped)[1] == stripped
+    blobs = {f"u/{user.id}/photo-raw.jpg": raw, f"u/{user.id}/photo-ok.jpg": stripped}
+    monkeypatch.setattr(portfolio_api, "blob_enabled", lambda: True)
+    monkeypatch.setattr(portfolio_api, "read_blob", lambda path, limit: blobs[path])
+    res = api.post("/api/profile-photos/register", json={"pathname": f"u/{user.id}/photo-raw.jpg", "filename": "a.jpg"})
+    assert res.status_code == 400 and "촬영 정보" in res.json()["detail"]["message"]
+    assert api.post("/api/profile-photos/register", json={"pathname": f"u/{user.id}/photo-ok.jpg", "filename": "a.jpg"}).status_code == 201
+
+
 # ---------------------------------------------------------------------------
 # 프로필 카드
 # ---------------------------------------------------------------------------
@@ -330,3 +363,32 @@ def test_photo_and_evidence_count_toward_the_storage_limit(
     res = _upload(api, jpeg())
     assert res.status_code == 413 and "저장 공간" in res.json()["detail"]["message"]
     assert session.scalar(sa.select(sa.func.count()).select_from(File)) == 0
+
+
+def test_public_settings_change_only_the_fields_sent(api: TestClient) -> None:
+    """11/19 검토 10: 한 줄 소개는 카드와 공개 설정 두 곳에서 고친다. 공개 설정 저장이 보내지 않은 칸을 지우거나
+    옛 값으로 덮어쓰지 않는다."""
+    api.put("/api/public-profile", json={"slug": "two-forms", "is_enabled": False, "headline": "A", "public_name": "별명", "affiliation": "학과"})
+    api.put("/api/profile-card", json={"headline": "B"})
+    after = api.put("/api/public-profile", json={"slug": "two-forms", "is_enabled": False, "affiliation": "다른 학과"}).json()
+    assert (after["headline"], after["public_name"], after["affiliation"]) == ("B", "별명", "다른 학과")
+    assert api.get("/api/profile-card").json()["headline"] == "B"
+    cleared = api.put("/api/public-profile", json={"slug": "two-forms", "is_enabled": False, "headline": None, "public_name": ""}).json()
+    assert (cleared["headline"], cleared["public_name"], cleared["affiliation"]) == (None, None, "다른 학과")
+
+
+def test_turning_on_after_card_save_uses_the_typed_slug_and_name(api: TestClient, anon_client: TestClient, user: User) -> None:
+    """11/19 검토 8: 카드 저장이 무작위 주소로 꺼진 설정을 먼저 만들어도, 켤 때 보낸 주소·공개 이름이 쓰인다
+    (화면은 고치던 칸이 있으면 스위치를 켤 때 그 값을 보낸다). 실명(가입 이름)은 나가지 않는다."""
+    api.put("/api/profile-card", json={"desired_role": "백엔드 개발자"})
+    made = api.get("/api/public-profile").json()
+    assert made["slug"] and made["is_enabled"] is False and made["public_name"] is None
+    on = api.put("/api/public-profile", json={"slug": "my-nick", "is_enabled": True, "public_name": "별명"}).json()
+    assert (on["slug"], on["public_name"], on["is_enabled"]) == ("my-nick", "별명", True)
+    owner = api.cookies.get(SESSION_COOKIE)
+    assert owner is not None
+    anon_client.cookies.clear()
+    body = anon_client.get("/api/public/my-nick").json()
+    assert body["name"] == "별명" and user.display_name not in anon_client.get("/api/public/my-nick").text
+    assert anon_client.get(f"/api/public/{made['slug']}").status_code == 404  # 무작위 주소는 더 쓰지 않음
+    api.cookies.set(SESSION_COOKIE, owner)

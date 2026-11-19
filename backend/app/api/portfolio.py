@@ -704,14 +704,28 @@ def register_evidence(
 ) -> ProfileItemOut:
     if not blob_enabled():
         raise _bad("이 서버는 Blob 올리기를 쓰지 않습니다")
-    item = _own_item(session, user, item_id)
     if not _own_blob_path(user, body.pathname):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"message": "내가 올린 파일이 아닙니다"})
     try:
-        data = read_blob(body.pathname, MAX_EVIDENCE_BYTES + 1)
-    except BlobReadError as exc:
-        raise _bad(str(exc)) from None
-    return _save_evidence(session, user, item, body.filename, body.content_type, data, BLOB_KEY_PREFIX + body.pathname, storage_dir)
+        item = _own_item(session, user, item_id)
+        try:
+            data = read_blob(body.pathname, MAX_EVIDENCE_BYTES + 1)
+        except BlobReadError as exc:
+            raise _bad(str(exc)) from None
+        return _save_evidence(session, user, item, body.filename, body.content_type, data, BLOB_KEY_PREFIX + body.pathname,
+                              storage_dir)
+    except HTTPException:
+        _drop_rejected_blob(body.pathname)
+        raise
+
+
+def _drop_rejected_blob(pathname: str) -> None:
+    """등록을 거절하면 받은 Blob 실물을 지운다(11/19 검토 2번: 등록되지 않은 실물은 용량에도 안 잡히고 지울 길도 없음).
+    경로가 u/<내 id>/ 아래인지 확인한 뒤에만 부른다. 지우기에 실패해도 거절은 그대로 내고, 남은 것은 하루 1회 정리가 지운다."""
+    try:
+        delete_blob([pathname])
+    except BlobReadError:
+        pass
 
 
 @router.delete("/profile-items/{item_id}/evidence", response_model=ProfileItemOut)
@@ -805,20 +819,24 @@ def register_photo(
     if not _own_blob_path(user, body.pathname):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"message": "내가 올린 파일이 아닙니다"})
     try:
-        data = read_blob(body.pathname, MAX_PHOTO_BYTES + 1)
-    except BlobReadError as exc:
-        raise _bad(str(exc)) from None
-    if len(data) > MAX_PHOTO_BYTES:
-        raise _too_big_photo()
-    try:
-        kind, clean = clean_photo(data)
-    except PhotoError as exc:
-        raise _photo_error(exc) from None
-    if clean != data:
-        raise _bad("사진에 위치 등 촬영 정보가 남아 있습니다. 화면을 새로고침한 뒤 다시 올려 주세요")
-    _room_for(session, user, len(data), BLOB_KEY_PREFIX + body.pathname)
-    return _new_photo(session, user, _photo_name(body.filename, kind.ext), kind.content_type, data,
-                      BLOB_KEY_PREFIX + body.pathname)
+        try:
+            data = read_blob(body.pathname, MAX_PHOTO_BYTES + 1)
+        except BlobReadError as exc:
+            raise _bad(str(exc)) from None
+        if len(data) > MAX_PHOTO_BYTES:
+            raise _too_big_photo()
+        try:
+            kind, clean = clean_photo(data)
+        except PhotoError as exc:
+            raise _photo_error(exc) from None
+        if clean != data:
+            raise _bad("사진에 위치 등 촬영 정보가 남아 있습니다. 화면을 새로고침한 뒤 다시 올려 주세요")
+        _room_for(session, user, len(data), BLOB_KEY_PREFIX + body.pathname)
+        return _new_photo(session, user, _photo_name(body.filename, kind.ext), kind.content_type, data,
+                          BLOB_KEY_PREFIX + body.pathname)
+    except HTTPException:
+        _drop_rejected_blob(body.pathname)  # 촬영 정보·크기·형식·상한 거절 모두(상한은 _room_for가 이미 지웠어도 다시 지워도 됨)
+        raise
 
 
 class PhotoRef(BaseModel):
@@ -907,9 +925,15 @@ def save_public_settings(
         session.add(profile)
     profile.slug = slug
     profile.is_enabled = body.is_enabled
-    profile.headline = (body.headline or "").strip() or None
-    profile.public_name = (body.public_name or "").strip() or None
-    profile.affiliation = (body.affiliation or "").strip() or None
+    # 보낸 칸만 고친다. 한 줄 소개는 프로필 카드에서도 고치므로, 이 폼이 옛 값을 늘 덮어쓰면 카드에서 바꾼 값이
+    # 조용히 되돌아간다(11/19 검토 10). 빼고 보내면 그대로 두고, 비우려면 null이나 빈 글을 보낸다
+    given = body.model_fields_set
+    if "headline" in given:
+        profile.headline = (body.headline or "").strip() or None
+    if "public_name" in given:
+        profile.public_name = (body.public_name or "").strip() or None
+    if "affiliation" in given:
+        profile.affiliation = (body.affiliation or "").strip() or None
     try:
         session.flush()
     except IntegrityError:  # 같은 주소를 동시에 고름

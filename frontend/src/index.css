@@ -4462,8 +4462,15 @@ button.danger {
   display: none;
 }
 
-@page {
+/* 쪽 크기는 이름 붙은 쪽으로 인쇄 꼴에만 건다. 이름 없는 @page에 크기를 주면 다른 화면에서 Ctrl+P를 눌러도
+   쪽이 A4로 정해져 인쇄 창의 세로·가로 고르기가 사라진다. 마인드맵은 가지가 옆으로 넓을 수도, 잎이 많아 길 수도 있어
+   크기를 정하지 않고 여백만 둔다(인쇄 창에서 세로·가로를 고른다) */
+@page export {
   size: A4;
+  margin: 15mm;
+}
+
+@page export-free {
   margin: 15mm;
 }
 
@@ -4476,7 +4483,12 @@ button.danger {
     background: #ffffff;
   }
 
+  body.print-export > .print-sheet[data-tool='mindmap'] {
+    page: export-free;
+  }
+
   body.print-export > .print-sheet {
+    page: export;
     display: block;
     color: #000000;
     font-size: 10.5pt;

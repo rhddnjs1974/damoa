@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { getStorage, mbText } from '../api/client.ts'
+import { getStorage, mbText, storageUseLabel } from '../api/client.ts'
 import DeleteFileButton from './DeleteFileButton.tsx'
 
-// 설정 화면 '내가 쓴 용량'(11/19 결정 11, 파일럿 운영): 막대, 큰 파일 20개(크기순), 지우기
+// 설정 화면 '내가 쓴 용량'(11/19 결정 11, 파일럿 운영): 막대, 큰 파일 20개(크기순), 지우기.
+// 수상 사진·증빙은 과목 대신 쓰임(어느 수상의 사진인지, 쓰지 않는 사진인지)을 보인다(11/19 검토 1번)
 function StorageCard() {
   const storage = useQuery({ queryKey: ['storage'], queryFn: getStorage })
   const data = storage.data
@@ -48,7 +49,8 @@ function StorageCard() {
                     {f.old_version && <span className="hint"> (옛 판)</span>}
                   </span>
                   <span className="storage-meta muted">
-                    {mbText(f.size_bytes)} MB · {f.course_name ?? '과목 없음'} ·{' '}
+                    {mbText(f.size_bytes)} MB ·{' '}
+                    {f.uses.length > 0 ? f.uses.map(storageUseLabel).join(', ') : (f.course_name ?? '과목 없음')} ·{' '}
                     {new Date(f.created_at).toLocaleDateString('ko-KR')}
                     {f.version_count > 0 && ` · 이전 판 ${f.version_count}개`}
                   </span>

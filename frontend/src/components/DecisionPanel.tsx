@@ -103,16 +103,19 @@ function EditRow({
 }
 
 // 올리기 응답의 유사 쌍 한 줄. 같은 내용(duplicate_of)이 있으면 그것을, 없으면 점수가 가장 높은 쌍을 보이고 나머지는 '외 N개'.
-// 링크는 정리함의 그 쌍으로(정리함이 그 쌍으로 스크롤·강조). 쌍이 없는 같은 내용(빈 파일 등)은 링크 없이 알리기만
+// 링크는 정리함의 그 쌍으로(정리함이 그 쌍으로 스크롤·강조). 보이는 이름과 링크는 언제나 같은 쌍에서 가져온다.
+// duplicate_of는 출처를 가리지 않고 고르므로 쌍이 없을 수 있다(자격증 증빙 등). 그때 '같은 내용' 쌍이 따로 있으면 그 파일을
+// 보이고(duplicate_of는 '외 N개'에 센다), 없으면 링크 없이 알리기만
 function SimilarNote({ result }: { result: UploadResult }) {
   const hints = result.similar ?? []
   const dup = result.duplicate_of
   if (!dup && hints.length === 0) return null
   const label = dup ? '같은 내용 파일이 이미 있음' : '비슷한 파일 있음'
-  const name = dup ? dup.filename : hints[0].filename
+  const same = dup && !dup.pair_id ? hints.find((h) => h.kind === 'same') : undefined
+  const name = same ? same.filename : dup ? dup.filename : hints[0].filename
   const kind = dup ? null : HINT_KIND_LABEL[hints[0].kind]
-  const rest = dup ? hints.length : hints.length - 1
-  const pairId = dup?.pair_id ?? hints[0]?.pair_id ?? null
+  const rest = dup ? hints.length : hints.length - 1 // same을 보이면 그 대신 duplicate_of를 세므로 수는 같다
+  const pairId = same ? same.pair_id : dup ? (dup.pair_id ?? null) : hints[0].pair_id
   return (
     <p className="decision-similar">
       <span>

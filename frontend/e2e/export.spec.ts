@@ -82,6 +82,18 @@ async function checkPrint(page: Page, label: string, has: string, hasNot?: strin
   if (hasNot) await expect(sheet).not.toContainText(hasNot)
   await expect(sheet.locator('svg')).toHaveCount(figure ? 1 : 0) // 순서도·마인드맵은 그림도 찍는다
   await expect(page.locator('#root')).toBeHidden() // 메뉴·버튼이 있는 화면은 찍히지 않는다
+  // 쪽 크기(A4)는 이름 붙은 쪽 'export'로 인쇄 꼴에만 걸린다. 마인드맵은 크기 없는 'export-free'(인쇄 창에서 세로·가로를 고름)
+  const tool = await sheet.getAttribute('data-tool')
+  expect(await sheet.evaluate((el) => getComputedStyle(el).getPropertyValue('page'))).toBe(tool === 'mindmap' ? 'export-free' : 'export')
+  // 이름 없는 @page에는 크기가 없다(다른 화면에서 Ctrl+P를 눌러도 세로·가로를 고를 수 있게)
+  const unnamedSize = await page.evaluate(() =>
+    [...document.styleSheets]
+      .flatMap((s) => [...s.cssRules])
+      .filter((r): r is CSSPageRule => r instanceof CSSPageRule && r.selectorText === '')
+      .map((r) => r.style.getPropertyValue('size'))
+      .filter(Boolean),
+  )
+  expect(unnamedSize).toEqual([])
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/export-print-${label.slice(0, 6)}.png`, fullPage: true })
   await page.emulateMedia({ media: 'screen' })
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
@@ -95,6 +107,16 @@ test('AI 산출물을 여러 형식으로 내려받는다(가짜 LLM)', async ({
 
   // 단어장: CSV(BOM), Anki(TSV), 문서 세 가지, 인쇄(표)
   await make(page, 'vocab')
+  // '#'로 시작하는 용어(Anki가 주석으로 건너뛰는 줄)와 따옴표를 품은 용어, 뜻 안의 '---' 줄을 카드로 더해 저장한다
+  const id = new URL(page.url()).pathname.split('/').pop() ?? ''
+  const saved = await (await page.request.get(`/api/artifacts/${id}`)).json()
+  const extra = [
+    { term: '#include', definition: '헤더 파일을 넣는다', example: '#include <stdio.h>' },
+    { term: '"Hello" 출력', definition: '따옴표째 찍는다\n---', example: '' },
+  ]
+  const patched = await page.request.patch(`/api/artifacts/${id}`, { data: { data: { ...saved.content.data, cards: [...saved.content.data.cards, ...extra] } } })
+  expect(patched.status()).toBe(200)
+  await page.reload()
   const csv = await grab(page, '엑셀용 CSV(.csv)')
   expect(csv.name).toMatch(/\.csv$/)
   expect([...csv.bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]) // UTF-8 BOM(엑셀 한글 깨짐 방지)
@@ -103,6 +125,12 @@ test('AI 산출물을 여러 형식으로 내려받는다(가짜 LLM)', async ({
   const anki = await grab(page, 'Anki 가져오기(.tsv)')
   expect(anki.name).toMatch(/Anki\.tsv$/)
   expect(text(anki.bytes)).toMatch(/^#separator:tab\n#html:false\n행렬 곱\t/)
+  // '#'로 시작하거나 '"'를 품은 칸은 큰따옴표로 감싸고 안의 '"'는 두 번(주석으로 읽히지 않고, 풀면 원래 글)
+  expect(text(anki.bytes)).toContain('\n"#include"\t헤더 파일을 넣는다 (예: #include <stdio.h>)\n')
+  expect(text(anki.bytes)).toContain('\n"""Hello"" 출력"\t따옴표째 찍는다 ---\n')
+  expect(text(anki.bytes)).not.toMatch(/\n#include/)
+  const vmd = text((await grab(page, 'Markdown(.md)')).bytes)
+  expect(vmd).toContain('따옴표째 찍는다<br>\\---') // 줄 머리 '---'는 가로줄·제목 밑줄이 되지 않게 막는다
   await checkDocs(page, '행렬 곱')
   await checkPrint(page, '인쇄(PDF로 저장)', '앞 행렬의 행과 뒤 행렬의 열을 곱해')
 

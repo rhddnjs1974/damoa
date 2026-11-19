@@ -23,8 +23,9 @@ from sqlalchemy.orm import Session
 from app.api.auth import is_admin
 from app.api.deps import get_current_user
 from app.db import get_session
-from app.domain.models import User
+from app.domain.models import Source, Term, User
 from app.domain.services.ai_quality import ai_quality
+from app.domain.services.auth import SEED_DEMO_DISPLAY_NAME  # 시연 계정 표시 이름(가입에서 거절하는 이름과 같은 값)
 from app.domain.services.reuse import ReuseWindow, reuse_summary
 from app.domain.services.similar_files import similar_quality
 from app.domain.services.service_metrics import (
@@ -247,14 +248,32 @@ def summary_metric(
     )
 
 
-# scripts/seed_demo.py의 DEMO_DISPLAY_NAME과 같아야 한다(백엔드는 scripts를 가져올 수 없어 같은 문자열을 둔다).
-# 시연 합성 데이터 계정은 이 표시 이름으로만 알아본다. 둘이 같은지는 tests/test_metrics_summary.py가 확인한다
-SEED_DEMO_DISPLAY_NAME = "시연(합성 데이터)"
+# 시연 합성 데이터 계정(scripts/seed_demo.py가 만듦) 알아보기(11/19 검토 3번). 사용자가 정할 수 없는 두 값을 함께 본다.
+# 1) 표시 이름이 SEED_DEMO_DISPLAY_NAME: 가입에서 이 이름을 거절하고(domain/services/auth.py), 표시 이름을 바꾸는 API는 없다.
+# 2) 시드가 남기는 표시: 시드는 학기 행의 external_id를 'demo-'로 시작하게 넣는다(seed_demo.py의 EXT). 학기 행은 eClass
+#    동기화만 만들고 그 id는 eClass가 정하는 숫자이므로, 사용자가 이 머리말의 학기를 만들 수 없다.
+# 백엔드는 scripts를 가져올 수 없어 같은 문자열을 둔다. 둘이 같은지는 tests/test_metrics_summary.py가 확인한다
+SEED_DEMO_MARK_PREFIX = "demo-"
+
+
+def _seed_demo_condition() -> sa.ColumnElement[bool]:
+    mark = sa.exists().where(
+        Term.user_id == User.id, Term.source == Source.CANVAS,
+        Term.external_id.startswith(SEED_DEMO_MARK_PREFIX, autoescape=True),
+    )
+    return sa.and_(User.display_name == SEED_DEMO_DISPLAY_NAME, mark)
 
 
 def seed_demo_user_ids(session: Session) -> list[uuid.UUID]:
-    """시연 합성 데이터 계정(표시 이름이 SEED_DEMO_DISPLAY_NAME인 사용자)의 번호."""
-    return list(session.scalars(sa.select(User.id).where(User.display_name == SEED_DEMO_DISPLAY_NAME)))
+    """시연 합성 데이터 계정(표시 이름과 시드 표시가 모두 맞는 사용자)의 번호."""
+    return list(session.scalars(sa.select(User.id).where(_seed_demo_condition())))
+
+
+def is_seed_demo_user(session: Session, user: User) -> bool:
+    """이 사용자가 시연 합성 데이터 계정인지(AI 시연 몫 판정, app/api/ai_tools.py)."""
+    if user.display_name != SEED_DEMO_DISPLAY_NAME:
+        return False  # 대부분의 사용자는 DB를 묻지 않고 끝난다
+    return session.scalar(sa.select(User.id).where(User.id == user.id, _seed_demo_condition())) is not None
 
 
 @router.get("/metrics/quality")

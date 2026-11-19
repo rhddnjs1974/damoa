@@ -1,11 +1,16 @@
 """1인 저장 상한과 내 파일 지우기(11/19 결정 11): app/domain/services/my_files.py, app/api/files.py.
 
+11/19 검토 반영: 목록의 쓰임 표시(1번), 등록 거절 때 실물 지우기·토큰 시간당 상한·고아 실물 정리(2번),
+원본 열기 캐시(5번), 내 PC 저장에서 지우기와 같은 내용 올리기가 겹칠 때(6번).
+
 합성 데이터, 임시 저장 폴더. Vercel Blob은 부르지 않는다(가짜로 바꿔 끼움).
 """
 
 from __future__ import annotations
 
 import uuid
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -13,7 +18,9 @@ import sqlalchemy as sa
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.api import cron as cron_api
 from app.api import files as files_api
+from app.api import portfolio as portfolio_api
 from app.domain.models import (
     Artifact,
     ArtifactKind,
@@ -39,6 +46,7 @@ from app.domain.models import (
 from app.domain.services.my_files import full_message, mb_text, storage_used
 from app.main import app as fastapi_app
 from tests.test_api_files import api, courses, ms, upload  # noqa: F401  (픽스처 재사용)
+from tests.test_profile_photos import jpeg
 
 MB = 1024 * 1024
 
@@ -307,3 +315,224 @@ def test_delete_needs_login(anon_client: TestClient) -> None:
     assert anon_client.delete(f"/api/files/{uuid.uuid4()}").status_code == 401
     assert anon_client.get("/api/storage").status_code == 401
 
+
+
+# ---------------------------------------------------------------------------
+# 목록의 쓰임 표시(11/19 검토 1번)
+# ---------------------------------------------------------------------------
+
+
+def test_storage_list_says_which_award_or_item_uses_a_photo_or_evidence(
+    api: TestClient, session: Session, user: User  # noqa: F811
+) -> None:
+    now_photo = _row(session, user, "IMG_1.jpg", 500, origin=FileOrigin.PROFILE_EVIDENCE, content_type="image/jpeg")
+    _row(session, user, "IMG_0.jpg", 400, origin=FileOrigin.PROFILE_EVIDENCE, content_type="image/jpeg")
+    evidence = _row(session, user, "합격증.pdf", 300, origin=FileOrigin.PROFILE_EVIDENCE, content_type="application/pdf")
+    _row(session, user, "떨어진 증빙.pdf", 200, origin=FileOrigin.PROFILE_EVIDENCE, content_type="application/pdf")
+    _row(session, user, "필기.txt", 100)
+    session.add_all([
+        ProfileItem(user_id=user.id, kind=ProfileItemKind.AWARD, title="해커톤 대상", photo_file_id=now_photo.id),
+        ProfileItem(user_id=user.id, kind=ProfileItemKind.CERTIFICATION, title="정보처리기사", evidence_file_id=evidence.id),
+    ])
+    session.commit()
+    files = {f["filename"]: f["uses"] for f in api.get("/api/storage").json()["files"]}
+    assert files["IMG_1.jpg"] == [{"kind": "award_photo", "title": "해커톤 대상"}]
+    assert files["IMG_0.jpg"] == [{"kind": "unused_photo", "title": None}]  # 사진 바꾸기로 밀려난 옛 사진
+    assert files["합격증.pdf"] == [{"kind": "evidence", "title": "정보처리기사"}]
+    assert files["떨어진 증빙.pdf"] == [{"kind": "unused_evidence", "title": None}]
+    assert files["필기.txt"] == []  # 내가 올린 자료는 쓰임 표시 없음
+
+
+# ---------------------------------------------------------------------------
+# 등록 거절 때 실물 지우기, 토큰 시간당 상한, 고아 실물 정리(11/19 검토 2번)
+# ---------------------------------------------------------------------------
+
+
+def test_every_register_rejection_removes_the_uploaded_blob(
+    api: TestClient, session: Session, user: User, courses: dict[str, Course], blob: dict[str, object]  # noqa: F811
+) -> None:
+    store: dict[str, bytes] = blob["store"]  # type: ignore[assignment]
+    path = f"u/{user.id}/a-1.txt"
+    store[path] = b"hello"
+    # 과목 없이 주차만 줌(store_uploads의 ValueError): 400이고 실물을 지운다
+    bad = api.post("/api/files/register", json={"items": [{"pathname": path, "filename": "a.txt"}], "week_no": 3})
+    assert bad.status_code == 400 and blob["deleted"] == [path] and store == {}
+    # 남의 경로가 섞이면 403이고 아무것도 지우지 않는다
+    store[path] = b"hello"
+    mixed = api.post("/api/files/register", json={"items": [{"pathname": path, "filename": "a.txt"},
+                                                            {"pathname": f"u/{uuid.uuid4()}/b.txt", "filename": "b.txt"}]})
+    assert mixed.status_code == 403 and blob["deleted"] == [path] and path in store
+    # 한 번에 등록할 수 있는 크기를 넘음(413)도 지운다
+    big = f"u/{user.id}/big-1.bin"
+    store[big] = b"x"
+    real_size = files_api.blob_size
+    files_api.blob_size = lambda p: files_api.MAX_REGISTER_BYTES + 1  # type: ignore[assignment]
+    try:
+        over = api.post("/api/files/register", json={"items": [{"pathname": big, "filename": "big.bin"}]})
+    finally:
+        files_api.blob_size = real_size  # type: ignore[assignment]
+    assert over.status_code == 413 and blob["deleted"] == [path, big]
+    assert session.scalar(sa.select(sa.func.count()).select_from(File)) == 0
+
+
+def test_photo_and_evidence_register_rejections_remove_the_blob(
+    api: TestClient, session: Session, user: User, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    deleted: list[str] = []
+    blobs = {f"u/{user.id}/photo-a.jpg": jpeg(exif=True), f"u/{user.id}/evidence-a.pdf": b"%PDF-1.4 x"}
+    monkeypatch.setattr(portfolio_api, "blob_enabled", lambda: True)
+    monkeypatch.setattr(portfolio_api, "read_blob", lambda path, limit: blobs[path])
+    monkeypatch.setattr(portfolio_api, "delete_blob", lambda paths: deleted.extend(paths))
+    meta = api.post("/api/profile-photos/register", json={"pathname": f"u/{user.id}/photo-a.jpg", "filename": "상장.jpg"})
+    assert meta.status_code == 400 and deleted == [f"u/{user.id}/photo-a.jpg"]
+    # 없는 항목에 증빙 등록(404)도 받은 실물을 지운다
+    missing = api.post(f"/api/profile-items/{uuid.uuid4()}/evidence/register",
+                       json={"pathname": f"u/{user.id}/evidence-a.pdf", "filename": "a.pdf"})
+    assert missing.status_code == 404 and deleted[-1] == f"u/{user.id}/evidence-a.pdf"
+    # 남의 경로는 지우지 않는다
+    other = api.post("/api/profile-photos/register", json={"pathname": f"u/{uuid.uuid4()}/p.jpg", "filename": "p.jpg"})
+    assert other.status_code == 403 and len(deleted) == 2
+    assert session.scalar(sa.select(sa.func.count()).select_from(File)) == 0
+
+
+def test_upload_tokens_are_capped_per_user_per_hour(
+    api: TestClient, session: Session, user: User, blob: dict[str, object], monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    monkeypatch.setattr(files_api, "BLOB_TOKENS_PER_HOUR", 3)
+    for _ in range(3):
+        assert _token(api, user).status_code == 200
+    res = _token(api, user)
+    assert res.status_code == 429 and "한 시간에 파일 3개까지" in res.json()["detail"]["message"]
+    assert len(blob["tokens"]) == 3  # type: ignore[arg-type]
+    # 한 시간이 지난 발급은 세지 않는다. 다른 사용자의 발급도 세지 않는다
+    for e in session.scalars(sa.select(EventLog).where(EventLog.name == files_api.BLOB_TOKEN_EVENT)).all():
+        e.created_at = datetime.now(UTC) - timedelta(hours=1, minutes=1)
+    other = User(display_name="남", email="other@example.com")
+    session.add(other)
+    session.flush()
+    session.add_all([EventLog(user_id=other.id, name=files_api.BLOB_TOKEN_EVENT, props={}) for _ in range(5)])
+    session.commit()
+    assert _token(api, user).status_code == 200
+    logged = session.scalars(sa.select(EventLog).where(EventLog.name == files_api.BLOB_TOKEN_EVENT,
+                                                       EventLog.user_id == user.id)).all()
+    assert len(logged) == 4 and all(e.props == {} for e in logged)  # 경로·파일 이름은 남기지 않음
+
+
+def test_orphan_sweep_removes_only_old_unregistered_blobs(session: Session, user: User) -> None:
+    now = datetime(2026, 11, 20, 20, 0, tzinfo=UTC)
+    day_old = now - timedelta(days=1, minutes=1)
+    fresh = now - timedelta(hours=2)
+    registered = f"u/{user.id}/kept-1.txt"
+    _row(session, user, "kept.txt", 10, key=f"blob:{registered}")
+    session.commit()
+    gone_user = uuid.uuid4()  # 탈퇴한 사용자 경로에 남은 실물도 걸린다
+    listing = [
+        (registered, 10, day_old),
+        (f"u/{user.id}/orphan-1.txt", 20, day_old),
+        (f"u/{gone_user}/left-1.txt", 30, day_old.replace(tzinfo=None)),  # 시간대 없는 값도 UTC로 본다
+        (f"u/{user.id}/just-uploaded.txt", 40, fresh),  # 올리고 등록하기 전일 수 있다
+        ("u/not-a-user/x.txt", 50, day_old),  # 사용자 경로 꼴이 아님
+    ]
+    calls: list[list[str]] = []
+    prefixes: list[str] = []
+
+    def lister(prefix: str):  # noqa: ANN202
+        prefixes.append(prefix)
+        return iter(listing)
+
+    result = files_api.sweep_orphan_blobs(session, now=now, lister=lister, deleter=calls.append)
+    assert prefixes == ["u/"]
+    assert calls == [[f"u/{user.id}/orphan-1.txt", f"u/{gone_user}/left-1.txt"]]
+    assert result == {"listed": 5, "orphans": 2, "removed": 2}
+
+    def broken(paths: list[str]) -> None:
+        raise RuntimeError("저장소 오류(합성)")
+
+    assert files_api.sweep_orphan_blobs(session, now=now, lister=lister, deleter=broken)["removed"] == 0
+
+
+def test_daily_cron_runs_the_orphan_sweep_only_with_blob(session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    @contextmanager
+    def factory():  # noqa: ANN202
+        yield session
+
+    seen: list[object] = []
+
+    def fake_sweep(s: Session) -> dict[str, int]:
+        seen.append(s)
+        return {"listed": 3, "orphans": 1, "removed": 1}
+
+    monkeypatch.setattr(cron_api, "sweep_orphan_blobs", fake_sweep)
+    monkeypatch.setattr(cron_api, "blob_enabled", lambda: False)
+    assert cron_api._sweep_orphans(factory) == 0 and seen == []
+    monkeypatch.setattr(cron_api, "blob_enabled", lambda: True)
+    assert cron_api._sweep_orphans(factory) == 1 and seen == [session]
+
+    def boom(s: Session) -> dict[str, int]:
+        raise RuntimeError("목록 오류(합성)")
+
+    monkeypatch.setattr(cron_api, "sweep_orphan_blobs", boom)
+    assert cron_api._sweep_orphans(factory) == 0  # 정리 실패는 동기화 결과를 망치지 않는다
+
+
+# ---------------------------------------------------------------------------
+# 원본 열기 캐시(11/19 검토 5번)
+# ---------------------------------------------------------------------------
+
+
+def test_content_is_revalidated_every_time_with_an_etag(
+    api: TestClient, session: Session, user: User, courses: dict[str, Course]  # noqa: F811
+) -> None:
+    [r] = upload(api, [("캐시시험.txt", "본문".encode())], [ms(2026, 9, 16)])
+    fid = r["file"]["id"]
+    first = api.get(f"/api/files/{fid}/content")
+    assert first.status_code == 200 and first.headers["cache-control"] == "private, no-cache"
+    etag = first.headers["etag"]
+    assert etag == f'"{uuid.UUID(fid).hex}"'
+    again = api.get(f"/api/files/{fid}/content", headers={"If-None-Match": etag})
+    assert again.status_code == 304 and again.content == b"" and again.headers["etag"] == etag
+    assert again.headers["cache-control"] == "private, no-cache"
+    assert api.get(f"/api/files/{fid}/content", headers={"If-None-Match": f"W/{etag}"}).status_code == 304
+    assert api.get(f"/api/files/{fid}/content", headers={"If-None-Match": '"other"'}).status_code == 200
+    # 지운 파일은 같은 ETag로 물어도 404(브라우저 캐시를 다시 쓰지 못함)
+    assert api.delete(f"/api/files/{fid}").status_code == 200
+    assert api.get(f"/api/files/{fid}/content", headers={"If-None-Match": etag}).status_code == 404
+
+
+def test_logged_out_browser_cannot_revalidate(anon_client: TestClient, session: Session, user: User) -> None:
+    f = _row(session, user, "남의 눈.txt", 3)
+    session.commit()
+    res = anon_client.get(f"/api/files/{f.id}/content", headers={"If-None-Match": f'"{f.id.hex}"'})
+    assert res.status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# 내 PC 저장: 지우기와 같은 내용 올리기가 겹칠 때(11/19 검토 6번)
+# ---------------------------------------------------------------------------
+
+
+def test_local_blob_stays_when_a_same_content_row_appears_while_deleting(
+    api: TestClient, session: Session, user: User, courses: dict[str, Course], tmp_path: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    [r] = upload(api, [("같은내용.txt", "겹치는 본문".encode())], [ms(2026, 9, 16)])
+    fid = uuid.UUID(r["file"]["id"])
+    key = session.get(File, fid).storage_key
+    assert key is not None and (tmp_path / key).is_file()
+    real_lock = files_api._hold_files_write_lock
+
+    def racing_upload(s: Session) -> None:
+        # 지우는 쪽이 DB를 저장한 뒤 실물을 지우기 전에, 다른 요청이 같은 내용을 올려 같은 키의 행을 저장한 경우
+        s.add(File(user_id=user.id, origin=FileOrigin.USER_UPLOAD, source=Source.MANUAL, filename="다른 탭.txt",
+                   size_bytes=5, storage_key=key))
+        s.commit()
+        real_lock(s)
+
+    monkeypatch.setattr(files_api, "_hold_files_write_lock", racing_upload)
+    assert api.delete(f"/api/files/{fid}").status_code == 200
+    assert (tmp_path / key).is_file()  # 새 행이 쓰는 실물은 남는다
+    monkeypatch.setattr(files_api, "_hold_files_write_lock", real_lock)
+    other = session.scalars(sa.select(File).where(File.storage_key == key)).one()
+    assert api.get(f"/api/files/{other.id}/content").status_code == 200
+    assert api.delete(f"/api/files/{other.id}").status_code == 200
+    assert not (tmp_path / key).exists()

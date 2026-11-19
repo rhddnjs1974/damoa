@@ -4,6 +4,8 @@
 - 로그인 상태: 서명한 쿠키 값 "<user id>.<만료 시각>.<서명>". 서명은 SECRET_KEY로 만든 HMAC-SHA256.
   서버에 세션 표를 두지 않는다(배포 서버가 요청마다 다른 인스턴스일 수 있으므로).
 - 가입: 가입 코드(SIGNUP_CODE)를 아는 사람만. 아이디는 이메일 주소(소문자로 맞춤).
+  시연 계정 표시 이름(SEED_DEMO_DISPLAY_NAME)은 가입으로 쓸 수 없다(11/19 검토 3번: 그 이름이 시연 몫 AI 예산과 지표 제외의
+  판정에 쓰이므로). 띄어쓰기만 다른 이름도 막는다.
 - 로그인 실패가 짧은 시간에 거듭되면 잠시 막는다(같은 인스턴스 안에서만 세는 간단한 방식).
 
 11/15 결정: 팀원별 로그인, 가입 코드로 가입, 각자 자기 eClass 데이터.
@@ -13,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import functools
+import unicodedata
 import hashlib
 import hmac
 import re
@@ -29,8 +32,11 @@ from sqlalchemy.orm import Session
 from app.domain.models import User
 
 __all__ = [
+    "RESERVED_DISPLAY_NAMES",
+    "SEED_DEMO_DISPLAY_NAME",
     "AuthError",
     "LoginThrottle",
+    "is_reserved_display_name",
     "authenticate",
     "hash_password",
     "make_session_token",
@@ -45,6 +51,21 @@ MAX_PASSWORD = 200
 _EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{1,63}$")
 # scrypt 매개변수(OWASP 권장 최소값 근처). 바꿔도 예전 해시는 저장된 값으로 검사한다
 _N, _R, _P = 2**14, 8, 1
+
+# scripts/seed_demo.py의 DEMO_DISPLAY_NAME과 같아야 한다(tests/test_metrics_summary.py가 확인). 시드가 만드는 시연 계정의
+# 표시 이름이고, app/api/metrics.py가 시연 계정을 알아볼 때 쓴다. 가입으로는 이 이름을 쓸 수 없다
+SEED_DEMO_DISPLAY_NAME = "시연(합성 데이터)"
+RESERVED_DISPLAY_NAMES = (SEED_DEMO_DISPLAY_NAME,)
+
+
+def _name_key(name: str) -> str:
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", name or "")).casefold()
+
+
+def is_reserved_display_name(name: str) -> bool:
+    """가입으로 쓸 수 없는 표시 이름인지(띄어쓰기·전각 문자·대소문자 차이는 같은 이름으로 본다)."""
+    key = _name_key(name)
+    return any(key == _name_key(reserved) for reserved in RESERVED_DISPLAY_NAMES)
 
 
 class AuthError(Exception):
@@ -106,6 +127,8 @@ def signup(
     name = (display_name or "").strip()[:100]
     if not name:
         raise AuthError("이름을 넣어 주세요")
+    if is_reserved_display_name(name):
+        raise AuthError("이 이름은 쓸 수 없습니다. 다른 이름을 넣어 주세요")
     if session.scalars(sa.select(User.id).where(User.email == email)).first() is not None:
         raise AuthError("이미 가입한 이메일입니다")
     user = User(display_name=name, email=email, password_hash=hash_password(password))

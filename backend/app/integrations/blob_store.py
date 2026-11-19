@@ -9,7 +9,10 @@
   (그 SDK는 Node 전용이라 백엔드에서 직접 만든다. 11/15 검토에서 Services 구성은 frontend/api 함수를 빌드하지
   않는다는 것을 찾음). 형식: "vercel_blob_client_<저장소 id>_" + base64("<서명 hex>.<설정 base64>"),
   서명 = HMAC-SHA256(키=BLOB_READ_WRITE_TOKEN, 내용=설정 base64).
-- delete_blob: 사용자가 내 파일을 지울 때 실물을 지운다(11/19 결정 11). 실패하면 BlobReadError(호출하는 쪽이 기록만 하고 넘어감).
+- delete_blob: 사용자가 내 파일을 지울 때, 등록을 거절할 때 실물을 지운다(11/19 결정 11). 실패하면 BlobReadError(호출하는
+  쪽이 기록만 하고 넘어감).
+- list_blobs: 고아 실물 정리(하루 1회 작업)가 저장소에 있는 실물 목록을 읽는다(경로, 크기, 올린 시각).
+- 읽기·쓰기 토큰이 없으면 지우기·목록은 라이브러리를 부르지 않고 바로 BlobReadError(시험과 내 PC에서 네트워크를 타지 않게).
 - 인증은 환경변수(BLOB_READ_WRITE_TOKEN)로만 한다. 값을 로그·응답에 넣지 않는다.
 - DB를 건드리지 않는다(integrations 규칙).
 """
@@ -22,6 +25,8 @@ import hmac
 import json
 import os
 import time
+from collections.abc import Iterator
+from datetime import datetime
 
 __all__ = [
     "BLOB_KEY_PREFIX",
@@ -29,6 +34,7 @@ __all__ = [
     "blob_enabled",
     "blob_size",
     "delete_blob",
+    "list_blobs",
     "make_client_token",
     "read_blob",
 ]
@@ -103,8 +109,25 @@ def delete_blob(pathnames: list[str]) -> None:
     from vercel.blob.sync import delete_blob as _delete
 
     targets = [p for p in pathnames if p]
+    if not targets:
+        return
+    if not blob_enabled():
+        raise BlobReadError("Blob 읽기·쓰기 토큰이 설정되지 않았습니다")
     for start in range(0, len(targets), 1000):
         try:
             _delete(targets[start:start + 1000])
         except BlobError as exc:
             raise BlobReadError(f"파일 저장소에서 지우지 못했습니다({type(exc).__name__})") from None
+
+
+def list_blobs(prefix: str) -> Iterator[tuple[str, int, datetime]]:
+    """prefix 아래 실물을 (경로, 크기, 올린 시각)으로 하나씩 돌려준다(쪽 넘김은 라이브러리가 따라감). 실패하면 BlobReadError."""
+    if not blob_enabled():
+        raise BlobReadError("Blob 읽기·쓰기 토큰이 설정되지 않았습니다")
+    from vercel.blob.sync import BlobError, query_blobs
+
+    try:
+        for item in query_blobs(prefix=prefix, page_size=1000):
+            yield item.pathname, int(item.size), item.uploaded_at
+    except BlobError as exc:
+        raise BlobReadError(f"파일 저장소 목록을 읽지 못했습니다({type(exc).__name__})") from None

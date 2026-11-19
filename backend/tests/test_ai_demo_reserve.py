@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.api.metrics import SEED_DEMO_DISPLAY_NAME
 from app.config import settings
-from app.domain.models import AiUsageLog, User
+from app.domain.models import AiUsageLog, Source, Term, User
 from app.domain.services.ai_tools import QuotaState, quota_state
 from app.integrations.llm.fake import FakeLlmClient
 from tests.conftest import TEST_EMAIL
@@ -75,6 +75,8 @@ def test_admin_and_demo_account_use_the_reserve(
         monkeypatch.setattr(settings, "ADMIN_EMAILS", TEST_EMAIL)
     else:
         user.display_name = SEED_DEMO_DISPLAY_NAME
+        # 시드가 남기는 표시(external_id가 'demo-'로 시작하는 학기)까지 있어야 시연 계정으로 본다(11/19 검토 3번)
+        session.add(Term(user_id=user.id, source=Source.CANVAS, external_id="demo-t2026-2", name="2026년 2학기", sort_key=20263))
         session.commit()
     _spend(session, "15.0")
     st = client.get("/api/ai/status").json()

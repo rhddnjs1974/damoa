@@ -9,6 +9,9 @@ Vercel은 `CRON_SECRET` 환경변수가 있으면 `Authorization: Bearer <CRON_S
 
 함수 한 번은 300초면 끊기므로(vercel.json maxDuration) START_BUDGET이 지나면 새 사용자를 시작하지 않고
 "미룸"으로 센다. 미룬 사용자는 다음 날 맨 앞에 온다(마지막 동기화가 가장 오래돼서).
+
+동기화가 끝나면 같은 실행에서 Blob 고아 실물 정리(app/api/files.py sweep_orphan_blobs, 11/19 검토 2번)를 한 번 한다.
+배포 서버(Blob 사용)에서만 돌고, 실패해도 동기화 결과는 그대로 돌려준다. 다음 날 다시 한다.
 """
 
 from __future__ import annotations
@@ -28,9 +31,11 @@ from sqlalchemy.orm import Session
 
 from app.api import sync as sync_api
 from app.api.deps import AdapterFactory, SessionFactory, get_adapter_factory, get_session_factory
+from app.api.files import sweep_orphan_blobs
 from app.config import settings
 from app.domain.models import ConnectionStatus, LmsConnection, SyncRun, SyncStatus, User, utcnow
 from app.domain.services.lms_sync import AUTH_FAILED_PREFIX, SyncScope
+from app.integrations.blob_store import blob_enabled
 from app.integrations.lms.base import LmsAuthError
 
 logger = logging.getLogger(__name__)
@@ -58,6 +63,7 @@ class DailySyncOut(BaseModel):
     deferred: int  # 시간이 모자라 다음 날로 미룸
     locked: bool  # 다른 실행이 이미 돌고 있어 아무것도 안 함
     seconds: float
+    orphan_blobs_removed: int = 0  # 올리고 등록하지 않아 지운 Blob 실물 수(배포 서버만)
 
 
 def auto_sync_enabled() -> bool:
@@ -175,12 +181,28 @@ def daily_sync(
                 counts["deferred"] += 1
                 continue
             counts[_sync_one(session_factory, adapter_factory, connection_id, user_id)] += 1
+        removed = _sweep_orphans(session_factory)
     finally:
         _release(lock_conn)
-    out = DailySyncOut(candidates=len(targets), locked=False, seconds=round(_clock() - started, 1), **counts)
+    out = DailySyncOut(candidates=len(targets), locked=False, seconds=round(_clock() - started, 1),
+                       orphan_blobs_removed=removed, **counts)
     # 개인정보(이메일·이름)는 남기지 않고 수만 남긴다
     logger.warning("자동 동기화: %s", out.model_dump_json())
     return out
+
+
+def _sweep_orphans(session_factory: SessionFactory) -> int:
+    """Blob 고아 실물 정리(하루 1회). 지운 수를 돌려준다. 실패는 기록만 하고 0."""
+    if not blob_enabled():
+        return 0
+    try:
+        with session_factory() as session:
+            result = sweep_orphan_blobs(session)
+    except Exception as exc:  # noqa: BLE001  정리 실패로 동기화 결과를 잃지 않는다
+        logger.warning("고아 실물 정리 실패(%s)", type(exc).__name__)
+        return 0
+    logger.warning("고아 실물 정리: %s", result)  # 수만 남긴다(경로·이름 없음)
+    return result["removed"]
 
 
 def _sync_one(

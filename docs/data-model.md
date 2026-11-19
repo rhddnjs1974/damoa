@@ -235,6 +235,19 @@ erDiagram
 | `display_name` | VARCHAR(100) | 화면 표시 이름 |
 | `email` | VARCHAR(255)?, 유니크 | 연락·로그인용(미정) |
 
+**시연 계정 판정**(11/19 검토 3번, 마이그레이션 없음): 시연 합성 데이터 계정(`scripts/seed_demo.py`가 만듦)은 AI 예산의 시연 몫을 쓰고
+(`app/api/ai_tools.py`의 `demo_reserve_for`) 지표의 AI 결과 품질에서 빠진다(`app/api/metrics.py`의 `seed_demo_user_ids`). 전에는 표시 이름
+'시연(합성 데이터)'만 봤는데, 가입은 표시 이름을 아무 값이나 받으므로 누구나 그 이름으로 가입해 시연 몫을 쓸 수 있었다. 이제 사용자가 정할 수
+없는 두 값을 함께 본다(`is_seed_demo_user`).
+
+- 표시 이름이 `SEED_DEMO_DISPLAY_NAME`('시연(합성 데이터)'). 가입(`app/domain/services/auth.py`의 `signup`)이 이 이름을 거절한다(띄어쓰기·전각
+  문자·대소문자만 다른 이름도). 표시 이름을 바꾸는 API는 없다.
+- 시드가 남기는 표시: 그 사용자의 `terms` 행 중 `source=CANVAS`이고 `external_id`가 `demo-`로 시작하는 것이 있다(시드의 `EXT` 머리말).
+  학기 행은 eClass 동기화만 만들고 그 `external_id`는 eClass가 정하는 숫자 id이므로 사용자가 이 머리말의 학기를 만들 수 없다.
+  새 컬럼(시연 표시 칸)을 두지 않은 것은 마이그레이션 없이 시드가 이미 남기는 값으로 충분하기 때문이다.
+- 예전에 그 이름으로 가입한 계정이 있어도 시드 표시가 없으므로 시연 계정으로 보지 않는다. 두 문자열이 시드와 같은지는
+  `tests/test_metrics_summary.py`가 확인한다.
+
 **lms_connections** — 사용자 한 명과 LMS 한 곳의 연동. 유니크 `(user_id, provider, base_url)`. 토큰·쿠키 컬럼 없음.
 
 | 컬럼 | 타입 | 의미 |
@@ -377,7 +390,22 @@ erDiagram
   `sources`·`note_sources`(넣은 자료)는 이름을 남기고 `key`를 `deleted:<무작위>`로 바꾸고 `deleted: true`를 붙인다(출처 끊기).
 - 실물: DB를 저장한 뒤 지운다. 다른 행이 같은 `storage_key`를 쓰면(내 PC 저장의 같은 내용) 남긴다. Blob 실물은 `delete_blob`으로 지우고,
   실패해도 행은 지운 채로 두고 `event_logs`에 `file.deleted`(`files`, `old_versions`, `bytes`, `blob_failed`, `local_failed`)를 남긴다.
-- `GET /api/storage`: 내가 쓴 용량, 상한, 실물 있는 내 파일 큰 순 20개(과목, 올린 날, 옛 판인지, 함께 지워질 옛 판 수). 설정 화면 '내가 쓴 용량'이 쓴다.
+  내 PC 저장은 실물 키에 사용자 구분이 없어, 지우는 사이 다른 요청이 같은 내용을 올리면 그 요청은 실물이 있다고 보고 쓰지 않는다
+  (11/19 검토 6번). 그래서 실물을 지우기 직전에 `files` 쓰기 잠금을 잡고(SQLite는 쓰기 문장, PostgreSQL은 `LOCK TABLE files IN SHARE MODE`)
+  같은 키를 쓰는 행이 생겼는지 다시 본 뒤 지운다. 운영(Blob)은 올릴 때마다 경로에 무작위 꼬리가 붙어 실물을 나눠 쓰지 않으므로 해당 없다.
+- `GET /api/storage`: 내가 쓴 용량, 상한, 실물 있는 내 파일 큰 순 20개(과목, 올린 날, 옛 판인지, 함께 지워질 옛 판 수, 쓰임). 설정 화면 '내가 쓴 용량'이 쓴다.
+  쓰임(`uses`, 11/19 검토 1번)은 수상 사진·증빙 파일(`origin=PROFILE_EVIDENCE`)에만 붙는다: `award_photo`(그 파일을 `photo_file_id`로 가리키는
+  수상의 이름), `evidence`(`evidence_file_id`로 가리키는 항목의 이름), 어디에도 붙지 않은 사진(사진 바꾸기로 밀려난 옛 사진 등)은
+  `unused_photo`('쓰지 않는 사진'), 붙지 않은 증빙은 `unused_evidence`('연결 없는 증빙'). 화면은 목록에 쓰임을 보이고, 연결된 사진·증빙을
+  지울 때 확인 창에 "'○○' 수상의 사진도 빠집니다"를 넣는다. 지우면 `photo_file_id`는 외래키(SET NULL)로, `evidence_file_id`는 위 연결
+  정리로 비워진다(새 수상은 사진 필수라는 결정은 그대로이고, 사용자가 알고 지운 경우만 사진 없는 수상이 된다).
+- Blob 고아 실물(11/19 검토 2번): 배포 서버는 브라우저가 Blob에 먼저 올리고 등록하므로, 등록하지 않은 실물은 `files` 행이 없어 용량에도
+  안 잡히고 지울 길도 없다. 그래서 (1) 등록을 거절하는 모든 경로(`/api/files/register`, `/api/profile-photos/register`,
+  `/api/profile-items/{id}/evidence/register`의 상한·크기·형식·촬영 정보·읽기 실패·과목/날짜 오류·없는 항목)가 받은 내 경로의 실물을 지운다.
+  남의 경로(`u/<내 id>/` 밖)는 거절만 하고 지우지 않는다. (2) 업로드 토큰(`/api/blob-upload`)은 사용자마다 한 시간에 300개까지
+  (`BLOB_TOKENS_PER_HOUR`). 발급마다 `event_logs`에 `blob.token_issued`(props 없음)를 남겨 센다(여러 함수 인스턴스가 함께 보도록 DB에 둠).
+  (3) 하루 1회 작업이 `u/` 아래 Blob 목록을 읽어, 올린 지 하루가 지났고 어느 `files.storage_key`(`blob:<경로>`)도 가리키지 않는 실물을 지운다
+  (`app/api/files.py`의 `sweep_orphan_blobs`). 탈퇴한 사용자 경로에 남은 실물도 함께 걸린다.
 
 **file_texts** (11/14 추가): 파일에서 뽑은 본문 글자. 파일당 한 행(`file_id` 유니크, 파일을 지우면 같이 지움). `method`(pdf, pptx, docx, hwpx, hwp, text, none. hwp는 11/19부터), `text`(최대 20만 자), `char_count`, `truncated`, `error`(예외 종류만). files 목록을 읽을 때 큰 본문이 함께 읽히지 않도록 files와 나눴다. 자동 분류의 내용 유사도가 쓰고, 나중에 검색(M3)과 산출물 도구가 쓴다. 11/15부터 eClass 제출물(`origin=LMS_SUBMISSION`) 중 글자를 뽑을 수 있는 파일도 동기화가 본문만 받아 여기에 둔다(실물은 저장하지 않으므로 `storage_key`는 비어 있다). 11/16 `sketch`(JSON, 정수 목록): 유사 파일 찾기용 bottom-k 스케치. NULL은 아직 비교하지 않음, 빈 목록은 본문이 짧아 쓰지 않음(`docs/similar-files.md`).
 
@@ -595,6 +623,8 @@ erDiagram
 | `user_id` | → users (SET NULL)? | |
 | `name` | VARCHAR(100) | 예: `artifact.created`, `course.opened` |
 | `props` | JSON (dict) | 부가 정보. 개인정보·비밀값 금지 |
+
+11/19부터 쓰는 이름: `blob.token_issued`(Blob 업로드 토큰 발급 한 번. props 없음. 사용자별 시간당 발급 상한을 센다, 4.3절).
 
 11/16부터 쓰는 이름: `reuse.open`(지난 학기 과목·파일을 엶. 자료 재사용률의 바탕, `docs/timeline.md`), `portfolio.project_created`·`portfolio.profile_item_created`·`portfolio.public_enabled`·`portfolio.public_view`(`docs/portfolio.md`). `portfolio.public_view`는 방문자가 연 것이라 `user_id`가 NULL이다(M4 활동 사용자에 세지 않음).
 

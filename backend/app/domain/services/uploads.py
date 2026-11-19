@@ -144,13 +144,19 @@ def _storage_key(sha256: str, filename: str) -> str:
 
 
 def _write_blob(storage_dir: Path, key: str, data: bytes) -> None:
+    # 같은 키(같은 내용)가 이미 있어도 다시 쓴다. 파일 지우기(app/api/files.py _remove_local)가 '쓰는 행 없음'을 본 뒤
+    # 지우는 사이에 이 요청이 '있음'만 보고 넘어가면 새 행이 실물 없이 남기 때문이다(11/19 검토 6번)
     path = storage_dir / key
-    if path.exists():
-        return
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + f".{uuid.uuid4().hex}.tmp")
     tmp.write_bytes(data)
-    tmp.replace(path)
+    try:
+        tmp.replace(path)
+    except OSError:
+        # Windows는 다른 요청이 읽고 있는 파일을 바꾸지 못한다. 그때 실물은 이미 있고 내용도 같다
+        tmp.unlink(missing_ok=True)
+        if not path.exists():
+            raise
 
 
 MAX_FOLDER_DEPTH = 10

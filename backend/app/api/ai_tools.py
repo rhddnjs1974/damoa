@@ -72,20 +72,21 @@ def get_llm_client() -> LlmClient | None:
     return AnthropicLlmClient(settings.ANTHROPIC_API_KEY, settings.LLM_MODEL or DEFAULT_MODEL)
 
 
-def demo_reserve_for(user: User) -> float:
-    """이 사용자가 쓸 수 없는 시연 몫(USD, 11/19 결정 11). 관리자(ADMIN_EMAILS)와 시연 계정(표시 이름
-    SEED_DEMO_DISPLAY_NAME)은 예산 끝까지 쓰므로 0, 다른 사용자는 AI_DEMO_RESERVE_USD."""
+def demo_reserve_for(session: Session, user: User) -> float:
+    """이 사용자가 쓸 수 없는 시연 몫(USD, 11/19 결정 11). 관리자(ADMIN_EMAILS)와 시연 계정은 예산 끝까지 쓰므로 0,
+    다른 사용자는 AI_DEMO_RESERVE_USD. 시연 계정은 사용자가 정할 수 없는 값으로 알아본다(app/api/metrics.py
+    is_seed_demo_user: 가입에서 거절하는 표시 이름 + 시드가 남기는 학기 표시, 11/19 검토 3번)."""
     from app.api.auth import is_admin
-    from app.api.metrics import SEED_DEMO_DISPLAY_NAME
+    from app.api.metrics import is_seed_demo_user
 
-    if is_admin(user) or user.display_name == SEED_DEMO_DISPLAY_NAME:
+    if is_admin(user) or is_seed_demo_user(session, user):
         return 0.0
     return max(0.0, float(settings.AI_DEMO_RESERVE_USD))
 
 
 def _quota(session: Session, user: User):  # noqa: ANN202
     return quota_state(session, user, daily_limit=settings.AI_DAILY_CALLS, monthly_budget_usd=settings.AI_MONTHLY_BUDGET_USD,
-                       reserve_usd=demo_reserve_for(user))
+                       reserve_usd=demo_reserve_for(session, user))
 
 
 class StatusOut(BaseModel):
@@ -212,7 +213,7 @@ def ai_generate(body: GenerateIn, session: Session = Depends(get_session), user:
             session, user, client, tool_key=body.tool, course=course, week_from=body.week_from, week_to=body.week_to,
             source_keys=body.source_keys, note_keys=body.note_keys, count=body.count,
             daily_limit=settings.AI_DAILY_CALLS, monthly_budget_usd=settings.AI_MONTHLY_BUDGET_USD,
-            reserve_usd=demo_reserve_for(user),
+            reserve_usd=demo_reserve_for(session, user),
         )
     except AiToolError as exc:
         session.rollback()

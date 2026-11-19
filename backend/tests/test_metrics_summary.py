@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_storage_dir
-from app.api.metrics import SEED_DEMO_DISPLAY_NAME
+from app.api.metrics import SEED_DEMO_DISPLAY_NAME, SEED_DEMO_MARK_PREFIX
 from app.config import settings
 from app.domain.models import (
     AiUsageLog,
@@ -327,6 +327,8 @@ def test_quality_api_uses_the_korean_date_period_and_leaves_out_the_demo_account
     eve, midnight = start - timedelta(minutes=1), start  # 한국 11/12 23:59, 11/13 00:00
     demo = _other_user(session, "demo")
     demo.display_name = SEED_DEMO_DISPLAY_NAME
+    # 시드가 남기는 표시(external_id가 'demo-'로 시작하는 학기)까지 있어야 시연 계정으로 본다(11/19 검토 3번)
+    session.add(Term(user_id=demo.id, source=Source.CANVAS, external_id="demo-t2026-2", name="2026년 2학기", sort_key=20263))
     mine, theirs = _course(session, user, "q"), _course(session, demo, "d")
 
     def artifact(u: User, course: Course, at: datetime) -> None:
@@ -366,3 +368,4 @@ def test_seed_demo_display_name_matches_the_backend_copy() -> None:
     import seed_demo
 
     assert seed_demo.DEMO_DISPLAY_NAME == SEED_DEMO_DISPLAY_NAME
+    assert seed_demo.EXT == SEED_DEMO_MARK_PREFIX  # 시드가 학기 external_id에 붙이는 머리말(시연 계정 판정에 씀)

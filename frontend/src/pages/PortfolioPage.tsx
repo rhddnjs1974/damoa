@@ -588,28 +588,30 @@ function ProfileTab() {
   const settings = useQuery({ queryKey: ['public-settings'], queryFn: getPublicSettings })
   const projects = useQuery({ queryKey: ['projects'], queryFn: getProjects })
   const items = useQuery({ queryKey: ['profile-items'], queryFn: getProfileItems })
-  const [draft, setDraft] = useState<{ slug: string; headline: string; public_name: string; affiliation: string } | null>(null)
+  type Values = { slug: string; headline: string; public_name: string; affiliation: string }
+  // 초안에는 사용자가 고친 칸만 담는다. 고치지 않은 칸은 늘 서버의 지금 값을 보이고 보내지 않는다
+  // (카드에서 한 줄 소개를 바꾼 뒤 여기서 학교만 고쳐 저장해도 옛 소개로 되돌리지 않게, 11/19 검토 10)
+  const [draft, setDraft] = useState<Partial<Values> | null>(null)
   const [copied, setCopied] = useState(false)
   const [suggestion, setSuggestion] = useState<string | null>(null)
   const s = settings.data
   if (s && !s.slug && suggestion === null) setSuggestion(s.suggested_slug)
-  const form = draft ?? {
+  const saved: Values = {
     slug: s?.slug ?? suggestion ?? s?.suggested_slug ?? '',
     headline: s?.headline ?? '',
     public_name: s?.public_name ?? '',
     affiliation: s?.affiliation ?? '',
   }
-  type Values = { slug: string; headline: string; public_name: string; affiliation: string }
+  const form: Values = { ...saved, ...draft }
   const pending = usePending<boolean>()
   const save = useMutation({
-    mutationFn: (p: { enabled: boolean; values: Values; fromForm: boolean }) =>
-      savePublicSettings({
-        slug: p.values.slug,
-        is_enabled: p.enabled,
-        headline: p.values.headline || null,
-        public_name: p.values.public_name || null,
-        affiliation: p.values.affiliation || null,
-      }),
+    mutationFn: (p: { enabled: boolean; slug: string; changed: Partial<Values>; fromForm: boolean }) => {
+      const body: Parameters<typeof savePublicSettings>[0] = { slug: p.slug, is_enabled: p.enabled }
+      for (const key of ['headline', 'public_name', 'affiliation'] as const) {
+        if (key in p.changed) body[key] = p.changed[key] || null
+      }
+      return savePublicSettings(body) // 서버는 보낸 칸만 고친다
+    },
     onSuccess: (data, p) => {
       queryClient.setQueryData(['public-settings'], data)
       void queryClient.invalidateQueries({ queryKey: ['profile-card'] }) // 이름·한 줄 소개·공개 여부가 카드에도 보인다
@@ -617,11 +619,6 @@ function ProfileTab() {
     },
     onSettled: () => pending.settle('enabled'),
   })
-  // 스위치는 저장된 값으로만 켜고 끈다(처음 켤 때만 주소 칸의 값을 씀)
-  const savedValues = (): Values =>
-    s?.slug
-      ? { slug: s.slug, headline: s.headline ?? '', public_name: s.public_name ?? '', affiliation: s.affiliation ?? '' }
-      : form
   const toggleProject = useMutation({
     mutationFn: (p: { id: string; pub: boolean }) => patchProject(p.id, { is_public: p.pub }),
     onSuccess: () =>
@@ -643,13 +640,15 @@ function ProfileTab() {
   if (settings.isPending) return <p className="placeholder">불러오는 중…</p>
   if (settings.error || !s) return <p className="status status-error">{settings.error?.message}</p>
   const url = s.slug ? `${window.location.origin}/p/${s.slug}` : null
-  const edit = (patch: Partial<typeof form>) => setDraft({ ...form, ...patch })
+  const edit = (patch: Partial<Values>) => setDraft((d) => ({ ...d, ...patch }))
+  // 켜면 쓰일 값: 고치던 칸이 있으면 그 값, 없으면 저장된 값(11/19 검토 8). 켜기 전에 이름·주소를 미리 보여 준다
+  const nextName = form.public_name.trim()
 
   return (
     <>
       <p className="muted">
-        '공개'로 표시한 프로젝트와 수상·자격만 공개 화면에 나옵니다. 과목·점수·제출 파일·이메일은 나오지 않습니다.{' '}
-        <SourceBadge kind="damoa" />
+        공개 화면에는 맨 위 프로필 카드의 희망 직무·한 줄 소개·기술 태그와 '공개'로 표시한 프로젝트·수상·자격이 나옵니다. 과목·점수·제출
+        파일·수상 사진·이메일은 나오지 않습니다. <SourceBadge kind="damoa" />
       </p>
       <section className="card" aria-label="공개 링크">
         <div className="pf-head">
@@ -662,8 +661,12 @@ function ProfileTab() {
               checked={pending.get('enabled', s.is_enabled)}
               disabled={save.isPending}
               onChange={(e) => {
-                pending.set('enabled', e.target.checked)
-                save.mutate({ enabled: e.target.checked, values: savedValues(), fromForm: !s.slug })
+                const on = e.target.checked
+                pending.set('enabled', on)
+                // 켤 때 고치던 칸이 있으면 그 값으로 저장하고 초안을 지운다. 카드 저장이 무작위 주소로 설정을 먼저 만들었어도
+                // 입력한 주소·공개 이름이 쓰인다(11/19 검토 8). 끌 때는 고치던 칸을 저장하지 않는다(서버도 끄기만 한다)
+                if (on && draft) save.mutate({ enabled: true, slug: form.slug, changed: draft, fromForm: true })
+                else save.mutate({ enabled: on, slug: saved.slug, changed: {}, fromForm: false })
               }}
             />{' '}
             {s.is_enabled ? '켜짐' : '꺼짐'}
@@ -684,16 +687,24 @@ function ProfileTab() {
             </button>
           </p>
         ) : (
-          <p className="muted">링크가 꺼져 있습니다. 켜기 전에는 아무도 이 프로필을 볼 수 없습니다.</p>
+          <>
+            <p className="muted">링크가 꺼져 있습니다. 켜기 전에는 아무도 이 프로필을 볼 수 없습니다.</p>
+            <p className={nextName ? 'muted' : 'status status-warn'}>
+              켜면 이름 <strong>{nextName || s.default_name}</strong>
+              {nextName ? '' : '(가입 이름)'}, 주소 /p/{form.slug}로 공개됩니다.
+              {!nextName && " 공개 이름이 비어 있어 가입 이름이 그대로 나갑니다. 실명을 내지 않으려면 아래 '공개 이름'을 먼저 적어 주세요."}
+            </p>
+          </>
         )}
         <p className="muted">
-          공개 프로젝트 {s.public_projects}개 · 공개 수상·자격 {s.public_items}개 · 비공개 {s.hidden}개는 나오지 않습니다
+          공개 화면에 나오는 것: 프로필 카드(희망 직무·한 줄 소개·기술 태그) · 공개 프로젝트 {s.public_projects}개 · 공개 수상·자격{' '}
+          {s.public_items}개. 비공개 {s.hidden}개는 나오지 않습니다
         </p>
         <form
           className="form pf-settings"
           onSubmit={(e) => {
             e.preventDefault()
-            save.mutate({ enabled: s.is_enabled, values: form, fromForm: true })
+            save.mutate({ enabled: s.is_enabled, slug: form.slug, changed: draft ?? {}, fromForm: true })
           }}
         >
           <label>

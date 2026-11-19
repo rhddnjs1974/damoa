@@ -18,12 +18,24 @@
   필기 연결(files.module_item_id)은 파일 행과 함께 사라진다.
 - 실물은 여기서 지우지 않는다(domain은 저장소를 모른다). 지울 실물 키 목록을 돌려주고, API가 DB 저장 뒤 지운다.
   다른 행이 같은 키를 쓰면(내 PC 저장은 같은 내용을 한 실물로 둠) 그 키는 돌려주지 않는다.
+
+쓰임 표시(11/19 검토 1번)
+- 설정 '큰 파일' 목록은 수상 사진·증빙(origin=PROFILE_EVIDENCE)도 보인다. 지우면 수상 카드의 사진·증빙 연결이 빠지므로
+  file_uses가 어디에 쓰이는지 알려 준다: 수상 사진(수상 이름), 증빙(항목 이름), 어디에도 붙지 않은 사진(사진 바꾸기로
+  밀려난 옛 사진 등)은 '쓰지 않는 사진', 붙지 않은 증빙은 '연결 없는 증빙'. 내가 올린 자료는 쓰임 표시가 없다.
+
+고아 실물(11/19 검토 2번)
+- 배포 서버는 브라우저가 Blob에 먼저 올린 뒤 등록한다. 올리고 등록하지 않은 실물(탭 닫기, 등록 요청 끊김 등)은 files 행이
+  없어 용량에도 안 잡히고 지울 길도 없다. unreferenced_keys는 저장소 목록에서 받은 키 가운데 어느 행도 쓰지 않는 키를 고른다.
+  목록을 읽고 실물을 지우는 일은 API(app/api/files.py sweep_orphan_blobs)가 한다.
 """
 
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Any
 
 import sqlalchemy as sa
@@ -44,18 +56,26 @@ from app.domain.models import (
 )
 
 __all__ = [
+    "ORPHAN_MIN_AGE",
+    "PHOTO_TYPES",
     "DeleteResult",
+    "FileUse",
     "MyFileError",
     "big_files",
     "check_room",
     "delete_my_file",
+    "file_uses",
     "files_to_delete",
     "full_message",
     "mb_text",
     "storage_used",
+    "unreferenced_keys",
 ]
 
 MB = 1024 * 1024
+PHOTO_TYPES = ("image/jpeg", "image/png", "image/webp")  # 수상 사진으로 받는 형식(app/api/portfolio.py _PHOTO_TYPES와 같음)
+# 고아 실물은 올린 지 이만큼 지난 것만 지운다(올리고 등록하기 전인 실물을 지우지 않게. 업로드 토큰은 1시간만 유효)
+ORPHAN_MIN_AGE = timedelta(days=1)
 DELETED_SOURCE_PREFIX = "deleted:"  # 산출물 '넣은 자료'에서 지운 파일의 key(화면 목록 key가 겹치지 않게 무작위 꼬리)
 
 
@@ -108,6 +128,47 @@ def big_files(session: Session, user_id: uuid.UUID, limit: int = 20) -> list[Fil
             .limit(limit)
         ).all()
     )
+
+
+@dataclass(frozen=True)
+class FileUse:
+    """파일이 어디에 쓰이는지. kind: award_photo(수상 사진) / evidence(증빙) / unused_photo / unused_evidence."""
+
+    kind: str
+    title: str | None = None  # award_photo·evidence일 때 수상·항목 이름
+
+
+def file_uses(session: Session, files: Iterable[File]) -> dict[uuid.UUID, list[FileUse]]:
+    """수상 사진·증빙 파일(PROFILE_EVIDENCE)의 쓰임. 내가 올린 자료 등 다른 파일은 빈 목록."""
+    profile_files = [f for f in files if f.origin == FileOrigin.PROFILE_EVIDENCE]
+    out: dict[uuid.UUID, list[FileUse]] = {f.id: [] for f in files}
+    if not profile_files:
+        return out
+    ids = [f.id for f in profile_files]
+    items = session.scalars(
+        sa.select(ProfileItem)
+        .where(sa.or_(ProfileItem.photo_file_id.in_(ids), ProfileItem.evidence_file_id.in_(ids)))
+        .order_by(ProfileItem.title, ProfileItem.id)
+    ).all()
+    for item in items:
+        if item.photo_file_id in out:
+            out[item.photo_file_id].append(FileUse("award_photo", item.title))
+        if item.evidence_file_id in out:
+            out[item.evidence_file_id].append(FileUse("evidence", item.title))
+    for f in profile_files:
+        if not out[f.id]:
+            out[f.id].append(FileUse("unused_photo" if f.content_type in PHOTO_TYPES else "unused_evidence"))
+    return out
+
+
+def unreferenced_keys(session: Session, keys: Iterable[str]) -> list[str]:
+    """keys 가운데 어느 files 행도 storage_key로 쓰지 않는 것(누구의 행이든). 넣은 순서를 지킨다."""
+    wanted = list(dict.fromkeys(k for k in keys if k))
+    used: set[str] = set()
+    for start in range(0, len(wanted), 500):
+        chunk = wanted[start:start + 500]
+        used.update(session.scalars(sa.select(File.storage_key).where(File.storage_key.in_(chunk))).all())
+    return [k for k in wanted if k not in used]
 
 
 def files_to_delete(session: Session, file: File) -> list[File]:

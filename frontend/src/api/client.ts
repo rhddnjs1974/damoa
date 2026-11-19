@@ -650,12 +650,28 @@ async function putBlob(pathname: string, file: File, multipart: boolean): Promis
     if (isAbort(error) || error instanceof ApiError) throw error
     // 라이브러리는 연결 문제를 fetch의 TypeError 그대로 던진다(onLine은 와이파이가 흔들려도 true로 남는 일이 많음)
     const offline = (typeof navigator !== 'undefined' && navigator.onLine === false) || error instanceof TypeError
+    if (!offline && !isStaleBundle(error)) {
+      // 업로드 토큰 거절(저장 공간 다 참)이나 남은 칸보다 큰 파일도 라이브러리는 영어 오류로 바꾼다(11/19 검토 4번).
+      // 용량을 다시 읽어 넘쳤으면 서버와 같은 한국어 안내를 낸다(미리 확인을 같이 통과한 동시 올리기도 여기서 걸린다)
+      const full = await storageFullAfterFailure(file.size)
+      if (full) throw new ApiError(413, full, '/api/blob-upload', { cause: error })
+    }
     const message = isStaleBundle(error)
       ? STALE_BUNDLE_MESSAGE
       : offline
         ? OFFLINE_MESSAGE
-        : `'${file.name}'을(를) 파일 저장소에 올리지 못했습니다. 로그인 상태와 파일 크기를 확인하고 다시 시도해 주세요`
+        : `'${file.name}'을(를) 파일 저장소에 올리지 못했습니다. 로그인 상태를 확인하고 잠시 뒤에 다시 시도해 주세요`
     throw new ApiError(0, message, '/api/blob-upload', { cause: error })
+  }
+}
+
+// 올리기 실패 뒤 용량을 다시 읽어, 이 파일이 들어갈 칸이 없으면 안내 문구를 돌려준다. 읽지 못하면 null(원래 안내를 씀)
+async function storageFullAfterFailure(size: number): Promise<string | null> {
+  try {
+    const usage = await getStorage()
+    return usage.used_bytes + size > usage.limit_bytes ? storageFullMessage(usage.used_bytes, usage.limit_bytes) : null
+  } catch {
+    return null
   }
 }
 
@@ -825,6 +841,7 @@ export const unlinkEvidence = (id: string): Promise<ProfileItem> => fetchJson(`/
 // 증빙 파일: 배포 서버는 Blob에 올린 뒤 등록, 내 PC는 서버로 바로
 export async function uploadEvidence(itemId: string, file: File, mode: 'blob' | 'direct', userId: string): Promise<ProfileItem> {
   if (mode === 'blob') {
+    await checkStorageRoom([file.size]) // 1인 저장 상한(11/19 결정 11, 검토 4번: 증빙도 내 용량에 든다)
     const safe = file.name.replace(/[^\w.\-가-힣]/g, '_').slice(-120) || 'file'
     const blob = await putBlob(`u/${userId}/evidence-${safe}`, file, false)
     return fetchJson(
@@ -851,12 +868,13 @@ export type PublicSettings = {
 }
 
 export const getPublicSettings = (): Promise<PublicSettings> => fetchJson('/api/public-profile')
+// 서버는 보낸 칸만 고친다(11/19 검토 10번). 빠진 칸은 그대로 둔다
 export const savePublicSettings = (body: {
   slug: string
   is_enabled: boolean
-  headline: string | null
-  public_name: string | null
-  affiliation: string | null
+  headline?: string | null
+  public_name?: string | null
+  affiliation?: string | null
 }): Promise<PublicSettings> => fetchJson('/api/public-profile', jsonInit('PUT', body))
 
 export type PublicProfileView = {
@@ -1280,6 +1298,7 @@ export type ProfilePhoto = { id: string; filename: string; content_type: string 
 // 사진은 화면에서 줄이고 촬영 정보를 지운 JPEG(frontend/src/portfolio/photo.ts)를 올린다. 등록·바꾸기 전에 먼저 올린다
 export async function uploadProfilePhoto(file: File, mode: 'blob' | 'direct', userId: string): Promise<ProfilePhoto> {
   if (mode === 'blob') {
+    await checkStorageRoom([file.size]) // 1인 저장 상한(11/19 결정 11, 검토 4번: 수상 사진도 내 용량에 든다)
     const safe = file.name.replace(/[^\w.\-가-힣]/g, '_').slice(-120) || 'photo.jpg'
     const blob = await putBlob(`u/${userId}/photo-${safe}`, file, false)
     return fetchJson('/api/profile-photos/register', jsonInit('POST', { pathname: blob.pathname, filename: file.name }))
@@ -1309,6 +1328,12 @@ export const saveProfileCard = (body: Partial<{ desired_role: string | null; hea
 
 // ---- 내가 쓴 용량과 내 파일 지우기(11/19 결정 11, 1인 저장 상한 200MB) -------------------------
 
+// 수상 사진·증빙 파일의 쓰임(11/19 검토 1번). 지우면 그 수상·항목에서 사진·증빙이 빠지므로 목록과 확인 문구에 보인다
+export type StorageUse = {
+  kind: 'award_photo' | 'evidence' | 'unused_photo' | 'unused_evidence'
+  title: string | null // award_photo·evidence일 때 수상·항목 이름
+}
+
 export type StorageFile = {
   id: string
   filename: string
@@ -1319,6 +1344,34 @@ export type StorageFile = {
   created_at: string
   old_version: boolean // 옛 판·백업본(목록에서 빠진 파일)
   version_count: number // 지우면 함께 지워지는 옛 판 수
+  uses: StorageUse[] // 수상 사진·증빙 파일만. 내가 올린 자료는 빈 목록
+}
+
+// 목록에 보이는 쓰임 한 줄
+export function storageUseLabel(use: StorageUse): string {
+  switch (use.kind) {
+    case 'award_photo':
+      return `'${use.title ?? ''}' 수상 사진`
+    case 'evidence':
+      return `'${use.title ?? ''}' 증빙`
+    case 'unused_photo':
+      return '쓰지 않는 사진'
+    case 'unused_evidence':
+      return '연결 없는 증빙'
+  }
+}
+
+// 지우기 확인 문구에 덧붙이는 경고(연결된 사진·증빙만). 없으면 빈 문자열
+export function storageUseWarning(uses: StorageUse[] | undefined): string {
+  return (uses ?? [])
+    .map((use) =>
+      use.kind === 'award_photo'
+        ? ` '${use.title ?? ''}' 수상의 사진도 빠집니다.`
+        : use.kind === 'evidence'
+          ? ` '${use.title ?? ''}'의 증빙도 빠집니다.`
+          : '',
+    )
+    .join('')
 }
 
 export type StorageUsage = {
