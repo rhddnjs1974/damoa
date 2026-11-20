@@ -19,8 +19,8 @@
 
 | 칸 | 뜻 |
 |---|---|
-| `user_id` | 보낸 사람. 탈퇴하면 비운다(SET NULL). 관리자 화면에는 내보내지 않는다 |
-| `cohort` | 보낸 때의 `users.cohort` 복사(team/pilot/demo/test). 탈퇴 뒤에도 범위를 가른다 |
+| `user_id` | 보낸 사람. 관리자 화면에는 내보내지 않는다. 탈퇴하면 행을 지운다(4절). 외래키는 SET NULL로 남아 있어, 탈퇴 경로를 거치지 않고 `users` 행만 지우면 사람 번호만 빈다 |
+| `cohort` | 보낸 때의 `users.cohort` 복사(team/pilot/demo/test). 범위를 가르고, 12/31 파일럿 삭제가 사람 번호 빈 파일럿 글을 찾을 때도 쓴다 |
 | `kind` | `inconvenience`(불편) / `bug`(오류) / `suggestion`(제안) |
 | `body` | 글(2000자까지) |
 | `path`, `browser` | 화면 경로(300자까지), 브라우저 이름·판(64자까지) |
@@ -31,7 +31,7 @@
 
 ### API
 - `POST /api/feedback` `{kind, body, path, browser}` → 201 `{id, created_at}`. 로그인 필요.
-- `GET /api/metrics/feedback?days=7|30|90&scope=pilot|all` 관리자만. `received`(기간 안 받은 수), `by_kind`, `users`(보낸 사람 수, 탈퇴한 사람의 글은 빠짐), `unseen`(기간과 상관없이 확인하지 않은 수), `recent`(기간과 상관없이 최근 50개: 글·종류·경로·브라우저·cohort·상태·날짜). 이름·이메일·사람 번호는 없다.
+- `GET /api/metrics/feedback?days=7|30|90&scope=pilot|all` 관리자만. `received`(기간 안 받은 수), `by_kind`, `users`(보낸 사람 수, 사람 번호가 빈 글은 빠짐), `unseen`(기간과 상관없이 확인하지 않은 수), `recent`(기간과 상관없이 최근 50개: 글·종류·경로·브라우저·cohort·상태·날짜). 이름·이메일·사람 번호는 없다.
 - `POST /api/metrics/feedback/{id}/seen` 관리자만. '확인함' 표시.
 
 의견 글은 원래 관리자에게 보내는 것이라 관리자 화면에 글 그대로 보인다(관리자 화면 개인정보 규칙의 예외). 글 안에 사용자가 스스로 쓴 내용은 걸러 내지 않는다.
@@ -80,17 +80,20 @@
   - `by_plan`: 요금안별 마지막 답의 쓰겠다·안 쓰겠다 사람 수. `no_without_plan`: 요금안 없이 안 쓰겠다.
 
 ## 3. 범위(파일럿만 / 전체)
-- 기본은 파일럿만. 관리자 지표 화면의 '의견과 가격 반응' 칸에서 '전체'로 바꾼다(지표 화면 전체 범위를 내려 주면 그 값을 따른다, `frontend/src/pages/FeedbackMetrics.tsx`의 `scope`).
+- 기본은 파일럿만, '전체'는 팀원과 파일럿(시연·시험 계정은 두 범위 모두에서 뺀다, `metric_scope.cohort_in_scope`). 관리자 지표 화면의 '의견과 가격 반응' 칸에서 '전체'로 바꾼다(지표 화면 전체 범위를 내려 주면 그 값을 따른다, `frontend/src/pages/FeedbackMetrics.tsx`의 `scope`).
 - 의견: 보낸 때 복사한 `feedback.cohort`로 가른다.
 - 가격 반응: 지금의 `users.cohort`로 가른다(`event_logs`를 `users`와 이어 본다). 탈퇴해 사람 번호가 빈 기록은 사람을 가를 수 없어 두 범위 모두에서 빠진다.
 - 기간은 다른 지표와 같다(`period_bounds`: 최근 N일, 오늘 포함, 한국 날짜, 끝은 내일 0시(한국)).
 
-## 4. 탈퇴
-- 의견: 행은 남기고 `user_id`만 비운다. 글은 남는다(개인정보 안내에 적는다).
+## 4. 탈퇴와 파일럿 데이터 지우기
+- 의견: 11/19 결정 '탈퇴는 실제로 지운다'에 따라 그 사람의 의견 글 행을 지운다(`app/domain/services/account.py` `delete_account_rows`, 탈퇴 화면과 `scripts/delete_pilot_data.py`가 같이 쓰는 `purge_account`). 지운 수만 사람 번호 없는 `account.deleted` 기록의 props `feedback`에 남긴다(글·경로·브라우저는 남기지 않음).
+- 12/31 파일럿 삭제는 그다음 먼저 탈퇴해 사람 번호가 이미 빈 파일럿 글(`cohort=pilot`, `user_id` 없음)도 지운다.
+- 그래서 지운 뒤에는 관리자 화면의 받은 수·최근 목록에서도 그 글이 빠진다(지난 기간의 받은 수가 줄어듦). 필요한 수치는 지우기 전에 기록해 둔다.
+- 개인정보 안내(`frontend/src/pages/PrivacyPage.tsx` 1번·4번, `docs/privacy.md` 2절)에 적었다.
 - 가격 반응: `event_logs` 규칙대로 `user_id`만 비운다. 집계에서는 빠진다.
 
 ## 5. 확인
-- 백엔드 시험 `backend/tests/test_feedback_pricing.py`: 경로 자르기, 브라우저 값 거르기, 하루 상한(한국 날짜 경계), 범위, 관리자만, 이름·이메일 미노출, 탈퇴 뒤 사람 번호 비움, 사람당 마지막 답, 요금안 설정 형식 오류 시 기본 시안.
+- 백엔드 시험 `backend/tests/test_feedback_pricing.py`: 경로 자르기, 브라우저 값 거르기, 하루 상한(한국 날짜 경계), 범위, 관리자만, 이름·이메일 미노출, 탈퇴하면 그 사람의 글을 지움(다른 사람 글은 남음, 지운 수만 기록), 사람당 마지막 답, 요금안 설정 형식 오류 시 기본 시안. 12/31 파일럿 삭제가 사람 번호 빈 파일럿 글을 지우는 것은 `backend/tests/test_account.py`.
 - 브라우저 시험 `frontend/e2e/feedback.spec.ts`(보내는 요청을 가로채 서버에 행을 남기지 않음). 합친 뒤 돌린다.
 - 마이그레이션은 이 갈래에서 바로 앞 판(`d1e2f3a4b5c6`)에 잠시 이어 모델과 같은지 확인했다(`test_alembic_migration_matches_models`). 정해진 앞 판은 `d2e3f4a5b6c7`.
 

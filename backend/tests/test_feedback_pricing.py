@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.api.account import purge_account
 from app.config import settings
 from app.domain.models import EventLog, Feedback, FeedbackStatus, User, UserCohort
 from app.domain.services import feedback as feedback_service
@@ -125,17 +127,20 @@ def test_summary_scopes_and_hides_identity(session: Session) -> None:
     assert a["users"] == 2
 
 
-def test_feedback_kept_without_person_after_user_deleted(session: Session) -> None:
+def test_feedback_deleted_with_the_account(session: Session, tmp_path: Path) -> None:
+    """탈퇴(purge_account, 12/31 파일럿 삭제도 같은 함수)하면 그 사람의 의견 글을 지운다. 다른 사람 글은 남는다."""
     pilot = _person(session, "탈퇴할사람")
-    submit_feedback(session, pilot, kind="bug", body="남는 글", now=NOW)
+    other = _person(session, "남는사람")
+    submit_feedback(session, pilot, kind="bug", body="지워질 글", path="/courses/x", browser="Chrome 131", now=NOW)
+    submit_feedback(session, pilot, kind="suggestion", body="지워질 제안", now=NOW)
+    submit_feedback(session, other, kind="bug", body="남는 글", now=NOW)
     session.commit()
-    session.execute(sa.delete(User).where(User.id == pilot.id))
-    session.commit()
+    purge_account(session, pilot.id, tmp_path, lister=lambda prefix: [], deleter=lambda paths: None)
     session.expire_all()
-    row = session.scalars(sa.select(Feedback)).one()
-    assert row.user_id is None
-    assert row.cohort == UserCohort.PILOT  # 범위는 그대로 가른다
+    assert session.scalars(sa.select(Feedback.body)).all() == ["남는 글"]
     assert feedback_summary(session, scope="pilot", start=START, end=END)["received"] == 1
+    deleted = session.scalars(sa.select(EventLog).where(EventLog.name == "account.deleted")).one()
+    assert deleted.user_id is None and deleted.props["feedback"] == 2  # 지운 수만 남긴다(글·사람 번호 없음)
 
 
 def test_admin_metric_and_seen(client: TestClient, session: Session, user: User, admin: None) -> None:

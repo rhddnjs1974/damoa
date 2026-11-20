@@ -6,8 +6,9 @@
 - POST /api/auth/password-reset          비밀번호 잊음: 이메일 + 관리자가 준 재설정 코드 + 새 비밀번호(로그인 없이)
 - POST /api/admin/password-reset-codes   관리자만: 사용자 이메일로 1시간짜리 한 번 쓰는 재설정 코드 발급(화면에 한 번만 보임)
 - GET  /api/account/eclass-data          eClass에서 가져온 데이터 개수(지우기 전 확인)
-- DELETE /api/account/eclass-data        eClass 연결과 가져온 데이터만 지우기(내가 올린 파일은 남고 과목 연결만 풀림)
-- POST /api/account/delete               탈퇴하고 내 데이터 지우기(비밀번호와 확인 문구). 응답과 함께 로그아웃
+- DELETE /api/account/eclass-data        eClass 연결과 가져온 데이터만 지우기(내가 올린 파일은 남고 과목 연결만 풀림.
+                                         동기화 기록은 개수만 남김)
+- POST /api/account/delete               탈퇴하고 내 데이터 지우기(비밀번호와 확인 문구, 의견 글 포함). 응답과 함께 로그아웃
 
 메일 서비스는 붙이지 않는다. 재설정 코드는 관리자가 화면에서 발급해 본인에게 직접 전한다. 코드는 해시만 저장하고,
 발급 기록(event_logs)에는 사람 번호도 이메일도 넣지 않는다. 비밀번호·코드는 응답·로그에 넣지 않는다(발급 응답의 코드만 예외).
@@ -311,12 +312,14 @@ def purge_account(
 ) -> PurgeResult:
     """계정과 딸린 데이터를 지우고(commit까지) 실물을 지운다. 탈퇴 화면과 scripts/delete_pilot_data.py가 같이 쓴다.
 
-    지표용 기록은 사람 번호만 비워 남는다(app/domain/services/account.py). 발급 기록처럼 사람 번호 없는 'account.deleted'를 남긴다.
+    지표용 기록은 사람 번호만 비워 남고, 의견 글은 지운다(app/domain/services/account.py). 발급 기록처럼 사람 번호 없는
+    'account.deleted'를 남긴다(구분과 지운 파일·의견 글 수만).
     """
     user = session.get(User, user_id)
     cohort = str(user.cohort) if user is not None else None
     rows = delete_account_rows(session, user_id)
-    log_event(session, "account.deleted", user_id=None, props={"cohort": cohort, "files": rows.files})
+    log_event(session, "account.deleted", user_id=None,
+              props={"cohort": cohort, "files": rows.files, "feedback": rows.feedback})
     session.commit()
     removed, failed, local_failed = _remove_stored(
         session, storage_dir, rows.storage_keys, user_id=user_id, lister=lister, deleter=deleter

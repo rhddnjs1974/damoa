@@ -10,7 +10,8 @@
 
 11/20 6번 묶음: 가입은 개인정보 처리 안내 동의(privacy_agreed)가 있어야 받는다. SIGNUP_CODE면 팀원, PILOT_SIGNUP_CODE면
 파일럿 참가자(cohort=pilot). 파일럿 참가자는 eClass 토큰을 넣지 않는다(외부 참가자는 eClass 연결 없이 참여, Instructure 정책).
-/api/auth/me는 privacy_required(지금 판 안내에 아직 동의하지 않음)를 준다. 비밀번호·탈퇴 등은 app/api/account.py.
+/api/auth/me는 privacy_required(지금 판 안내에 아직 동의하지 않음. 시연·시험 계정은 늘 false)를 준다. 비밀번호·탈퇴 등은
+app/api/account.py.
 
 토큰 원문은 응답·로그에 넣지 않는다. 쿠키는 HttpOnly, SameSite=Lax, 배포 서버에서는 Secure.
 """
@@ -41,24 +42,25 @@ from app.db import get_session
 from app.domain.models import ConnectionStatus, LmsConnection, User, utcnow
 from app.domain.models import UserCohort  # 11/20 6번 묶음: 사용자 구분
 from app.domain.services.auth import (
+    MIN_SIGNUP_CODE,
     AuthError,
     LoginThrottle,
     authenticate,
     make_session_token,
+    min_signup_code_chars,
     normalize_email,
     signup,
 )
 from app.domain.services.lms_sync import connection_problem
 from app.domain.services.metrics import log_event
 from app.domain.services.privacy import PRIVACY_VERSION, privacy_contact
-from app.domain.models import UserCohort
 from app.domain.services.token_box import encrypt_token
 from app.integrations.lms.base import LmsAuthError, LmsError
 
 router = APIRouter(tags=["auth"])
 throttle = LoginThrottle()  # 로그인: (IP, 이메일)마다 5번/분
 ip_throttle = LoginThrottle(limit=20)  # 로그인·가입: IP마다 20번/분(여러 이메일을 돌려 가며 시도하는 경우)
-MIN_SIGNUP_CODE = 12  # 배포 서버의 가입 코드 최소 길이(짧으면 맞혀 볼 수 있음)
+# 배포 서버의 가입 코드 최소 길이 MIN_SIGNUP_CODE는 app/domain/services/auth.py에 둔다(파일럿 현황 카드와 같은 규칙을 쓰게)
 
 MAX_TOKEN_CHARS = 500
 
@@ -159,13 +161,22 @@ def _me(user: User, connection: LmsConnection) -> MeOut:
         id=user.id, email=user.email, display_name=user.display_name, lms=_lms_out(connection),
         is_admin=is_admin(user),
         analytics=AnalyticsOut(consent=user.analytics_consent, api_key=analytics_key_for(user)),
-        cohort=str(user.cohort or UserCohort.TEAM), privacy_required=user.privacy_version != PRIVACY_VERSION,
+        cohort=str(user.cohort or UserCohort.TEAM), privacy_required=privacy_required(user),
     )
 
 
 # 시연(demo)·시험(test) 계정의 사용 통계는 보내지 않는다(11/20 6번 묶음). 받을 곳(키)을 주지 않으면 화면이 SDK를 불러오지도 않고
 # 동의 안내도 띄우지 않는다(시연 중에 안내가 뜨지 않게)
 NO_ANALYTICS_COHORTS = frozenset({UserCohort.DEMO, UserCohort.TEST})
+# 시연·시험 계정은 개인정보 동의 화면으로 막지 않는다(합성 데이터만 쓰는 계정. 시연 중에 동의 화면이 뜨지 않게)
+NO_PRIVACY_GATE_COHORTS = frozenset({UserCohort.DEMO, UserCohort.TEST})
+
+
+def privacy_required(user: User) -> bool:
+    """지금 판의 개인정보 안내에 아직 동의하지 않아 화면이 동의 화면으로 막아야 하는지."""
+    if user.cohort in NO_PRIVACY_GATE_COHORTS:
+        return False
+    return user.privacy_version != PRIVACY_VERSION
 
 
 def analytics_key_for(user: User) -> str | None:
@@ -203,7 +214,7 @@ def signup_route(
             display_name=body.display_name,
             code=body.signup_code,
             expected_code=settings.SIGNUP_CODE,
-            min_code_chars=MIN_SIGNUP_CODE if settings.is_production else 1,
+            min_code_chars=min_signup_code_chars(settings.is_production),
             pilot_code=settings.PILOT_SIGNUP_CODE,
             pilot_limit=settings.PILOT_SIGNUP_LIMIT,
             pilot_open=privacy_contact() is not None,
@@ -335,4 +346,4 @@ def delete_token(
     return _lms_out(connection)
 
 
-__all__ = ["router", "throttle", "get_current_user"]
+__all__ = ["MIN_SIGNUP_CODE", "router", "throttle", "get_current_user"]

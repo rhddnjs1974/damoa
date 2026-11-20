@@ -51,7 +51,7 @@ test('화면 하나가 예외를 내도 메뉴는 남고, 다른 화면으로 �
   await page.getByRole('link', { name: '설정' }).first().click()
   await expect(page).toHaveURL(/\/settings$/)
   await expect(alert).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: '설정' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '설정', exact: true })).toBeVisible()
 })
 
 test('서버에 닿지 못하거나 5xx 평문이 오면 한국어로 안내한다', async ({ page }) => {

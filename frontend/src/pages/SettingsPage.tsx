@@ -103,7 +103,8 @@ function SettingsPage({ me }: { me: Me }) {
         </p>
       </div>
       {isPilot(me) ? <PilotEclassNote /> : <TokenCard me={me} />}
-      <SyncPanel />
+      {/* 파일럿 참가자는 eClass를 연결하지 않으므로(토큰 저장 403) 동기화 칸과 '토큰을 먼저 넣어 주세요' 안내를 보이지 않는다 */}
+      {!isPilot(me) && <SyncPanel />}
       <SyncVerifyCard />
       <StorageCard />
       <AnalyticsCard me={me} />

@@ -7,7 +7,7 @@
 
 - 화면: `/privacy`(로그인 없이 열림, `frontend/src/pages/PrivacyPage.tsx`). 가입 화면의 동의 체크와 로그인 화면 아래에서 링크로 연다.
 - 서버 값: `GET /api/privacy`가 판 번호, 운영 주체, 문의 연락처(`PRIVACY_CONTACT`, 비면 null), 파일럿 데이터를 지우는 날, 사용 통계 받을 곳이 있는지를 준다(`backend/app/domain/services/privacy.py`).
-- 판 번호: `PRIVACY_VERSION = "2026-11-20"`. 화면에 보인다. **안내 본문(화면과 이 문서 2절)을 바꾸면 판 번호를 새 날짜로 올린다.** 올리면 모든 사용자가 다음 로그인 때 동의 화면을 다시 본다.
+- 판 번호: `PRIVACY_VERSION = "2026-11-20"`. 화면에 보인다. **안내 본문(화면과 이 문서 2절)을 바꾸면 판 번호를 새 날짜로 올린다.** 올리면 모든 사용자가 다음 로그인 때 동의 화면을 다시 본다. 판을 올리지 않고 고친 경우는 8절 변경 기록에 까닭과 함께 적는다.
 - 문의 연락처가 비어 있으면 화면에 '외부 참가자를 받기 전에 적습니다'라고 보이고, 파일럿 가입을 받지 않는다(3절).
 
 ## 2. 안내 본문(화면과 같은 내용)
@@ -20,29 +20,37 @@
 - 직접 올리거나 적은 것: 올린 파일과 뽑은 본문, 과목·주차 분류, 포트폴리오, 달력 일정, AI 결과물과 문제 풀이 기록.
 - PC 로컬 폴더(쓸 때만): 이름·경로·크기·수정 시각·지문·본문 앞부분을 후보 계산에 보내고 서버는 저장하지 않는다. 승인한 파일만 올린다(`docs/local-folder.md`).
 - 검색어와 결과 클릭(`search_events`).
-- AI에 보낸 자료: 고른 자료의 본문을 Claude API로 보낸다. 프롬프트·응답 원문은 기록하지 않고 기능·토큰 수·비용만(`ai_usage_logs`).
-- 의견 글, 요금 안내 반응(6번 묶음의 다른 갈래가 만드는 기능. 의견 글은 관리자가 읽음).
-- 사용 기록(`event_logs`, `classification_events`, `sync_runs`)과 로그인 쿠키 하나(`damoa_session`).
+- 자료 찾기 실험(참여할 때만, `search_tasks`): 서버가 내 파일 본문에서 고른 힌트 구절(30~80자)과 과목·주차, 결과와 걸린 시간(`search_events`의 실험 행). 힌트는 본인 화면에만 보이고 관리자 화면에는 수와 비율만. 과제 행은 탈퇴 때 CASCADE로 지운다. 파일을 하나씩 지우면 과제의 파일 연결이 풀리고(SET NULL), 힌트 구절은 다음 정리(`search_tasks.sweep`: 본인이 실험·검색·파일 열기를 할 때, 관리자가 실험 비교를 열 때) 때 비운다(7절).
+- AI에 보낸 자료: 무엇을 보내는지는 아래 '보내는 곳'. 프롬프트·응답 원문은 기록하지 않고 기능·토큰 수·비용만(`ai_usage_logs`).
+- 의견 글(`feedback`): 고른 종류와 직접 쓴 글, 자동으로 붙는 보낸 화면 경로(질의 문자열·`#` 뒤 없음)와 브라우저 이름·큰 판(`docs/feedback.md`). 관리자가 글 그대로 읽는다.
+- 요금 안내 반응(`event_logs`).
+- 사용 기록(`event_logs`, `classification_events`, `sync_runs`)과 로그인 쿠키 하나(`damoa_session`). `sync_runs`에는 동기화한 과목별 개수와 함께 과목·학기 이름, eClass 과목 번호, 오류 경로·문구가 들어간다(탈퇴·eClass 데이터 지우기 때 개수만 남김, 5절).
 
 **쓰는 곳**: 다모아 기능 제공, 캡스톤 평가 지표(관리자 화면에는 서비스 전체 합계만), 의견 글과 요금 반응은 다모아를 고치는 데.
 
-**보내는 곳**: Anthropic(미국, Claude API), Vercel(미국, 서버 `cle1` 클리블랜드와 Blob 파일 저장), Neon(미국 동부, DB), Amplitude(미국 회사, EU 지역 서버, 사용 통계에 동의한 경우에만). 서버·DB 지역은 `docs/deployment.md`.
+**보내는 곳**
+- Anthropic(미국, Claude API).
+  - AI 학습 도구: 고른 자료의 본문과 자료 이름, 과목 이름, 고른 범위의 eClass 주차 항목 이름(`app/domain/services/ai_tools.py` `generate`, 화면 `ToolPage.tsx`의 안내와 같음).
+  - AI로 과목 찾기(사용자가 누를 때만): 파일 본문 앞 3,000자(`SEND_CHARS`)와 과목 목록. 목록은 이번 학기 과목과 학기 없는 과목(직접 만든 과목)이고, 이번 학기를 정할 수 없으면 모든 과목이다. 과목마다 과목 이름, 학기 이름, 주차 항목(eClass 모듈) 이름을 넣는다. 과목 30개(`MAX_COURSES`), 과목마다 주차 항목 20개(`MAX_WEEK_LINES`), 항목 이름 80자까지. 파일 이름·다른 파일·사용자 정보는 보내지 않는다(`app/domain/services/classify_ai.py` `load_options`, `build_request`).
+  - 사람 검증 채점 스크립트(팀원만, 팀이 실행할 때만): `scripts/judge_ai_quality.py --yes`가 팀원이 검증 화면에서 채점한 AI 결과물 항목의 글과 그 결과물에 넣은 자료의 발췌를 보낸다. 검증 화면은 팀원만 쓰므로 파일럿 참가자의 자료는 들어가지 않는다.
+- Vercel(미국, 서버 `cle1` 클리블랜드와 Blob 파일 저장), Neon(미국 동부, DB), Amplitude(미국 회사, EU 지역 서버, 사용 통계에 동의한 경우에만). 서버·DB 지역은 `docs/deployment.md`.
 
 **보관과 지우기**
-- 파일럿 참가자 데이터는 2026-12-31에 모두 지운다(5절).
+- 파일럿 참가자의 계정과 데이터는 2026-12-31에 지운다(올린 파일·의견 글 포함, 5절). 지표용 기록은 탈퇴와 같이 사람 번호를 비워 남긴다.
 - 팀원 계정은 탈퇴할 때까지 둔다.
-- 탈퇴하면 계정, 올린 파일, 저장소 실물을 바로 지운다. 저장소 실물을 바로 못 지우면 하루 1회 고아 정리가 지운다.
-- 지표용 기록은 사람 번호를 비워 남기고, 검색어는 함께 비운다.
+- 탈퇴하면 계정, 올린 파일, 저장소 실물, 의견 글, 자료 찾기 실험 과제(힌트 포함)를 바로 지운다. 저장소 실물을 바로 못 지우면 하루 1회 고아 정리가 지운다.
+- 지표용 기록은 사람 번호를 비워 남긴다. 검색어와 고른 검색 조건은 비우고 가입 구분과 실험 표시만 남긴다. 동기화 기록은 이름·번호를 지우고 개수만 남긴다.
+- Amplitude로 이미 보낸 사용 통계는 다모아가 지우지 못한다. Amplitude의 보관 정책을 따른다.
 - 지운 데이터도 Neon의 복구용 기록에는 Neon이 정한 기간 동안 남을 수 있다.
 - 포트폴리오에서 공개로 켠 항목은 공개 주소를 아는 누구나 본다.
 
-**할 수 있는 것**: 화면에서 보기·고치기, 파일 하나씩 지우기(설정의 저장 공간), eClass 데이터만 지우기, 탈퇴, 사용 통계 철회, 비밀번호 재설정(관리자에게 코드), 문의.
+**할 수 있는 것**: 화면에서 보기·고치기, 파일 하나씩 지우기(설정의 저장 공간), eClass 데이터만 지우기(동기화 기록은 개수만 남기고, eClass 제출물에서 고른 실험 힌트도 지움), 탈퇴, 사용 통계 철회, 비밀번호 재설정(관리자에게 코드), 문의.
 
 ## 3. 가입과 동의
 
 - 가입 화면에 '개인정보 처리 안내를 읽었고 동의합니다(필수)' 체크. 서버는 `privacy_agreed`가 없으면 400. 가입하면 `users.privacy_agreed_at`, `users.privacy_version`을 남긴다.
 - 기존 사용자(동의 기록 없음)와 판이 바뀐 사용자: `GET /api/auth/me`의 `privacy_required`가 true면 화면이 동의 화면(`PrivacyGate`)으로 막는다. '동의하고 계속'은 `PUT /api/auth/privacy {version}`(화면이 보여 준 판이 지금 판과 다르면 409), 아니면 '로그아웃'만 할 수 있다. 동의하면 `event_logs`에 `privacy.agreed`. 서버 API 자체는 동의 전에도 막지 않는다(화면만 막음).
-- 가입 코드 두 개(같은 입력칸): `SIGNUP_CODE`면 팀원(`cohort=team`), `PILOT_SIGNUP_CODE`면 파일럿 참가자(`cohort=pilot`). 두 값이 같으면 팀원으로 본다. 배포 서버는 둘 다 12자 이상만 받는다.
+- 가입 코드 두 개(같은 입력칸): `SIGNUP_CODE`면 팀원(`cohort=team`), `PILOT_SIGNUP_CODE`면 파일럿 참가자(`cohort=pilot`). 두 값이 같으면 팀원으로 본다. 배포 서버는 둘 다 12자 이상만 받는다(`MIN_SIGNUP_CODE`). 이 규칙은 `app/domain/services/auth.py`의 `code_usable`·`pilot_code_problem`·`min_signup_code_chars` 한 곳에 있고, 관리자 지표 화면의 파일럿 현황 카드('가입 받는 중' 여부와 까닭)도 같은 함수를 쓴다.
 - 파일럿 가입은 `PRIVACY_CONTACT`가 비어 있으면 거절하고("참가자 가입을 받지 않습니다"), 파일럿 참가자 수가 `PILOT_SIGNUP_LIMIT`(기본 30, 정한 값)에 닿으면 거절한다("참가자 자리가 다 찼습니다"). 상한 확인과 행 넣기는 잠금 안에서 한다(PostgreSQL advisory lock 72017161, SQLite는 쓰기 잠금). 탈퇴하면 자리가 다시 난다.
 
 ## 4. 비밀번호
@@ -60,31 +68,35 @@
 
 `POST /api/account/delete {password, confirm}`. 비밀번호와 확인 문구 '탈퇴'가 맞아야 한다. 순서(`backend/app/api/account.py` `purge_account`, `backend/app/domain/services/account.py`):
 
-1. 지표용 기록(`sync_runs`, `classification_events`, `search_events`, `ai_usage_logs`, `event_logs`)의 `user_id`를 비운다. 검색 기록은 `query`를 빈 글자, `filters`를 빈 값으로 바꾼다. 외래키도 SET NULL이라(마이그레이션 `d2e3f4a5b6c7`) 직접 비우지 않아도 남지만, 외래키 설정과 상관없이 남도록 먼저 비운다.
-2. `users` 행을 지운다. 나머지 본인 데이터는 외래키 CASCADE로 함께 지워진다(`docs/data-model.md` 4.1).
-3. `event_logs`에 `account.deleted`(사람 번호 없이, props `cohort`·`files`)를 남기고 저장한다.
-4. Blob 실물: `u/<내 id>/` 아래 실물 목록을 읽어(`list_blobs`, 등록하지 않은 실물 포함) 지운다(`delete_blob`). 다른 행이 쓰는 경로는 지우지 않는다. 실패하면 기록만 남기고, 하루 1회 고아 정리(`sweep_orphan_blobs`, `app/api/cron.py`)가 행이 없는 `u/<id>/` 실물을 2시간 지난 것부터 지운다(탈퇴 경로도 걸린다는 것을 `tests/test_account.py`가 확인).
-5. 내 PC 저장 실물: 같은 내용을 여러 사용자가 한 실물로 쓰므로, files 쓰기 잠금 안에서 다른 행이 쓰지 않는 것만 지운다(`app/api/files.py` `_remove_local`).
-6. 응답에서 로그인 쿠키를 지우고 `Clear-Site-Data: "cache"`. 화면은 로그인 화면으로 돌아가 '탈퇴했습니다'를 보인다.
+1. 검색 기록(`search_events`): `query`를 빈 글자로 바꾸고, `filters`는 허용 목록(`EXPERIMENT_FILTER_KEYS`: `task`·`position`·`cohort`·`outcome`·`observed`·`batch`, 탐색 실험 지표가 쓰는 키)만 남긴다. 사용자가 고른 검색 조건(`kind`·`term_id` 등)은 지운다. `cohort`가 없는 행에는 지금의 `users.cohort`를 적어 사람 번호가 빈 뒤에도 '파일럿만' 범위로 가른다. 관리자가 넣은 구글 드라이브 관찰 행은 관찰한 참가자 구분이 이미 있어 그대로 둔다.
+2. 동기화 기록(`sync_runs`): `details`는 개수·범위·단계 칸만 남기고(`current_term` 학기 이름 뺌), 과목 줄은 개수 칸과 `access_restricted`만 남긴다. `errors`는 `stage`·`error`·`status_code`만. eClass 과목 번호는 실행 안에서만 통하는 익명 키(`anon-1`…)로 바꿔 `verified_details`와 같이 바꾸므로 과목별 일치율은 그대로 낸다(`count_only_sync_run`). M1 개수 칸(`course_count`·`assignment_count`·`verified_*`)은 건드리지 않는다.
+3. 의견 글(`feedback`): 그 사람의 행을 지운다.
+4. 지표용 기록(`sync_runs`, `classification_events`, `search_events`, `ai_usage_logs`, `event_logs`)의 `user_id`를 비운다. 외래키도 SET NULL이라(마이그레이션 `d2e3f4a5b6c7`) 직접 비우지 않아도 남지만, 외래키 설정과 상관없이 남도록 먼저 비운다.
+5. `users` 행을 지운다. 나머지 본인 데이터(자료 찾기 실험 과제 포함)는 외래키 CASCADE로 함께 지워진다(`docs/data-model.md` 4.1).
+6. `event_logs`에 `account.deleted`(사람 번호 없이, props `cohort`·`files`·`feedback` 지운 수)를 남기고 저장한다.
+7. Blob 실물: `u/<내 id>/` 아래 실물 목록을 읽어(`list_blobs`, 등록하지 않은 실물 포함) 지운다(`delete_blob`). 다른 행이 쓰는 경로는 지우지 않는다. 실패하면 기록만 남기고, 하루 1회 고아 정리(`sweep_orphan_blobs`, `app/api/cron.py`)가 행이 없는 `u/<id>/` 실물을 2시간 지난 것부터 지운다(탈퇴 경로도 걸린다는 것을 `tests/test_account.py`가 확인).
+8. 내 PC 저장 실물: 같은 내용을 여러 사용자가 한 실물로 쓰므로, files 쓰기 잠금 안에서 다른 행이 쓰지 않는 것만 지운다(`app/api/files.py` `_remove_local`).
+9. 응답에서 로그인 쿠키를 지우고 `Clear-Site-Data: "cache"`. 화면은 로그인 화면으로 돌아가 '탈퇴했습니다'를 보인다.
 
 ### eClass에서 가져온 데이터만 지우기(설정)
 
 `GET /api/account/eclass-data`로 개수를 보이고 확인을 받은 뒤 `DELETE /api/account/eclass-data`. 동기화가 도는 중이면 409.
 
 - 지우는 것: eClass 연결 행(저장한 토큰 포함), `source=canvas`인 학기·과목(과목에 딸린 주차·항목·과제·제출물·제출물 연결·과목 관계는 CASCADE), `source=canvas`인 파일(제출물 첨부), `source=canvas`인 달력 일정.
+- 함께 비우는 것: 내 동기화 기록(`sync_runs`)의 이름·번호(탈퇴 2단계와 같은 `count_only_sync_run`. 행과 사람 번호, 개수는 남음), 지우는 eClass 제출물을 가리키던 자료 찾기 실험 과제의 힌트 구절과 주차(`search_tasks.hint`·`week_no`. 과제 행은 남고 파일 연결은 SET NULL로 풀려 진행 중이던 과제는 다음 정리 때 취소됨).
 - 남는 것: 내가 올린 파일. 지운 과목에 있던 파일은 `course_id`·`week_no`·`module_item_id`를, 지운 학기에 있던 파일은 `term_id`를 비운다(과목 없는 파일이 됨). 내가 넣은 달력 일정과 프로젝트는 과목 연결만 풀린다(외래키 SET NULL). 지표용 기록도 남는다.
 - AI 결과물은 과목 또는 프로젝트 중 하나에 속해야 해서, 과목에만 속한 결과물은 과목과 함께 지워진다(확인 화면에 개수를 보임). 프로젝트에도 속한 결과물은 과목 연결만 풀어 남긴다.
 - 다시 쓰려면 토큰을 새로 넣고 동기화한다(eClass 쪽 데이터는 그대로).
 
 ### 파일럿 데이터 지우기(12/31)
 
-`scripts/delete_pilot_data.py`가 `cohort=pilot`인 계정을 탈퇴와 같은 함수(`purge_account`)로 하나씩 지운다.
+`scripts/delete_pilot_data.py`가 `cohort=pilot`인 계정을 탈퇴와 같은 함수(`purge_account`)로 하나씩 지운다(그 사람의 의견 글 포함). 그다음 먼저 탈퇴해 사람 번호가 이미 빈 파일럿 의견 글(`feedback.cohort=pilot`, `user_id` 없음)도 지운다.
 
 12/31 실행 순서(최재원):
 1. 운영 DB 주소(`DATABASE_URL`)와 Blob 읽기·쓰기 토큰(`BLOB_READ_WRITE_TOKEN`)을 이 PC의 환경변수로 넣는다(값은 출력하지 않는다). 토큰이 없으면 DB만 지우고 남은 Blob 실물은 배포 서버의 하루 1회 정리가 지운다.
-2. 미리보기: `backend\.venv\Scripts\python.exe scripts\delete_pilot_data.py` → "파일럿 참가자 N명, 그 사람들의 파일 M개"(이메일·이름은 출력하지 않음).
+2. 미리보기: `backend\.venv\Scripts\python.exe scripts\delete_pilot_data.py` → "파일럿 참가자 N명, 그 사람들의 파일 M개, 지울 의견 글 K개"(이메일·이름·글은 출력하지 않음).
 3. 수가 맞으면 지우기: `backend\.venv\Scripts\python.exe scripts\delete_pilot_data.py --yes`.
-4. 다시 미리보기를 돌려 0명인지 본다. 지표 화면의 '파일럿만' 범위 수치는 사람 번호가 빈 기록이라 이후 cohort로 가를 수 없게 된다(필요한 수치는 지우기 전에 기록해 둔다).
+4. 다시 미리보기를 돌려 0명, 의견 글 0개인지 본다. 지우고 나면 지표 화면의 '파일럿만' 범위 수치 중 `users.cohort`로 가르는 것(사용 기록, AI 비용, 분류, 동기화)은 사람 번호가 빈 기록이라 cohort로 가를 수 없게 되고, 의견 수는 글을 지웠으므로 0이 된다. 검색·탐색 실험 기록은 `filters.cohort` 사본으로 계속 가른다. 필요한 수치는 지우기 전에 기록해 둔다.
 5. 새 파일럿을 받지 않으려면 배포 설정의 `PILOT_SIGNUP_CODE`를 지운다.
 
 ## 6. 설정 값
@@ -102,4 +114,17 @@
 - 동의 화면은 화면에서만 막는다. API를 직접 부르면 동의 전에도 쓸 수 있다(기존 시험과 다른 갈래의 시험이 동의 없는 사용자로 API를 부르기 때문).
 - 시도 상한 중 시간·분 단위 상한은 서버 인스턴스마다 따로 센다(`LoginThrottle`과 같은 한계). 코드 하나당 5번 상한은 DB에서 센다.
 - Blob 실물 지우기가 실패하면 하루 1회 정리까지 실물이 남는다. 정리는 2시간 지난 실물만 지운다.
-- 탈퇴해도 `sync_runs.details`·`errors`에는 동기화한 과목의 이름·LMS 번호가 사람 번호 없이 남는다(M1 측정 기록).
+- 파일을 설정의 저장 공간에서 하나씩 지우면 그 파일을 가리키던 자료 찾기 실험 과제의 힌트 구절은 바로 지우지 않고 다음 정리(`search_tasks.sweep`) 때 비운다. 그 사이에는 본인 화면의 끝난 과제 목록에만 보인다. eClass 데이터만 지우기와 탈퇴는 바로 지운다.
+- Amplitude로 이미 보낸 사용 통계는 다모아가 지우지 못한다(Amplitude 보관 정책).
+- 의견 글을 하나씩 지우는 화면은 없다. 탈퇴하거나 12/31 파일럿 삭제 때 지운다.
+- 시연(`demo`)·시험(`test`) 계정은 동의 화면으로 막지 않는다(`GET /api/auth/me`의 `privacy_required`가 늘 false). 합성 데이터만 쓰는 계정이고, 시연 중에 동의 화면이 뜨지 않게 하려는 것이다.
+
+## 8. 변경 기록
+
+- 2026-11-20(판 `2026-11-20` 처음): 6번 묶음에서 만듦.
+- 2026-11-20(판 번호 그대로): 같은 날 검토에서 안내가 실제와 다른 곳을 찾아 고쳤다. 아직 외부 참가자가 없고 같은 날 고친 것이라 판 번호를 올리지 않았다(올리면 팀원 모두가 동의 화면을 다시 봄). 고친 것:
+  - 의견 글: 탈퇴·파일럿 삭제 때 지우도록 바꾸고, 경로·브라우저 자동 첨부를 적음.
+  - 동기화 기록: 탈퇴·eClass 데이터 지우기 때 이름·번호를 지우고 개수만 남기도록 바꾸고 그렇게 적음.
+  - 검색 기록: 탈퇴 때 실험 표시와 가입 구분은 남기고 검색어·고른 조건만 지우도록 바꿈(전에는 실험 기록까지 지워 지표에서 빠짐).
+  - Amplitude로 이미 보낸 기록은 다모아가 지우지 못한다는 것, AI 학습 도구와 AI로 과목 찾기가 보내는 것, 사람 검증 채점 스크립트가 보내는 것, 자료 찾기 실험 힌트 보관을 적음.
+  - 시연·시험 계정은 동의 화면으로 막지 않음.

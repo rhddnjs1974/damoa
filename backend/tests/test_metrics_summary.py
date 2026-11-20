@@ -127,7 +127,8 @@ def world(session: Session, user: User) -> dict[str, User]:
     search(a, D, 5)  # 묶음 없음, 끝 기록 없음(떠남)
     search(a, D, 4, click=4, end_after=7)  # 묶음 없음, 찾음 7초
     search(b, D, 1, key="k1", click=12, end_after=60)  # 다른 사람의 같은 session_key는 다른 시도
-    search(b, D, 2, click=2, end_after=9, tag="m3-gdrive")  # 실험 측정
+    search(b, D, 2, click=2, end_after=9, tag="m3-gdrive")  # 탐색 실험 관찰값: 요약 표에서 빠진다(M3 실험 비교에서만)
+    search(b, D, 0, key="m3-task-x", tag="m3-task")  # 탐색 실험 과제 시작 행(검색어 빈칸, 0건): 요약 표에서 빠진다
     search(a, NOW - timedelta(days=30), 0)  # 기간 밖
 
     # ---- M4 ----
@@ -177,9 +178,10 @@ def test_classification_empty_rates_are_none(session: Session, user: User) -> No
 
 def test_search_attempts_success_time_zero_results_and_ranks(session: Session, world: dict[str, User]) -> None:
     s = service_summary(session, 7, now=NOW)
-    assert (s.search_rows, s.search_users) == (7, 2)
-    usual, gdrive = s.search_groups
-    assert usual.tag is None and gdrive.tag == "m3-gdrive"
+    assert (s.search_rows, s.search_users) == (6, 2)
+    # 11/20: 탐색 실험 기록(m3-task·m3-gdrive)은 요약 표에 넣지 않는다
+    (usual,) = s.search_groups
+    assert usual.tag is None
     # 시도: a의 k1, 묶음 없는 3행, b의 k1 = 5. 성공: a의 k1, 7초 행, b의 k1
     assert (usual.attempts, usual.successes, usual.rows, usual.users) == (5, 3, 6, 2)
     assert usual.success_rate == pytest.approx(0.6)
@@ -188,7 +190,6 @@ def test_search_attempts_success_time_zero_results_and_ranks(session: Session, w
     assert usual.median_ms == 18500 and usual.mean_ms == pytest.approx(25000)  # 30000 3000 7000 60000
     assert usual.success_median_ms == 30000 and usual.success_mean_ms == pytest.approx(97000 / 3)
     assert {r.rank: r.clicks for r in usual.ranks} == {"1": 1, "2": 0, "3": 0, "4-5": 1, "6-10": 0, "11+": 1}
-    assert (gdrive.attempts, gdrive.successes, gdrive.median_ms) == (1, 1, 9000)
 
 
 def test_search_without_usual_rows_still_has_a_usual_group(session: Session, user: User) -> None:
@@ -260,7 +261,7 @@ def test_scope_is_pilot_or_all(session: Session, world: dict[str, User]) -> None
     session.commit()
     s = service_summary(session, 7, scope="pilot", now=NOW)
     assert (s.classification.total.files, s.classification.total.users) == (1, 1)
-    assert (s.search_rows, s.search_users) == (2, 1)
+    assert (s.search_rows, s.search_users) == (1, 1)  # b의 평소 검색 한 행(실험 기록 둘은 빠짐)
     p = s.cost_period
     assert p.cost_usd == pytest.approx(0.012) and p.calls == 3  # 실제 지출 전체
     assert (p.scope_calls, p.ai_users, p.active_users) == (1, 1, 1)

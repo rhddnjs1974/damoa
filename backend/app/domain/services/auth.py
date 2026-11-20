@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 from app.domain.models import User, UserCohort, utcnow
 
 __all__ = [
+    "MIN_SIGNUP_CODE",
     "RESERVED_DISPLAY_NAMES",
     "RESET_CODE_ATTEMPTS",
     "RESET_CODE_CHARS",
@@ -43,6 +44,9 @@ __all__ = [
     "LoginThrottle",
     "change_password",
     "check_new_password",
+    "code_usable",
+    "min_signup_code_chars",
+    "pilot_code_problem",
     "issue_reset_code",
     "reset_with_code",
     "is_reserved_display_name",
@@ -57,6 +61,7 @@ __all__ = [
 
 MIN_PASSWORD = 8
 MAX_PASSWORD = 200
+MIN_SIGNUP_CODE = 12  # 배포 서버의 가입 코드 최소 길이(짧으면 맞혀 볼 수 있음)
 _EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{1,63}$")
 # scrypt 매개변수(OWASP 권장 최소값 근처). 바꿔도 예전 해시는 저장된 값으로 검사한다
 _N, _R, _P = 2**14, 8, 1
@@ -113,14 +118,35 @@ def _dummy_hash() -> str:
     return hash_password(secrets.token_urlsafe(16))
 
 
-def _code_usable(expected: str | None, min_chars: int) -> bool:
+def min_signup_code_chars(is_production: bool) -> int:
+    """가입 코드 최소 길이. 배포 서버는 MIN_SIGNUP_CODE, 내 PC 개발 서버는 1(가입 API와 파일럿 현황 카드가 같이 쓴다)."""
+    return MIN_SIGNUP_CODE if is_production else 1
+
+
+def code_usable(expected: str | None, min_chars: int) -> bool:
+    """설정한 가입 코드를 쓸 수 있는지(비었거나 min_chars보다 짧으면 없는 코드로 본다)."""
     return bool(expected) and len((expected or "").strip()) >= min_chars
 
 
 def _code_matches(code: str, expected: str | None, min_chars: int) -> bool:
-    if not _code_usable(expected, min_chars):
+    if not code_usable(expected, min_chars):
         return False
     return hmac.compare_digest((code or "").strip().encode(), (expected or "").strip().encode())
+
+
+def pilot_code_problem(pilot_code: str | None, team_code: str | None, min_chars: int) -> str | None:
+    """파일럿 가입 코드로 파일럿 참가자가 될 수 없는 까닭. 될 수 있으면 None.
+
+    signup과 파일럿 현황 카드(pilot_status.signup_state)가 같이 쓰는 규칙이다. 코드가 없거나 짧으면 쓸 수 없고,
+    팀원 코드와 같으면 그 코드로 가입한 사람은 팀원(cohort=team)이 된다.
+    """
+    if not (pilot_code or "").strip():
+        return "파일럿 가입 코드(PILOT_SIGNUP_CODE)가 없습니다"
+    if not code_usable(pilot_code, min_chars):
+        return f"파일럿 가입 코드가 {min_chars}자보다 짧아 이 서버에서는 쓸 수 없습니다"
+    if _code_matches(pilot_code or "", team_code, min_chars):
+        return "파일럿 가입 코드가 팀원 가입 코드(SIGNUP_CODE)와 같아 그 코드로 가입하면 팀원이 됩니다"
+    return None
 
 
 _PILOT_SIGNUP_LOCK = 72_017_161  # 파일럿 가입 상한 확인과 행 넣기를 하나씩(PostgreSQL advisory lock 번호)
@@ -164,8 +190,11 @@ def signup(
     privacy_version: 가입 화면에서 동의한 개인정보 안내 판(함께 동의 시각을 남긴다).
     """
     team_ok = _code_matches(code, expected_code, min_code_chars)
-    pilot_ok = _code_matches(code, pilot_code, min_code_chars)
-    if not _code_usable(expected_code, min_code_chars) and not _code_usable(pilot_code, min_code_chars):
+    # 팀원 코드와 같은 파일럿 코드는 파일럿 코드로 치지 않는다(같으면 팀원, pilot_code_problem)
+    pilot_ok = pilot_code_problem(pilot_code, expected_code, min_code_chars) is None and _code_matches(
+        code, pilot_code, min_code_chars
+    )
+    if not code_usable(expected_code, min_code_chars) and not code_usable(pilot_code, min_code_chars):
         raise AuthError("지금은 가입을 받지 않습니다(관리자가 가입 코드를 정하지 않았거나 너무 짧음)")
     if not team_ok and not pilot_ok:
         raise AuthError("가입 코드가 맞지 않습니다")

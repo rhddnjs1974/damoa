@@ -9,7 +9,10 @@
   시간 초과: 시작부터 TASK_LIMIT(10분, 정한 값)이 지남. 시간 초과는 다음에 상태를 읽을 때 마감 시각으로 기록한다.
 - 지표 기록: 과제를 시작하면 search_events에 시작 행(검색어 빈칸, filters.task='start')을 만들고, 끝나면 그 행을
   finish_search로 채운다(성공은 '찾을 자료(target)를 열었는가'). 과제 동안의 검색(app/api/search.py)은 같은
-  session_key·experiment_tag·target으로 묶여 한 찾기 시도가 된다.
+  session_key·experiment_tag·target으로 묶여 한 찾기 시도가 된다. 과제가 끝나면 아직 누르지 않은 그 검색 행도 같은
+  끝 시각에 '누르지 않음'으로 닫는다. 그래서 포기·시간 초과 뒤 화면에 남은 결과에서 정답을 눌러도(검색 결과 클릭은 끝난
+  행을 다시 채우지 않음) 성공으로 바뀌지 않는다. 한 번 끝난 시작 행은 다시 채우지 않는다.
+- 찾을 파일이 지워져 취소된 과제는 시작 행을 지우고(지표에서 뺌) 힌트(그 파일 본문 속 구절)도 비운다.
 
 구글 드라이브 비교(experiment_tag='m3-gdrive')
 - 관찰자(관리자)가 잰 값(과제마다 성공 여부와 걸린 초)을 넣는다. 사람 이름 없이, 참가자 구분(파일럿·팀)만.
@@ -51,7 +54,7 @@ FRESH_FOR = timedelta(days=1)  # 이보다 최근에 올린 파일은 뒤로 미
 HINT_MIN = 30
 HINT_MAX = 80
 WRAP_MIN = 20  # 이보다 짧고 문장 부호로 끝나지 않는 줄은 제목·목록으로 보고 다음 줄과 잇지 않는다
-MAX_TEXT_TRIES = 40  # 힌트를 만들려고 본문을 읽어 볼 파일 수 상한
+MAX_TEXT_TRIES = 200  # 힌트를 만들려고 본문을 읽어 볼 파일 수 상한(11/20 e2e: 40이면 구절 없는 파일이 많은 계정에서 과제를 못 만듦)
 TEXT_READ_CHARS = 20_000  # 파일 하나에서 구절을 찾을 때 읽는 앞부분 길이
 GDRIVE_MAX_TASKS = 20  # 한 번에 넣는 과제 수 상한
 GDRIVE_MAX_SECONDS = 3600
@@ -210,9 +213,28 @@ def _begin(session: Session, task: SearchTask, user: User, now: datetime) -> Non
     task.search_event_id = event.id
 
 
+def _close_searches(session: Session, task: SearchTask, ended_at: datetime) -> None:
+    """과제 동안의 검색 가운데 아직 누르지 않은 행을 과제 끝 시각에 '누르지 않음'으로 닫는다.
+    검색 결과 클릭(app/api/search.py click_result)은 끝난 행을 다시 채우지 않으므로, 과제가 끝난 뒤 누른 정답이
+    그 검색을 성공으로 바꾸지 못한다."""
+    rows = session.scalars(
+        sa.select(SearchEvent).where(
+            SearchEvent.session_key == task.session_key, SearchEvent.experiment_tag == TASK_TAG,
+            SearchEvent.ended_at.is_(None),
+        )
+    ).all()
+    for row in rows:
+        if row.id != task.search_event_id:  # 시작 행은 _finish가 과제 결과로 채운다
+            finish_search(session, row, ended_at=max(ended_at, row.started_at))
+
+
 def _finish(session: Session, task: SearchTask, status: SearchTaskStatus, ended_at: datetime) -> None:
     task.status = status
     task.ended_at = ended_at
+    if status == SearchTaskStatus.CANCELLED and task.file_id is None:
+        task.hint = ""  # 찾을 파일이 지워졌으니 그 본문에서 뽑은 구절도 남기지 않는다
+    if task.session_key and status != SearchTaskStatus.CANCELLED:
+        _close_searches(session, task, ended_at)
     event = session.get(SearchEvent, task.search_event_id) if task.search_event_id else None
     if event is None:
         return
@@ -229,7 +251,8 @@ def _finish(session: Session, task: SearchTask, status: SearchTaskStatus, ended_
 
 
 def sweep(session: Session, user_id: uuid.UUID | None = None, now: datetime | None = None) -> int:
-    """마감이 지난 과제는 시간 초과(끝 시각 = 마감), 찾을 파일이 지워진 과제는 취소. user_id가 없으면 모든 사용자."""
+    """마감이 지난 과제는 시간 초과(끝 시각 = 마감), 찾을 파일이 지워진 과제는 취소하고 힌트를 비운다.
+    user_id가 없으면 모든 사용자. 바꾼 과제 수."""
     now = now or utcnow()
     query = sa.select(SearchTask).where(SearchTask.status.in_(_OPEN))
     if user_id is not None:
@@ -242,6 +265,13 @@ def sweep(session: Session, user_id: uuid.UUID | None = None, now: datetime | No
         elif task.status == SearchTaskStatus.ACTIVE and task.deadline_at is not None and task.deadline_at <= now:
             _finish(session, task, SearchTaskStatus.TIMEOUT, task.deadline_at)
             changed += 1
+    # 이미 끝난 과제도 찾을 파일이 지워졌으면 그 본문에서 뽑은 힌트를 남기지 않는다
+    stale = sa.select(SearchTask).where(SearchTask.file_id.is_(None), SearchTask.hint != "")
+    if user_id is not None:
+        stale = stale.where(SearchTask.user_id == user_id)
+    for task in session.scalars(stale).all():
+        task.hint = ""
+        changed += 1
     if changed:
         session.flush()
     return changed

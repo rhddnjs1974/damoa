@@ -1,6 +1,7 @@
 """확신 낮은 파일만 AI로 과목 찾기 API(11/20 6번 묶음, 계획 후보 23). 설명은 docs/classification.md 'AI 단계'.
 
-GET  /api/classify-ai/status          켜져 있는지, 모델, 오늘 쓴 횟수(하루 상한은 AI 도구와 따로), 막힌 까닭, 보내는 글자 수
+GET  /api/classify-ai/status          켜져 있는지, 모델, 오늘 쓴 횟수(하루 상한은 AI 도구와 따로), 막힌 까닭, 보내는 글자 수,
+                                      고를 과목 수(0이면 화면이 버튼 대신 '과목이 없어 쓸 수 없습니다'를 보인다)
 POST /api/files/{file_id}/ai-suggest  본문 앞부분과 이번 학기 과목·주차 목록을 Claude에 보내 제안 하나(파일 자리는 바꾸지 않음)
 GET  /api/metrics/classify-ai         관리자만: 호출·비용, 제안을 받은 파일의 확정 결과(전후 수정률), 근거 확인 비율(합계만)
 
@@ -27,6 +28,7 @@ from app.domain.models import File, User
 from app.domain.services.classify_ai import (
     SEND_CHARS,
     ClassifyAiError,
+    option_count,
     ai_classify_metric,
     blocked_reason,
     classify_quota,
@@ -66,6 +68,7 @@ class StatusOut(BaseModel):
     used_today: int
     blocked_reason: str | None
     send_chars: int
+    courses: int  # AI에 보일 과목 수(이번 학기 과목과 학기 없는 과목, 상한 30). 0이면 쓸 수 없다
 
 
 @router.get("/classify-ai/status", response_model=StatusOut)
@@ -75,7 +78,7 @@ def classify_ai_status(session: Session = Depends(get_session), user: User = Dep
                        monthly_budget_usd=settings.AI_MONTHLY_BUDGET_USD, reserve_usd=demo_reserve_for(session, user))
     return StatusOut(enabled=client is not None, model=getattr(client, "model", None), daily_limit=q.daily_limit,
                      used_today=q.used_today, blocked_reason=None if client is None else blocked_reason(q),
-                     send_chars=SEND_CHARS)
+                     send_chars=SEND_CHARS, courses=option_count(session, user))
 
 
 class SuggestOut(BaseModel):

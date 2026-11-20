@@ -157,7 +157,10 @@ def _active_user_ids(session: Session, start: datetime, end: datetime, scope: st
                                             sa.or_(AiUsageLog.error.is_(None), AiUsageLog.error != "reserved"),
                                             in_scope(AiUsageLog.user_id, scope)),
         sa.select(SearchEvent.user_id).where(SearchEvent.started_at >= start, SearchEvent.started_at < end,
-                                             in_scope(SearchEvent.user_id, scope)),
+                                             in_scope(SearchEvent.user_id, scope),
+                                             # 관리자가 넣은 구글 드라이브 관찰값은 그 관리자의 사용이 아니다(11/20 검토)
+                                             sa.or_(SearchEvent.experiment_tag.is_(None),
+                                                    SearchEvent.experiment_tag != "m3-gdrive")),
         sa.select(QuizAttempt.user_id).where(QuizAttempt.created_at >= start, QuizAttempt.created_at < end,
                                              in_scope(QuizAttempt.user_id, scope)),
         sa.select(ClassificationEvent.user_id).where(ClassificationEvent.created_at >= start,

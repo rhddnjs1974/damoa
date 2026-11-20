@@ -6,11 +6,15 @@
 - 평소 검색(태그 없음): service_metrics.search_metric과 같은 '찾기 시도'((사용자, session_key) 묶음). 시도 안에 성공한
   검색이 하나라도 있으면 성공, 걸린 시간은 첫 시작~마지막 끝. 끝 기록이 없는 시도는 실패이고 시간은 모른다.
 - m3-task: 과제 하나 = 한 시도. 과제 시작 행(filters.task='start')을 센다. 성공은 그 파일을 열었는가
-  (또는 같은 과제 동안의 검색에서 그 파일을 누름). 걸린 시간은 시작~끝(시간 초과는 10분). 아직 진행 중인 과제는 뺀다.
+  (또는 같은 과제 동안의 검색에서 그 파일을 누름). 과제가 끝난 뒤(포기·시간 초과 뒤) 남은 검색 결과에서 정답을 눌러도
+  성공으로 세지 않는다: 검색 행의 끝 시각이 과제의 끝 시각(정리 전 시간 초과는 마감 시각)보다 늦으면 뺀다.
+  걸린 시간은 시작~끝(시간 초과는 10분). 아직 진행 중인 과제는 뺀다.
 - m3-gdrive: 관찰자가 넣은 과제 하나 = 한 시도. 걸린 시간은 넣은 초.
 - 기간: 시도의 시작 시각이 기간(period_bounds, 오늘 포함 한국 날짜 N일) 안이면 넣는다.
-- 범위 scope: pilot(기본) = 파일럿 참가자만, all = 모두. m3-task 시작 행과 m3-gdrive 행은 기록할 때 남긴
-  filters.cohort로, 평소 검색은 지금의 users.cohort로 가른다.
+- 범위 scope: 다른 지표와 같은 규칙(metric_scope). pilot(기본) = 파일럿 참가자만, all = 팀원과 파일럿 참가자.
+  시연(demo)·시험(test)은 어느 범위에서도 뺀다. m3-task 시작 행과 m3-gdrive 행은 기록할 때 남긴 filters.cohort로,
+  평소 검색은 filters.cohort 사본이 있으면 그것으로(탈퇴 때 account.py가 적어 둔다), 없으면 지금의 users.cohort로 가른다.
+  사람 번호도 사본도 없는 행은 뺀다.
 """
 
 from __future__ import annotations
@@ -24,11 +28,12 @@ from datetime import datetime
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from app.domain.models import SearchEvent, User, UserCohort, utcnow
+from app.domain.models import SearchEvent, User, utcnow
+from app.domain.services.metric_scope import SCOPES, cohort_in_scope
 from app.domain.services.search_tasks import GDRIVE_TAG, TASK_LIMIT, TASK_TAG, sweep
 from app.domain.services.service_metrics import period_bounds
 
-EXPERIMENT_SCOPES = ("pilot", "all")
+EXPERIMENT_SCOPES = SCOPES
 USUAL = "usual"  # 태그 없는 평소 검색
 GROUP_ORDER = (USUAL, TASK_TAG, GDRIVE_TAG)
 KEY_CHUNK = 500
@@ -87,7 +92,7 @@ def _cohort_of(event: SearchEvent, cohorts: dict[uuid.UUID, str]) -> str | None:
 
 
 def _in_scope(event: SearchEvent, scope: str, cohorts: dict[uuid.UUID, str]) -> bool:
-    return scope == "all" or _cohort_of(event, cohorts) == UserCohort.PILOT.value
+    return cohort_in_scope(_cohort_of(event, cohorts), scope)
 
 
 def _rows_of_keys(session: Session, tag: str | None, keys: set[str]) -> list[SearchEvent]:
@@ -132,7 +137,13 @@ def _tasks(session: Session, rows: list[SearchEvent], now: datetime) -> Experime
     g = ExperimentGroup(TASK_TAG, outcomes={"found": 0, "gave_up": 0, "timeout": 0})
     starts = [r for r in rows if (r.filters or {}).get("task") == "start"]
     others = _rows_of_keys(session, TASK_TAG, {r.session_key for r in starts if r.session_key})
-    success_keys = {(r.user_id, r.session_key) for r in others if r.success is True}
+    # 과제 동안의 검색에서 정답을 누른 시각(같은 과제에 여럿이면 가장 이른 것)
+    clicked_at: dict[tuple[object, str | None], datetime] = {}
+    for o in others:
+        if o.success is True and o.ended_at is not None and (o.filters or {}).get("task") != "start":
+            key = (o.user_id, o.session_key)
+            if key not in clicked_at or o.ended_at < clicked_at[key]:
+                clicked_at[key] = o.ended_at
     limit_ms = round(TASK_LIMIT.total_seconds() * 1000)
     attempts: list[tuple[bool, int | None]] = []
     people: set[object] = set()
@@ -143,9 +154,13 @@ def _tasks(session: Session, rows: list[SearchEvent], now: datetime) -> Experime
                 g.in_progress += 1
                 continue
             outcome, ms = "timeout", limit_ms  # 아직 정리되지 않은 시간 초과
+            closed_at = r.started_at + TASK_LIMIT
         else:
             ms = r.elapsed_ms
-        ok = r.success is True or (r.user_id, r.session_key) in success_keys
+            closed_at = r.ended_at
+        # 과제가 끝난 뒤에 누른 정답은 세지 않는다(포기·시간 초과 뒤 남은 검색 결과를 누른 경우)
+        hit = clicked_at.get((r.user_id, r.session_key))
+        ok = r.success is True or (hit is not None and hit <= closed_at)
         if ok:
             outcome = "found"
         if outcome in g.outcomes:

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { getMe, getSimilar, getSyncState, logout, startSync, syncProgressText, type Me } from './api/client.ts'
+import { getMe, getSimilar, getSyncState, isPilot, logout, startSync, syncProgressText, type Me } from './api/client.ts'
 import AuthPage from './pages/AuthPage.tsx'
 import CourseDetailPage from './pages/CourseDetailPage.tsx'
 import HomePage from './pages/HomePage.tsx'
@@ -51,6 +51,21 @@ const AI_NAV = [
 
 function initials(name: string): string {
   return name.trim().slice(0, 2) || '?'
+}
+
+// 파일럿 참가자는 eClass를 연결하지 않는다(서버가 토큰 저장을 403으로 막음). 토큰 안내 대신 쓰는 길을 보인다
+function PilotEclassCard() {
+  return (
+    <div className="connect-card">
+      <div className="connect-head">
+        <span className="dot off" />
+        eClass
+      </div>
+      <div className="connect-sub">
+        eClass 연결 없이 쓰는 참가자입니다. 자료는 직접 올리거나 PC 로컬 폴더에서 골라 올립니다
+      </div>
+    </div>
+  )
 }
 
 function EclassCard({ me }: { me: Me }) {
@@ -207,7 +222,7 @@ function Sidebar({ me, open, onClose }: { me: Me; open: boolean; onClose: () => 
       ))}
       <div className="sidebar-bottom">
         <div className="nav-group">자료 연결</div>
-        <EclassCard me={me} />
+        {isPilot(me) ? <PilotEclassCard /> : <EclassCard me={me} />}
         <LocalCard me={me} />
       </div>
     </aside>

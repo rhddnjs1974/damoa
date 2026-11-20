@@ -5,7 +5,8 @@
 - 하루 상한: 사용자당 한국 날짜 하루 FEEDBACK_DAILY_LIMIT개(정한 값). 넘으면 FeedbackLimitError.
 - 관리자 화면: 기간 안에 받은 수(종류별), 아직 확인하지 않은 수, 최근 목록(글·종류·경로·브라우저·cohort·날짜).
   이름·이메일·사람 번호는 내보내지 않는다(원래 관리자에게 보내는 글이라 글 자체는 보인다).
-- 범위: pilot(기본, 보낸 때 cohort가 pilot인 글만) 또는 all. cohort는 보낼 때 복사해 두어 탈퇴 뒤에도 가른다.
+- 범위: pilot(기본, 보낸 때 cohort가 pilot인 글만) 또는 all(team·pilot). 시연(demo)·시험(test) 계정의 글은 어느 범위에서도
+  뺀다(metric_scope와 같은 규칙). cohort는 보낼 때 복사해 두어 탈퇴해 사람 번호가 빈 글도 그 사본으로 가른다.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.domain.models import Feedback, FeedbackKind, FeedbackStatus, User, UserCohort, utcnow
 from app.domain.models.feedback import FEEDBACK_BODY_MAX
+from app.domain.services.metric_scope import SCOPES, cohort_column_in_scope
 from app.domain.services.reuse import kst_day_start
 
 __all__ = [
@@ -34,7 +36,7 @@ __all__ = [
 ]
 
 FEEDBACK_DAILY_LIMIT = 20  # 사용자당 하루(한국 날짜) 보낼 수 있는 의견 수(정한 값)
-FEEDBACK_SCOPES = ("pilot", "all")
+FEEDBACK_SCOPES = SCOPES
 RECENT_LIMIT = 50  # 관리자 화면 최근 목록 길이(정한 값)
 
 _PATH_MAX = 300
@@ -109,9 +111,7 @@ def submit_feedback(
 def _scoped(query: sa.Select[Any], scope: str) -> sa.Select[Any]:
     if scope not in FEEDBACK_SCOPES:
         raise ValueError(f"범위는 {', '.join(FEEDBACK_SCOPES)} 중 하나입니다")
-    if scope == "pilot":
-        return query.where(Feedback.cohort == UserCohort.PILOT)
-    return query
+    return query.where(cohort_column_in_scope(Feedback.cohort, scope))
 
 
 def feedback_summary(session: Session, *, scope: str, start: datetime, end: datetime) -> dict[str, Any]:

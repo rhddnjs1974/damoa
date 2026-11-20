@@ -5,8 +5,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
+  getMe,
   getSyncState,
   getTimeline,
+  isPilot,
   startSync,
   type TimelineCourse,
   type TimelineEntry,
@@ -188,6 +190,9 @@ function TimelinePage() {
   const creditOnly = params.get('view') === 'credit'
   const newestFirst = params.get('order') !== 'old'
   const timeline = useQuery({ queryKey: ['timeline'], queryFn: getTimeline })
+  // 앱 맨 위가 이미 읽어 둔 내 정보(같은 키). 파일럿 참가자는 eClass를 연결하지 않아(토큰 저장 403) 토큰·동기화 안내를 보이지 않는다
+  const me = useQuery({ queryKey: ['me'], queryFn: getMe, retry: false })
+  const pilot = me.data ? isPilot(me.data) : false
 
   // 주소의 다른 값(?view=credit 등)은 그대로 두고 하나만 바꾼다
   const setParam = (key: string, value: string | null) => {
@@ -205,7 +210,14 @@ function TimelinePage() {
   } else if (timeline.error) {
     body = <p className="status status-error">타임라인을 불러오지 못했습니다. {timeline.error.message}</p>
   } else if (timeline.data.course_count === 0) {
-    body = <p className="placeholder">아직 가져온 과목이 없습니다. 설정에서 eClass 토큰을 넣고 동기화해 주세요.</p>
+    body = pilot ? (
+      <p className="placeholder">
+        eClass 연결 없이 쓰는 참가자라 학기 타임라인에 나올 과목이 없습니다. 자료는 홈에서 직접 올리거나{' '}
+        <Link to="/local">PC 로컬 폴더</Link>에서 골라 올려 주세요.
+      </p>
+    ) : (
+      <p className="placeholder">아직 가져온 과목이 없습니다. 설정에서 eClass 토큰을 넣고 동기화해 주세요.</p>
+    )
   } else {
     const t = timeline.data
     const groups = byYear(orderEntries(t.entries, newestFirst))
@@ -213,7 +225,7 @@ function TimelinePage() {
     const undatedHidden = t.undated.reduce((n, u) => n + u.courses.length - visible(u, creditOnly).length, 0)
     body = (
       <>
-        {t.needs_full_sync && <FullSyncNotice />}
+        {t.needs_full_sync && !pilot && <FullSyncNotice />}
         <ol className="tl">
           {groups.map((g) => (
             <li key={g.year} className="tl-year">

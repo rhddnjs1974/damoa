@@ -38,12 +38,12 @@ from app.domain.models import (
     FileText,
     Term,
     User,
-    UserCohort,
 )
 from app.domain.normalize import pick_current_term
 from app.domain.services.ai_quality import squash
 from app.domain.services.ai_tools import _RESERVE_LOCK, QuotaState, _kst_day_start, _worst_prices, quota_state
 from app.domain.services.ai_usage import call_llm
+from app.domain.services.metric_scope import check_scope, in_scope
 from app.domain.services.metrics import decide_classification, log_event, record_classification
 from app.integrations.llm.base import LlmClient, LlmError, LlmRefusedError, LlmTruncatedError
 
@@ -59,6 +59,7 @@ __all__ = [
     "classify_quota",
     "decide_rule_event",
     "load_options",
+    "option_count",
     "parse_answer",
     "suggest",
 ]
@@ -69,6 +70,7 @@ SEND_CHARS = 3000  # 보내는 본문 앞부분 글자 수(정한 값)
 # 판단 창(frontend/src/components/DecisionPanel.tsx LOW_CONFIDENCE)과 같은 기준. 이보다 확신이 낮은 파일이 '확인 필요'
 LOW_CONFIDENCE = 0.5
 UNKNOWN = "모름"
+NO_COURSES = "과목이 없어 AI로 과목을 찾을 수 없습니다"  # 파일럿 참가자는 eClass를 잇지 않아 과목이 없을 수 있다
 MAX_WEEK = 20  # 분류기 주차 상한(app/domain/classify/classifier.py MAX_WEEK)과 같음
 MAX_COURSES = 30  # 목록에 넣는 과목 수(정한 값)
 MAX_WEEK_LINES = 20  # 과목마다 넣는 주차 항목 수(정한 값)
@@ -199,8 +201,7 @@ def _visible_courses(session: Session, user_id: uuid.UUID) -> list[Course]:
     ).all())
 
 
-def load_options(session: Session, user: User, now: datetime | None = None) -> list[CourseOption]:
-    """이번 학기 과목과 학기가 없는 과목(직접 만든 과목). 이번 학기를 정할 수 없으면 모든 과목. 이번 학기 먼저, 이름 순."""
+def _picked_courses(session: Session, user: User, now: datetime | None) -> tuple[list[Course], dict[uuid.UUID, Term]]:
     now = now or datetime.now(UTC)
     courses = _visible_courses(session, user.id)
     terms = {t.id: t for t in session.scalars(sa.select(Term).where(Term.user_id == user.id)).all()}
@@ -209,7 +210,17 @@ def load_options(session: Session, user: User, now: datetime | None = None) -> l
     if not picked:
         picked = courses
     picked.sort(key=lambda c: (c.term_id != current, c.name))
-    picked = picked[:MAX_COURSES]
+    return picked[:MAX_COURSES], terms
+
+
+def option_count(session: Session, user: User, now: datetime | None = None) -> int:
+    """AI에 보일 과목 수(load_options와 같은 고르기, 주차 항목은 읽지 않음). 0이면 AI로 과목 찾기를 쓸 수 없다."""
+    return len(_picked_courses(session, user, now)[0])
+
+
+def load_options(session: Session, user: User, now: datetime | None = None) -> list[CourseOption]:
+    """이번 학기 과목과 학기가 없는 과목(직접 만든 과목). 이번 학기를 정할 수 없으면 모든 과목. 이번 학기 먼저, 이름 순."""
+    picked, terms = _picked_courses(session, user, now)
     weeks: dict[uuid.UUID, list[tuple[int, str]]] = {c.id: [] for c in picked}
     if picked:
         rows = session.execute(
@@ -338,7 +349,7 @@ def suggest(session: Session, user: User, client: LlmClient, file: File, *, dail
         raise ClassifyAiError(reason, 429)
     options = load_options(session, user, now)
     if not options:
-        raise ClassifyAiError("고를 과목이 없습니다. 먼저 과목을 추가해 주세요", 400)
+        raise ClassifyAiError(NO_COURSES, 400)
     head = head_of(text)
     _, prompt, _, _ = build_request(head, options)
     reservation = _reserve(session, user, client, len(prompt) + len(SYSTEM), daily_limit=daily_limit,
@@ -407,13 +418,6 @@ class AiClassifyMetric:
         return self.evidence_found / self.evidence_checked if self.evidence_checked else None
 
 
-def _scope_users(scope: str) -> Any | None:
-    """scope='pilot'이면 파일럿 사용자 id 부분 질의, 'all'이면 None(거르지 않음)."""
-    if scope == "all":
-        return None
-    return sa.select(User.id).where(User.cohort == UserCohort.PILOT)
-
-
 def _latest_ai(events: Iterable[ClassificationEvent]) -> list[ClassificationEvent]:
     latest: dict[uuid.UUID, ClassificationEvent] = {}
     for e in events:
@@ -425,16 +429,18 @@ def _latest_ai(events: Iterable[ClassificationEvent]) -> list[ClassificationEven
 
 
 def ai_classify_metric(session: Session, start: datetime, end: datetime, *, scope: str = "pilot") -> AiClassifyMetric:
-    """기간 안의 AI 분류 호출·비용, 제안을 받은 파일의 확정 결과(전: 규칙 제안, 후: AI 제안), 근거 확인 비율."""
-    users = _scope_users(scope)
+    """기간 안의 AI 분류 호출·비용, 제안을 받은 파일의 확정 결과(전: 규칙 제안, 후: AI 제안), 근거 확인 비율.
+
+    범위는 다른 지표와 같은 규칙(metric_scope.in_scope): pilot은 파일럿만, all은 team·pilot. 시연·시험 계정은 늘 빼고,
+    세 표 모두 구분 사본이 없어 탈퇴해 사람 번호가 빈 기록도 뺀다(서비스 전체 비용 합계는 M4가 따로 보인다).
+    """
+    check_scope(scope)
     m = AiClassifyMetric()
 
     q = sa.select(AiUsageLog.user_id, AiUsageLog.cost_usd, AiUsageLog.success).where(
         AiUsageLog.feature == CLASSIFY_FEATURE, AiUsageLog.created_at >= start, AiUsageLog.created_at < end,
-        sa.or_(AiUsageLog.error.is_(None), AiUsageLog.error != "reserved"),
+        sa.or_(AiUsageLog.error.is_(None), AiUsageLog.error != "reserved"), in_scope(AiUsageLog.user_id, scope),
     )
-    if users is not None:
-        q = q.where(AiUsageLog.user_id.in_(users))
     callers: set[uuid.UUID] = set()
     cost = Decimal("0")
     for user_id, row_cost, success in session.execute(q).all():
@@ -453,9 +459,8 @@ def ai_classify_metric(session: Session, start: datetime, end: datetime, *, scop
     eq = sa.select(ClassificationEvent).where(
         ClassificationEvent.method == ClassificationMethod.AI, ClassificationEvent.file_id.is_not(None),
         ClassificationEvent.created_at >= start, ClassificationEvent.created_at < end,
+        in_scope(ClassificationEvent.user_id, scope),
     )
-    if users is not None:
-        eq = eq.where(ClassificationEvent.user_id.in_(users))
     for e in _latest_ai(session.scalars(eq).all()):
         m.files += 1
         if e.suggested_course_id is None:
@@ -472,10 +477,9 @@ def ai_classify_metric(session: Session, start: datetime, end: datetime, *, scop
             m.rule_corrected += 1
 
     lq = sa.select(EventLog.props).where(
-        EventLog.name == SUGGESTED_EVENT, EventLog.created_at >= start, EventLog.created_at < end
+        EventLog.name == SUGGESTED_EVENT, EventLog.created_at >= start, EventLog.created_at < end,
+        in_scope(EventLog.user_id, scope),
     )
-    if users is not None:
-        lq = lq.where(EventLog.user_id.in_(users))
     for props in session.scalars(lq).all():
         m.suggestions += 1
         props = props or {}

@@ -9,7 +9,8 @@
   price.shown은 같은 사람·같은 자리(where)에서 한국 날짜 하루 한 번만 남긴다(화면을 다시 그릴 때마다 쌓이지 않게).
 - 집계(관리자 화면): 기간 안에 안내를 본 사람 수, 응답한 사람 수, 쓰겠다 비율, 요금안별 분포. 같은 사람이 여러 번
   눌러도 그 기간의 마지막 응답 하나만 센다. 탈퇴해 사람 번호가 빈 기록은 사람을 가를 수 없어 빼고 센다.
-- 범위: pilot(기본, 지금 users.cohort가 pilot인 사람) 또는 all.
+- 범위: pilot(기본, 지금 users.cohort가 pilot인 사람) 또는 all(team·pilot). 시연(demo)·시험(test) 계정은 어느 범위에서도
+  뺀다(metric_scope와 같은 규칙). event_logs에는 구분 사본이 없어 탈퇴해 사람 번호가 빈 기록은 범위에서 빠진다.
 """
 
 from __future__ import annotations
@@ -26,7 +27,8 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.domain.models import EventLog, User, UserCohort, utcnow
+from app.domain.models import EventLog, User, utcnow
+from app.domain.services.metric_scope import SCOPES, in_scope
 from app.domain.services.metrics import log_event
 from app.domain.services.reuse import kst_day_start
 
@@ -52,7 +54,7 @@ PRICE_SHOWN = "price.shown"
 PRICE_RESPONSE = "price.response"
 WHERES = ("ai_limit", "settings")  # AI 도구 하루 상한 안내 아래, 설정 화면 카드
 ANSWERS = ("yes", "no")
-PRICING_SCOPES = ("pilot", "all")
+PRICING_SCOPES = SCOPES
 RESPONSE_DAILY_LIMIT = 30  # 사용자당 하루 응답 기록 수 상한(정한 값, 기록이 끝없이 쌓이지 않게)
 
 _KEY = re.compile(r"^[a-z0-9_-]{1,32}$")
@@ -170,13 +172,10 @@ def last_response(session: Session, user: User) -> dict[str, Any] | None:
 def _scoped_events(session: Session, name: str, scope: str, start: datetime, end: datetime) -> list[EventLog]:
     if scope not in PRICING_SCOPES:
         raise ValueError(f"범위는 {', '.join(PRICING_SCOPES)} 중 하나입니다")
-    query = (
-        sa.select(EventLog)
-        .join(User, User.id == EventLog.user_id)  # 사람 번호가 빈(탈퇴) 기록은 여기서 빠진다
-        .where(EventLog.name == name, EventLog.created_at >= start, EventLog.created_at < end)
+    # 사람 번호가 빈(탈퇴) 기록은 IN 조건에서 빠진다
+    query = sa.select(EventLog).where(
+        EventLog.name == name, EventLog.created_at >= start, EventLog.created_at < end, in_scope(EventLog.user_id, scope)
     )
-    if scope == "pilot":
-        query = query.where(User.cohort == UserCohort.PILOT)
     return list(session.scalars(query.order_by(EventLog.created_at, EventLog.id)))
 
 

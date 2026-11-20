@@ -5,7 +5,8 @@
 
 - M2: docs/classification.md '지표' 절. 파일당 가장 최근 분류 기록, 분모는 '분류한 파일 전체'와 '확정한 파일만' 둘 다.
   과목 카드에 직접 놓은 파일은 분류 기록을 만들지 않으므로(uploads.py) 저절로 빠진다.
-- M3: docs/data-model.md 6절. search_events를 (사용자, session_key) 단위의 찾기 시도로 묶는다.
+- M3: docs/data-model.md 6절. search_events를 (사용자, session_key) 단위의 찾기 시도로 묶는다. 탐색 실험 기록
+  (m3-task 과제, m3-gdrive 관찰값)은 이 표에서 빼고 'M3 실험 비교'(search_experiment.py)에서만 센다.
 - M4: ai_usage_logs 비용 합계(예약 행 제외), 활동 사용자(reuse._active_user_ids와 같은 정의), 저장 용량(바이트만).
 
 범위(scope, 11/20 6번 묶음): pilot(파일럿만, 기본)·all(팀원+파일럿). 시연·시험 계정은 늘 뺀다(app/domain/services/metric_scope.py).
@@ -29,6 +30,11 @@ from sqlalchemy.orm import Session
 from app.domain.models import AiUsageLog, ClassificationEvent, ClassificationMethod, File, SearchEvent, utcnow
 from app.domain.services.metric_scope import SCOPES, check_scope, in_scope, scope_user_ids  # noqa: F401  (SCOPES는 옛 가져오기 자리)
 from app.domain.services.reuse import KST, _active_user_ids, kst_day_start
+from app.domain.services.search_tasks import GDRIVE_TAG, TASK_TAG
+
+# M3 요약 표에서 빼는 탐색 실험 태그. 과제 시작 행(검색어 빈칸, 0건)과 관리자가 넣은 관찰값(user_id가 관리자)은
+# 검색 실행이 아니라서 0건 비율·사람 수를 틀리게 만든다. 'M3 실험 비교'가 filters.cohort로 따로 센다
+EXPERIMENT_TAGS = (TASK_TAG, GDRIVE_TAG)
 UPLOAD_WAY = "upload"  # experiment_tag가 없는 분류 기록 = 화면에서 올린 파일
 RESERVED = "reserved"  # AI 상한 예약 행(ai_tools.py). 호출이 아니라 자리 잡기라 비용·호출 수에서 뺀다
 # 클릭 순위 구간(1부터). 마지막은 11위 이상
@@ -227,6 +233,10 @@ def _rank_bucket(rank: int) -> str | None:
 KEY_CHUNK = 500  # session_key IN 조건 한 번에 넣는 수(SQLite 변수 수 제한 안쪽)
 
 
+def _not_experiment() -> sa.ColumnElement[bool]:
+    return sa.or_(SearchEvent.experiment_tag.is_(None), SearchEvent.experiment_tag.not_in(EXPERIMENT_TAGS))
+
+
 def _outside_rows_of_attempts(
     session: Session, events: Iterable[SearchEvent], start: datetime, end: datetime
 ) -> list[SearchEvent]:
@@ -239,6 +249,7 @@ def _outside_rows_of_attempts(
             sa.select(SearchEvent).where(
                 SearchEvent.session_key.in_(names[i:i + KEY_CHUNK]),
                 sa.or_(SearchEvent.started_at < start, SearchEvent.started_at >= end),
+                _not_experiment(),
             )
         ).all()
     return [e for e in found if (e.user_id, e.session_key) in keys]
@@ -247,6 +258,7 @@ def _outside_rows_of_attempts(
 def search_metric(session: Session, start: datetime, end: datetime,
                   scope: str | None = None) -> tuple[list[SearchGroup], int, int]:
     """experiment_tag별 묶음(평소 사용이 먼저). 함께 전체 행 수와 사람 수를 돌려준다.
+    탐색 실험 기록(EXPERIMENT_TAGS)은 행·시도·사람 수 모두에서 뺀다('M3 실험 비교'에서만 센다).
 
     성공: 시도 안에 success=true인 행이 하나라도 있으면. 끝 기록이 없는 시도(결과를 누르지 않고 떠남)는 실패로 센다.
     결과 0건 비율과 클릭 순위는 검색 실행(행) 단위.
@@ -257,7 +269,7 @@ def search_metric(session: Session, start: datetime, end: datetime,
     """
     events = session.scalars(
         sa.select(SearchEvent).where(SearchEvent.started_at >= start, SearchEvent.started_at < end,
-                                     in_scope(SearchEvent.user_id, scope))
+                                     in_scope(SearchEvent.user_id, scope), _not_experiment())
     ).all()
     by_tag: dict[str | None, list[SearchEvent]] = defaultdict(list)
     for e in events:

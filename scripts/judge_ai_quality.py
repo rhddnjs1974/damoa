@@ -10,7 +10,10 @@ Claude가 보는 것은 사람이 채점 화면에서 본 것과 같다: 항목 
   사람 칸 없음으로 남는다(M4 비용 화면의 기능별 표에 따로 보임).
 - 상한: 이 기능으로 쓴 비용 누적(지난 실행 포함, ai_usage_logs 합)이 $5에 닿으면 멈춘다. 호출 전마다 '누적 + 이번 호출의
   최대 비용'이 $5를 넘으면 그 호출부터 하지 않는다. 비용을 모르는 실패 기록은 한 번 호출의 최대 비용으로 센다.
-  최대 비용은 '보낼 글자 수 = 입력 토큰 수, 출력 상한까지 다 씀'으로 잡은 어림이다(앱의 AI 도구 예약과 같은 방식).
+  최대 비용은 '보낼 글자 수 = 입력 토큰 수, 출력 상한까지 다 씀'으로 잡은 어림이다. 단가는 요청 모델이 아니라 단가표에서
+  가장 비싼 단가(앱의 AI 도구 예약과 같은 ai_tools._worst_prices)로 잡는다. 클라이언트는 서버 쪽 대체(fallbacks)를 켜 두므로
+  요청 모델이 거절하면 같은 호출 안에서 대체 모델이 다시 돌고, 시도마다 따로 과금된다. 그래서 한 호출의 최대 비용은
+  시도 MAX_ATTEMPTS번분으로 센다.
 - 이 비용은 서비스 한 달 AI 예산($20, 시연 몫 포함)과 따로 센다(ai_tools.quota_state가 judge.로 시작하는 기록을 뺌).
 - 한 번에 하나만 돌린다(동시에 두 개를 돌리면 상한 확인이 겹칠 수 있다).
 
@@ -46,6 +49,7 @@ from sqlalchemy.orm import Session  # noqa: E402
 
 from app.domain.models import AiItemGrade, AiUsageLog, Artifact, ItemGrade  # noqa: E402
 from app.domain.services.ai_quality import TOOL_KEYS, original_data  # noqa: E402
+from app.domain.services.ai_tools import _worst_prices  # noqa: E402
 from app.domain.services.ai_usage import call_llm  # noqa: E402
 from app.domain.services.verification import best_excerpt, item_views, source_texts  # noqa: E402
 from app.integrations.llm.base import LlmClient, LlmError  # noqa: E402
@@ -57,6 +61,9 @@ DEFAULT_MODEL = "claude-opus-5-5"
 MAX_PROMPT_CHARS = 24_000  # 한 호출에 보낼 글자 상한(정한 값). 넘으면 항목을 나눠 여러 호출로
 MAX_OUTPUT = 4_000  # 한 호출의 출력 토큰 상한(정한 값)
 OUTPUT_PER_ITEM = 60  # 어림 비용용: 항목 하나의 답에 드는 출력 토큰(어림)
+# 한 호출 안에서 과금될 수 있는 시도 수(정한 값): 요청 모델 한 번 + 단가표의 대체 모델(claude-opus-5, claude-opus-4-8)
+# 한 번씩. 서버가 실제로 몇 번까지 넘기는지는 재 보지 않았으므로 단가표의 대체 모델 수만큼 넉넉히 잡는다
+MAX_ATTEMPTS = 3
 
 SYSTEM = (
     "너는 대학 수업 자료로 만든 학습 결과물(단어장, 순서도, 마인드맵, 요약본, 문제, 강의안-필기 비교)의 항목을 채점한다. "
@@ -168,9 +175,14 @@ def _prices(model: str) -> tuple[Decimal, Decimal]:
     return price.input_usd_per_mtok, price.output_usd_per_mtok
 
 
-def worst_cost(prompt_chars: int, prices: tuple[Decimal, Decimal]) -> Decimal:
-    """한 호출의 최대 비용(어림): 글자 수만큼 입력 토큰, 출력은 상한까지."""
-    return (Decimal(prompt_chars) * prices[0] + Decimal(MAX_OUTPUT) * prices[1]) / Decimal(1_000_000)
+def worst_cost(prompt_chars: int) -> Decimal:
+    """한 호출의 최대 비용(어림): 시도마다 글자 수만큼 입력 토큰, 출력은 상한까지, 단가표에서 가장 비싼 단가로.
+
+    요청 모델이 거절하면 서버 쪽 대체로 다른 모델이 같은 호출 안에서 다시 돌고 시도마다 과금되므로 MAX_ATTEMPTS번분.
+    """
+    worst_in, worst_out = _worst_prices()
+    one = (Decimal(prompt_chars) * worst_in + Decimal(MAX_OUTPUT) * worst_out) / Decimal(1_000_000)
+    return one * MAX_ATTEMPTS
 
 
 def likely_cost(job: Job, prices: tuple[Decimal, Decimal]) -> Decimal:
@@ -179,11 +191,11 @@ def likely_cost(job: Job, prices: tuple[Decimal, Decimal]) -> Decimal:
     return (Decimal(chars) * prices[0] + Decimal(OUTPUT_PER_ITEM * len(job.keys)) * prices[1]) / Decimal(1_000_000)
 
 
-def spent(session: Session, prices: tuple[Decimal, Decimal]) -> Decimal:
+def spent(session: Session) -> Decimal:
     """이 기능으로 지금까지 쓴 비용(지난 실행 포함). 비용을 모르는 기록은 한 호출의 최대 비용으로 센다."""
     total = Decimal("0")
     for cost in session.scalars(sa.select(AiUsageLog.cost_usd).where(AiUsageLog.feature == FEATURE)):
-        total += Decimal(cost) if cost is not None else worst_cost(MAX_PROMPT_CHARS + len(SYSTEM), prices)
+        total += Decimal(cost) if cost is not None else worst_cost(MAX_PROMPT_CHARS + len(SYSTEM))
     return total
 
 
@@ -198,10 +210,10 @@ class RunResult:
 
 def run(session: Session, client: LlmClient, plan: Plan, *, budget: Decimal, limit: int | None = None,
         now: datetime | None = None) -> RunResult:
-    prices = _prices(client.model)
+    _prices(client.model)  # 단가표에 없는 모델이면 부르기 전에 멈춘다(비용을 셀 수 없음)
     out = RunResult()
     for job in plan.jobs[: limit if limit is not None else None]:
-        if spent(session, prices) + worst_cost(len(job.prompt) + len(SYSTEM), prices) > budget:
+        if spent(session) + worst_cost(len(job.prompt) + len(SYSTEM)) > budget:
             out.stopped_by_budget = True
             break
         out.calls += 1
@@ -254,13 +266,13 @@ def _money(value: Decimal) -> str:
 
 
 def report(session: Session, plan: Plan, prices: tuple[Decimal, Decimal], budget: Decimal) -> dict[str, Any]:
-    used = spent(session, prices)
+    used = spent(session)
     return {
         "calls": len(plan.jobs),
         "items": plan.items,
         "skipped": plan.skipped,
         "likely_usd": float(sum((likely_cost(j, prices) for j in plan.jobs), Decimal("0"))),
-        "worst_usd": float(sum((worst_cost(len(j.prompt) + len(SYSTEM), prices) for j in plan.jobs), Decimal("0"))),
+        "worst_usd": float(sum((worst_cost(len(j.prompt) + len(SYSTEM)) for j in plan.jobs), Decimal("0"))),
         "spent_usd": float(used),
         "budget_usd": float(budget),
         "left_usd": float(max(Decimal("0"), budget - used)),
@@ -270,7 +282,8 @@ def report(session: Session, plan: Plan, prices: tuple[Decimal, Decimal], budget
 def _print_report(r: dict[str, Any]) -> None:
     print(f"채점할 항목 {r['items']}개, 호출 {r['calls']}번(건너뛴 채점 {r['skipped']}개: 산출물이 지워졌거나 항목이 없음)")
     print(f"어림 비용 {_money(Decimal(str(r['likely_usd'])))}, 최대 {_money(Decimal(str(r['worst_usd'])))}"
-          f" (어림: 글자 수를 입력 토큰으로, 출력은 항목마다 {OUTPUT_PER_ITEM}토큰)")
+          f" (어림: 글자 수를 입력 토큰으로, 출력은 항목마다 {OUTPUT_PER_ITEM}토큰. 최대: 가장 비싼 단가로"
+          f" 대체 모델 시도까지 {MAX_ATTEMPTS}번분)")
     print(f"지금까지 쓴 비용 {_money(Decimal(str(r['spent_usd'])))}, 상한 {_money(Decimal(str(r['budget_usd'])))}, "
           f"남은 {_money(Decimal(str(r['left_usd'])))}")
 

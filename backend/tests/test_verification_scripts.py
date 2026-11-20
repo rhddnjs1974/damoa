@@ -34,6 +34,8 @@ from app.domain.models import (
 )
 from app.domain.services.ai_quality import ground
 from app.domain.services.ai_tools import quota_state
+from app.domain.services.ai_tools import _worst_prices
+from app.integrations.llm.base import LlmAttempt
 from app.integrations.llm.fake import FakeLlmClient
 from tests.test_similar import edited, prose
 
@@ -186,8 +188,57 @@ def test_run_stops_before_the_budget_is_crossed(session: Session, user: User) ->
     session.add(AiUsageLog(user_id=None, feature=judge.FEATURE, provider="anthropic", model="claude-opus-5-5",
                            input_tokens=0, output_tokens=0, cost_usd=None, success=False, error="ReadTimeout"))
     session.commit()
-    prices = judge._prices("claude-opus-5-5")
-    assert judge.spent(session, prices) == Decimal("4.95") + judge.worst_cost(judge.MAX_PROMPT_CHARS + len(judge.SYSTEM), prices)
+    assert judge.spent(session) == Decimal("4.95") + judge.worst_cost(judge.MAX_PROMPT_CHARS + len(judge.SYSTEM))
+
+
+def test_worst_cost_uses_the_most_expensive_price_for_every_fallback_attempt() -> None:
+    # 요청 모델(claude-opus-5-5, $4/$20) 단가가 아니라 단가표에서 가장 비싼 단가로, 대체 시도까지 MAX_ATTEMPTS번분
+    worst_in, worst_out = _worst_prices()
+    assert (worst_in, worst_out) == (Decimal("5"), Decimal("25"))  # 대체 모델 claude-opus-5·claude-opus-4-8
+    one = (Decimal(1000) * worst_in + Decimal(judge.MAX_OUTPUT) * worst_out) / Decimal(1_000_000)
+    assert judge.MAX_ATTEMPTS >= 2
+    assert judge.worst_cost(1000) == one * judge.MAX_ATTEMPTS
+
+
+def test_budget_holds_even_when_the_refused_call_falls_back_to_a_dearer_model(session: Session, user: User) -> None:
+    # 검토 29: 요청 모델이 거절하고 서버 쪽 대체로 더 비싼 모델이 다시 돌아 두 시도가 다 과금되는 경우
+    _graded(session, user)
+    plan = judge.make_plan(session)
+    chars = len(plan.jobs[0].prompt) + len(judge.SYSTEM)
+    budget = judge.BUDGET_USD
+    # 사전 확인을 겨우 통과하는 누적: 누적 + 최대 비용 == 상한
+    prior = budget - judge.worst_cost(chars)
+    session.add(AiUsageLog(user_id=None, feature=judge.FEATURE, provider="anthropic", model="claude-opus-5-5",
+                           input_tokens=0, output_tokens=0, cost_usd=prior, success=True))
+    session.commit()
+    fake = _fake({"cards.0": "correct", "cards.1": "wrong"})
+    # 거절된 요청 모델 시도(출력 상한까지) + 대체 모델 시도(출력 상한까지), 입력은 둘 다 글자 수만큼
+    fake.attempts = (LlmAttempt(model="claude-opus-5-5", input_tokens=chars, output_tokens=judge.MAX_OUTPUT),
+                     LlmAttempt(model="claude-opus-5", input_tokens=chars, output_tokens=judge.MAX_OUTPUT))
+    result = judge.run(session, fake, plan, budget=budget)
+    assert result.calls == 1 and len(fake.calls) == 1
+    assert judge.spent(session) <= budget  # 대체로 두 번 과금되어도 상한을 넘지 않는다
+
+    # 요청 모델 단가로 시도 한 번만 셌던 예전 어림은 이 호출의 실제 비용보다 작았다
+    old_in, old_out = judge._prices("claude-opus-5-5")
+    old_worst = (Decimal(chars) * old_in + Decimal(judge.MAX_OUTPUT) * old_out) / Decimal(1_000_000)
+    charged = judge.spent(session) - prior
+    assert charged > old_worst
+
+
+def test_budget_check_stops_where_the_old_single_attempt_estimate_would_have_called(session: Session, user: User) -> None:
+    _graded(session, user)
+    plan = judge.make_plan(session)
+    chars = len(plan.jobs[0].prompt) + len(judge.SYSTEM)
+    old_in, old_out = judge._prices("claude-opus-5-5")
+    old_worst = (Decimal(chars) * old_in + Decimal(judge.MAX_OUTPUT) * old_out) / Decimal(1_000_000)
+    # 예전 어림(요청 모델 단가, 시도 한 번)으로는 통과했을 누적
+    session.add(AiUsageLog(user_id=None, feature=judge.FEATURE, provider="anthropic", model="claude-opus-5-5",
+                           input_tokens=0, output_tokens=0, cost_usd=judge.BUDGET_USD - old_worst, success=True))
+    session.commit()
+    fake = _fake({"cards.0": "correct", "cards.1": "wrong"})
+    result = judge.run(session, fake, plan, budget=judge.BUDGET_USD)
+    assert result.stopped_by_budget and result.calls == 0 and fake.calls == []
 
 
 def test_judge_cost_is_outside_the_monthly_service_budget(session: Session, user: User) -> None:

@@ -141,7 +141,8 @@ test('지표 화면은 관리자만 보고, 서비스 전체 재사용률을 보
   // 판별·생성 품질(유사 파일 오탐률, AI 결과 근거율·수정률)
   await expect(page.getByRole('heading', { name: '유사 파일 판별(정리함)' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'AI 결과 품질' })).toBeVisible()
-  await expect(page.getByRole('row', { name: /합계/ })).toBeVisible()
+  // 11/20: 사람 검증 칸에도 '합계' 줄이 생겨 AI 결과 품질 칸 안에서 찾는다
+  await expect(page.locator('section', { has: page.getByRole('heading', { name: 'AI 결과 품질' }) }).getByRole('row', { name: /합계/ })).toBeVisible()
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/metrics.png`, fullPage: true })
 })
 

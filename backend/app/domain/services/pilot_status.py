@@ -1,6 +1,7 @@
 """관리자 지표 화면 맨 위 '파일럿 현황' 카드(11/20 6번 묶음, 결정 11). 수만 낸다(사람별 목록·이름·이메일 없음).
 
-- 파일럿 가입자 수와 상한(PILOT_SIGNUP_LIMIT), 가입을 받는 중인지(가입 코드와 문의 연락처가 모두 있어야 받음, config.py)
+- 파일럿 가입자 수와 상한(PILOT_SIGNUP_LIMIT), 가입을 받는 중인지(가입 API와 같은 규칙: 파일럿 가입 코드를 쓸 수 있고
+  (배포 서버는 12자 이상) 팀원 코드와 다르며, 문의 연락처가 있고, 상한 아래일 때. app/domain/services/auth.py pilot_code_problem)
 - 최근 7일 활동자: 오늘 포함 한국 날짜 7일 동안 무엇이든 한 파일럿 참가자(재사용률 분모와 같은 정의)
 - eClass 연결 수: 토큰을 저장한 파일럿 참가자 수(파일럿은 eClass 연결 없이 쓰는 것이 결정이라 보통 0)
 - 올린 파일 수: 파일럿 참가자가 올린 파일 중 지금 남은 것(옛 판 제외, eClass 제출물 제외)
@@ -17,7 +18,9 @@ from decimal import Decimal
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.domain.models import AiUsageLog, File, FileOrigin, LmsConnection, User, UserCohort, utcnow
+from app.domain.services.auth import min_signup_code_chars, pilot_code_problem
 from app.domain.services.metric_scope import in_scope
 from app.domain.services.reuse import _active_user_ids
 from app.domain.services.service_metrics import RESERVED, month_bounds, period_bounds
@@ -42,10 +45,14 @@ class PilotStatus:
     month_start: datetime
 
 
-def signup_state(code: str | None, contact: str, limit: int, pilot_users: int) -> tuple[bool, str | None]:
-    """파일럿 가입을 받는지와 받지 않는 까닭(config.py 설명: 연락처가 비면 받지 않음)."""
-    if not code:
-        return False, "파일럿 가입 코드(PILOT_SIGNUP_CODE)가 없습니다"
+def signup_state(
+    code: str | None, contact: str, limit: int, pilot_users: int, *, team_code: str | None = None, min_code_chars: int = 1
+) -> tuple[bool, str | None]:
+    """파일럿 가입을 받는지와 받지 않는 까닭. 가입 API(services/auth.py signup)와 같은 규칙을 쓴다:
+    코드를 쓸 수 있는지·팀원 코드와 같은지(pilot_code_problem, 최소 길이 min_code_chars), 연락처, 상한."""
+    problem = pilot_code_problem(code, team_code, min_code_chars)
+    if problem:
+        return False, problem
     if not (contact or "").strip():
         return False, "개인정보 문의 연락처(PRIVACY_CONTACT)가 비어 있습니다"
     if pilot_users >= limit:
@@ -53,12 +60,20 @@ def signup_state(code: str | None, contact: str, limit: int, pilot_users: int) -
     return True, None
 
 
+_FROM_SETTINGS = object()  # pilot_status에서 팀원 코드를 따로 주지 않으면 배포 설정(SIGNUP_CODE)을 읽는다
+
+
 def pilot_status(session: Session, *, limit: int, code: str | None, contact: str,
+                 team_code: str | None | object = _FROM_SETTINGS, min_code_chars: int | None = None,
                  now: datetime | None = None) -> PilotStatus:
+    """team_code·min_code_chars를 주지 않으면 가입 API와 같은 설정(SIGNUP_CODE, 배포 서버면 MIN_SIGNUP_CODE)을 쓴다."""
     now = now or utcnow()
+    team = settings.SIGNUP_CODE if team_code is _FROM_SETTINGS else team_code
+    min_chars = min_signup_code_chars(settings.is_production) if min_code_chars is None else min_code_chars
     pilot_users = int(session.scalar(
         sa.select(sa.func.count()).select_from(User).where(User.cohort == UserCohort.PILOT)) or 0)
-    open_, reason = signup_state(code, contact, limit, pilot_users)
+    open_, reason = signup_state(code, contact, limit, pilot_users, team_code=team if isinstance(team, str) else None,
+                                 min_code_chars=min_chars)
     start7, end7 = period_bounds(7, now)
     connected = int(session.scalar(
         sa.select(sa.func.count(sa.distinct(LmsConnection.user_id))).where(

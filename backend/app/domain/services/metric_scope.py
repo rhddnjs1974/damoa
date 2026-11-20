@@ -6,7 +6,9 @@ users.cohort(UserCohort)로 가른다.
 시연 합성 데이터 계정(demo)과 시험 자동화 계정(test)은 어느 범위에서도 늘 뺀다.
 
 범위는 사람이 남긴 기록(사용자 번호가 있는 행)에만 적용된다. 탈퇴해 사람 번호가 비워진 기록은 어느 구분인지 알 수 없어
-범위 집계에서 빠지고, 서비스 전체 비용 합계처럼 '실제 지출 그대로'인 숫자에만 들어간다. 정의는 docs/metrics.md '범위'.
+범위 집계에서 빠지고, 서비스 전체 비용 합계처럼 '실제 지출 그대로'인 숫자에만 들어간다. 다만 기록할 때 구분을 행에 복사해 둔
+표(feedback.cohort, search_events.filters.cohort)는 그 사본으로 가른다(cohort_in_scope, cohort_column_in_scope).
+정의와 표마다 쓰는 규칙은 docs/metrics.md '범위'.
 """
 
 from __future__ import annotations
@@ -37,6 +39,18 @@ def check_scope(scope: str) -> str:
 
 def scope_cohorts(scope: str) -> tuple[UserCohort, ...]:
     return SCOPE_COHORTS[check_scope(scope)]
+
+
+def cohort_in_scope(cohort: str | UserCohort | None, scope: str) -> bool:
+    """구분 값 하나(행에 복사해 둔 사본이나 지금 users.cohort)가 범위 안인지. 모르는 구분(None)은 늘 뺀다."""
+    if cohort is None:
+        return False
+    return str(cohort) in {c.value for c in scope_cohorts(scope)}
+
+
+def cohort_column_in_scope(column: Any, scope: str) -> sa.ColumnElement[bool]:
+    """구분을 복사해 둔 칸(예: Feedback.cohort)이 범위 안인지. 사람 번호가 빈 행도 이 칸으로 가른다."""
+    return column.in_(list(scope_cohorts(scope)))
 
 
 def scope_user_select(scope: str) -> sa.Select[tuple[uuid.UUID]]:

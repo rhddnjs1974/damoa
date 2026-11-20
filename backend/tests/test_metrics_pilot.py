@@ -120,6 +120,48 @@ def test_signup_state_needs_code_contact_and_room() -> None:
     assert signup_state("code", "메일", 30, 29) == (True, None)
 
 
+def test_signup_state_uses_the_signup_code_rules() -> None:
+    """배포 서버 최소 길이(12자)보다 짧은 코드, 팀원 코드와 같은 코드는 '받는 중'이 아니다(가입 API와 같은 규칙)."""
+    open_, reason = signup_state("pilot2026", "메일", 30, 0, min_code_chars=12)
+    assert open_ is False and reason is not None and "12자" in reason
+    same = signup_state("same-code-123456", "메일", 30, 0, team_code=" same-code-123456 ", min_code_chars=12)
+    assert same[0] is False and same[1] is not None and "팀원" in same[1]
+    assert signup_state("pilot-code-2026", "메일", 30, 0, team_code="team-code-2026", min_code_chars=12) == (True, None)
+
+
+@pytest.mark.parametrize(
+    ("pilot_code", "team_code", "min_chars"),
+    [("pilot2026", None, 12), ("pilot2026", "team-code-long-1", 12), ("same-code-123456", "same-code-123456", 12),
+     ("pilot-code-2026", "team-code-2026", 12), ("pilot2026", None, 1), (None, "team-code-2026", 1)],
+)
+def test_signup_state_matches_what_signup_does(
+    session: Session, pilot_code: str | None, team_code: str | None, min_chars: int
+) -> None:
+    """카드가 '받는 중'이면 그 코드로 가입한 사람이 파일럿이 되고, 아니면 파일럿으로 가입되지 않는다."""
+    from app.domain.services.auth import AuthError, signup
+
+    open_, _ = signup_state(pilot_code, "메일", 30, 0, team_code=team_code, min_code_chars=min_chars)
+    try:
+        made = signup(session, email=f"{uuid.uuid4().hex[:8]}@example.com", password="password-1234",
+                      display_name="참가자", code=pilot_code or "", expected_code=team_code, min_code_chars=min_chars,
+                      pilot_code=pilot_code, pilot_limit=30, pilot_open=True)
+        became_pilot = made.cohort == UserCohort.PILOT
+    except AuthError:
+        became_pilot = False
+    session.rollback()
+    assert became_pilot is open_
+
+
+def test_pilot_status_card_reads_the_team_code(session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.domain.services.pilot_status import pilot_status
+
+    monkeypatch.setattr(settings, "SIGNUP_CODE", "same-code-123456")
+    s = pilot_status(session, limit=30, code="same-code-123456", contact="메일")
+    assert s.signup_open is False and s.signup_closed_reason is not None and "팀원" in s.signup_closed_reason
+    short = pilot_status(session, limit=30, code="pilot2026", contact="메일", team_code=None, min_code_chars=12)
+    assert short.signup_open is False
+
+
 def test_pilot_status_is_counts_only(
     admin: TestClient, anon_client: TestClient, session: Session, user: User, monkeypatch: pytest.MonkeyPatch
 ) -> None:

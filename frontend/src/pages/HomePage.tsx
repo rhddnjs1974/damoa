@@ -6,6 +6,7 @@ import {
   deleteCalendarEvent,
   getHomeDashboard,
   getProfileItems,
+  isPilot,
   updateCalendarEvent,
   type CalendarEventInput,
   type CalendarKind,
@@ -1108,9 +1109,11 @@ function HomePage({ me }: { me: Me }) {
   }
 
   const courses = thisMonth.data?.courses ?? []
+  // 파일럿 참가자는 eClass를 연결하지 않으므로(서버가 토큰 저장을 막음) 토큰을 넣으라는 안내를 보이지 않는다
+  const pilot = isPilot(me)
   return (
     <div className="page">
-      {!me.lms.configured && (
+      {!me.lms.configured && !pilot && (
         <section className="card">
           <strong>eClass를 연결하면 내 과목과 과제 마감이 여기에 나옵니다.</strong>{' '}
           <Link to="/settings">설정에서 토큰 넣기 →</Link>
@@ -1170,6 +1173,11 @@ function HomePage({ me }: { me: Me }) {
             <CourseRowView key={c.id} c={c} color={colorOf(colors, c.id)} />
           ))}
         </ul>
+      ) : pilot ? (
+        <p className="muted">
+          eClass 연결 없이 쓰는 참가자라 과목 목록이 비어 있습니다. 자료는 위에서 직접 올리거나{' '}
+          <Link to="/local">PC 로컬 폴더</Link>에서 골라 올려 주세요.
+        </p>
       ) : (
         <p className="muted">
           이번 학기 과목이 없습니다. <Link to="/settings">eClass 동기화</Link>를 하면 나옵니다.

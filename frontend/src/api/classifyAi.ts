@@ -9,6 +9,7 @@ export type ClassifyAiStatus = {
   used_today: number
   blocked_reason: string | null
   send_chars: number // 보내는 본문 앞부분 글자 수
+  courses?: number // 보낼 수 있는 과목 수(0이면 버튼을 숨김, 11/20 검토)
 }
 
 export type ClassifyAiSuggestion = {

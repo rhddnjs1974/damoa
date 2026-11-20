@@ -43,6 +43,8 @@ from app.domain.models import (
     Project,
     ProjectKind,
     SearchEvent,
+    SearchTask,
+    SearchTaskStatus,
     Source,
     Submission,
     SubmissionFile,
@@ -350,10 +352,173 @@ def test_delete_account_removes_everything_but_anonymous_metrics(
         rows = session.scalars(sa.select(model)).all()
         assert len(rows) == 1 and rows[0].user_id is None, model.__tablename__
     search = session.scalars(sa.select(SearchEvent)).one()
-    assert search.query == "" and search.filters == {} and search.success is True
+    # 고른 검색 조건(course)은 지우고, 범위를 가를 수 있게 구분만 적어 둔다
+    assert search.query == "" and search.filters == {"cohort": "team"} and search.success is True
     assert session.scalars(sa.select(EventLog).where(EventLog.name == "app.active")).one().user_id is None
     deleted = session.scalars(sa.select(EventLog).where(EventLog.name == "account.deleted")).one()
-    assert deleted.user_id is None and deleted.props == {"cohort": "team", "files": 3}
+    assert deleted.user_id is None and deleted.props == {"cohort": "team", "files": 3, "feedback": 0}
+
+
+def _no_blob() -> dict[str, object]:
+    return {"lister": lambda prefix: [], "deleter": lambda paths: None}
+
+
+def test_delete_account_keeps_experiment_records_and_their_scope(session: Session, user: User, tmp_path: Path) -> None:
+    """탈퇴해도 탐색 실험 기록(m3-task·m3-gdrive)과 평소 검색 기록이 같은 범위로 세어진다(검색어·고른 조건만 지움)."""
+    from app.domain.services.search_experiment import experiment_summary
+    from app.domain.services.search_tasks import GDRIVE_TAG, TASK_TAG
+
+    pilot = User(display_name="참가자", email="pilot@example.com", cohort=UserCohort.PILOT)
+    observer = User(display_name="관찰자", email="observer@example.com", cohort=UserCohort.TEAM)
+    session.add_all([pilot, observer])
+    session.flush()
+    start = utcnow() - timedelta(hours=1)
+    session.add_all([
+        # 과제 시작 행(search_tasks._begin·_finish가 남기는 꼴)과 과제 동안의 검색
+        SearchEvent(user_id=pilot.id, query="", result_count=0, experiment_tag=TASK_TAG, session_key="m3-task-a",
+                    filters={"task": "start", "position": 1, "cohort": "pilot", "outcome": "gave_up"},
+                    started_at=start, ended_at=start + timedelta(seconds=40), elapsed_ms=40_000, success=False),
+        SearchEvent(user_id=pilot.id, query="과제 중 검색어", result_count=3, experiment_tag=TASK_TAG,
+                    session_key="m3-task-a", filters={"kind": "file"}, started_at=start + timedelta(seconds=5)),
+        # 평소 검색(고른 조건이 있음)
+        SearchEvent(user_id=pilot.id, query="평소 검색어", result_count=1,
+                    filters={"kind": "file", "term_id": str(uuid.uuid4())}, started_at=start,
+                    ended_at=start + timedelta(seconds=3), elapsed_ms=3000, success=True),
+        # 관찰자(관리자)가 넣은 구글 드라이브 관찰값 한 묶음(파일럿 참가자를 관찰)
+        *[SearchEvent(user_id=observer.id, query="", result_count=0, experiment_tag=GDRIVE_TAG,
+                      filters={"observed": True, "cohort": "pilot", "batch": "b1", "position": i},
+                      started_at=start, ended_at=start + timedelta(seconds=30), elapsed_ms=30_000, success=i == 1)
+          for i in (1, 2)],
+    ])
+    session.commit()
+
+    def counts(scope: str) -> dict[str, tuple[object, ...]]:
+        s = experiment_summary(session, 7, scope=scope)
+        return {g.group: (g.tasks, g.successes, g.entries, dict(g.outcomes)) for g in s.groups}
+
+    before = {scope: counts(scope) for scope in ("pilot", "all")}
+    assert before["pilot"]["m3-task"][:2] == (1, 0) and before["pilot"]["m3-gdrive"][:3] == (2, 1, 1)
+    assert before["pilot"]["usual"][:2] == (1, 1)
+
+    account_api.purge_account(session, pilot.id, tmp_path, **_no_blob())  # type: ignore[arg-type]
+    account_api.purge_account(session, observer.id, tmp_path, **_no_blob())  # type: ignore[arg-type]
+    session.expire_all()
+    assert {scope: counts(scope) for scope in ("pilot", "all")} == before
+
+    rows = session.scalars(sa.select(SearchEvent)).all()
+    assert all(r.user_id is None and r.query == "" for r in rows)
+    assert not any(k in (r.filters or {}) for r in rows for k in ("kind", "term_id"))
+    gdrive = [r.filters for r in rows if r.experiment_tag == GDRIVE_TAG]
+    # 관찰 행의 구분은 관찰한 참가자 구분(pilot) 그대로다(넣은 관리자의 구분 team으로 덮지 않음)
+    assert all(f["cohort"] == "pilot" and f["batch"] == "b1" and f["observed"] is True for f in gdrive)
+
+
+def _named_sync_run(owner: User) -> SyncRun:
+    return SyncRun(
+        user_id=owner.id, status=SyncStatus.PARTIAL, started_at=utcnow() - timedelta(hours=1), finished_at=utcnow(),
+        course_count=2, assignment_count=8, term_count=1,
+        errors=[{"stage": "assignments", "course_external_id": "2041", "error": "LmsPermissionError", "status_code": 403,
+                 "path": "/api/v1/courses/2041/assignments", "message": "권한 없음"}],
+        details={"scope": "current_term", "current_term": "2026년 2학기", "detail_course_count": 2, "trigger": "auto",
+                 "courses": [{"external_id": "2040", "name": "이산수학", "term": "2026년 2학기", "assignment_count": 5,
+                              "module_count": 3},
+                             {"external_id": "2041", "name": "자료구조", "term": "2026년 2학기", "assignment_count": 3,
+                              "access_restricted": True}]},
+        verified_course_count=2, verified_assignment_count=8, verified_at=utcnow(),
+        verified_details={"courses": [{"external_id": "2040", "assignment_count": 5},
+                                      {"external_id": "2041", "assignment_count": 2}]},
+    )
+
+
+def _assert_counts_only(run: SyncRun, agreement_before: tuple[int, int]) -> None:
+    import json
+
+    from app.domain.services.sync_accuracy import course_agreement
+
+    text = json.dumps([run.details, run.errors, run.verified_details], ensure_ascii=False)
+    for secret in ("이산수학", "자료구조", "2026년 2학기", "2040", "2041", "/api/v1", "권한 없음"):
+        assert secret not in text, secret
+    assert run.errors == [{"stage": "assignments", "error": "LmsPermissionError", "status_code": 403}]
+    assert run.details["scope"] == "current_term" and run.details["trigger"] == "auto"
+    assert run.details["detail_course_count"] == 2 and "current_term" not in run.details
+    assert [c["assignment_count"] for c in run.details["courses"]] == [5, 3]
+    assert run.details["courses"][1]["access_restricted"] is True
+    # M1 집계가 쓰는 개수 칸과 과목별 일치율은 그대로다
+    assert (run.course_count, run.assignment_count, run.verified_course_count, run.verified_assignment_count) == (2, 8, 2, 8)
+    assert course_agreement(run.details, run.verified_details) == agreement_before
+
+
+def test_delete_account_keeps_only_counts_in_sync_runs(session: Session, user: User, tmp_path: Path) -> None:
+    from app.domain.services.sync_accuracy import course_agreement
+
+    run = _named_sync_run(user)
+    session.add(run)
+    session.commit()
+    agreement = course_agreement(run.details, run.verified_details)
+    assert agreement == (1, 2)
+    account_api.purge_account(session, user.id, tmp_path, **_no_blob())  # type: ignore[arg-type]
+    session.expire_all()
+    kept = session.scalars(sa.select(SyncRun)).one()
+    assert kept.user_id is None
+    _assert_counts_only(kept, agreement)
+
+
+def test_eclass_delete_keeps_only_counts_in_my_sync_runs(
+    client: TestClient, session: Session, user: User, storage: Path
+) -> None:
+    from app.domain.services.sync_accuracy import course_agreement
+
+    _seed_eclass(session, user)
+    run = _named_sync_run(user)
+    other_user = User(display_name="다른 학생", email="other-sync@example.com")
+    session.add_all([run, other_user])
+    session.flush()
+    other = _named_sync_run(other_user)
+    session.add(other)
+    session.commit()
+    agreement = course_agreement(run.details, run.verified_details)
+    assert client.delete("/api/account/eclass-data").status_code == 200
+    session.expire_all()
+    mine = session.get(SyncRun, run.id)
+    assert mine is not None and mine.user_id == user.id  # 행과 사람 번호는 남고 이름·번호만 지운다
+    _assert_counts_only(mine, agreement)
+    theirs = session.get(SyncRun, other.id)
+    assert theirs is not None and theirs.details["courses"][0]["name"] == "이산수학"  # 다른 사람 기록은 그대로
+
+
+def test_eclass_delete_clears_hints_taken_from_eclass_submissions(
+    client: TestClient, session: Session, user: User, storage: Path
+) -> None:
+    ids = _seed_eclass(session, user)
+    lms_file = session.scalars(sa.select(File).where(File.source == Source.CANVAS)).one()
+    batch = uuid.uuid4()
+    from_eclass = SearchTask(user_id=user.id, batch_id=batch, position=1, file_id=lms_file.id, course_id=ids["course"],
+                             week_no=3, hint="제출물 본문에서 고른 구절입니다 다섯 낱말 이상", status=SearchTaskStatus.GAVE_UP,
+                             session_key="m3-task-x", started_at=utcnow(), ended_at=utcnow())
+    from_mine = SearchTask(user_id=user.id, batch_id=batch, position=2, file_id=ids["my_note"], course_id=ids["course"],
+                           week_no=1, hint="내가 올린 필기 본문에서 고른 구절입니다 여러 낱말", status=SearchTaskStatus.GAVE_UP,
+                           session_key="m3-task-y", started_at=utcnow(), ended_at=utcnow())
+    session.add_all([from_eclass, from_mine])
+    session.commit()
+    assert client.delete("/api/account/eclass-data").status_code == 200
+    session.expire_all()
+    cleared = session.get(SearchTask, from_eclass.id)
+    assert cleared is not None and cleared.hint == "" and cleared.week_no is None and cleared.file_id is None
+    kept = session.get(SearchTask, from_mine.id)
+    assert kept is not None and kept.hint.startswith("내가 올린 필기") and kept.file_id == ids["my_note"]
+    hints = [t["hint"] for t in client.get("/api/search-tasks").json()["tasks"]]
+    assert not any("제출물 본문" in h for h in hints)
+
+
+@pytest.mark.parametrize(("cohort", "gated"), [(UserCohort.TEAM, True), (UserCohort.PILOT, True),
+                                               (UserCohort.DEMO, False), (UserCohort.TEST, False)])
+def test_demo_and_test_accounts_skip_the_privacy_gate(
+    client: TestClient, session: Session, user: User, cohort: UserCohort, gated: bool
+) -> None:
+    user.cohort = cohort
+    user.privacy_version = None
+    session.commit()
+    assert client.get("/api/auth/me").json()["privacy_required"] is gated
 
 
 def test_blob_failure_is_left_to_the_daily_sweep(client: TestClient, session: Session, user: User, storage: Path) -> None:
@@ -481,3 +646,29 @@ def test_delete_pilot_script_previews_then_deletes_only_pilots(
     left = session.scalars(sa.select(User)).all()
     assert [u.id for u in left] == [user.id]
     assert session.scalar(sa.select(sa.func.count()).select_from(File)) == 0
+
+
+def test_delete_pilot_script_also_deletes_pilot_feedback(
+    session: Session, user: User, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """12/31 삭제: 지우는 참가자의 의견 글과, 먼저 탈퇴해 사람 번호가 빈 파일럿 의견 글을 지운다. 팀원 글은 남긴다."""
+    from app.domain.models import Feedback, FeedbackKind
+
+    script = _load_script()
+    pilot = User(display_name="참가자", email="p@example.com", cohort=UserCohort.PILOT)
+    session.add(pilot)
+    session.flush()
+    session.add_all([
+        Feedback(user_id=pilot.id, cohort=UserCohort.PILOT, kind=FeedbackKind.BUG, body="참가자 글"),
+        Feedback(user_id=None, cohort=UserCohort.PILOT, kind=FeedbackKind.BUG, body="먼저 탈퇴한 참가자 글"),
+        Feedback(user_id=None, cohort=UserCohort.TEAM, kind=FeedbackKind.BUG, body="탈퇴한 팀원 글"),
+        Feedback(user_id=user.id, cohort=UserCohort.TEAM, kind=FeedbackKind.SUGGESTION, body="팀원 글"),
+    ])
+    session.commit()
+
+    assert script.run(session, tmp_path, yes=False) == 0
+    out = capsys.readouterr().out
+    assert "지울 의견 글 2개" in out and "참가자 글" not in out
+    assert script.run(session, tmp_path, yes=True, lister=lambda prefix: [], deleter=lambda paths: None) == 0
+    session.expire_all()
+    assert sorted(session.scalars(sa.select(Feedback.body)).all()) == ["탈퇴한 팀원 글", "팀원 글"]
