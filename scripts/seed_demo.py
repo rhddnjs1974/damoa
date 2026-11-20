@@ -96,6 +96,7 @@ from app.domain.models import (  # noqa: E402
     SyncStatus,
     Term,
     User,
+    UserCohort,
     VocabCard,
 )
 from app.domain.normalize import split_section, term_sort_key  # noqa: E402
@@ -793,6 +794,7 @@ def run_seed(
             user = User(display_name=DEMO_DISPLAY_NAME, email=email)
             session.add(user)
             session.flush()
+        user.cohort = UserCohort.DEMO  # 지표의 '파일럿만' 범위에서 빠진다(11/20 6번 묶음)
         had_token = bool(session.scalar(sa.select(sa.func.count()).select_from(LmsConnection).where(
             LmsConnection.user_id == user.id, LmsConnection.token_ciphertext.is_not(None))))
         if had_token:

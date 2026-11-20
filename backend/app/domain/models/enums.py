@@ -215,3 +215,19 @@ class CalendarKind(StrEnum):
 
 # 사용자가 직접 넣을 수 있는 종류
 MANUAL_CALENDAR_KINDS = frozenset({CalendarKind.PERSONAL, CalendarKind.TEAM, CalendarKind.EXAM, CalendarKind.CLASS})
+
+
+# ---------- 파일럿 운영(11/20, 6번 묶음, 결정 11) ----------
+
+
+class UserCohort(StrEnum):
+    """사용자 구분. 지표를 '파일럿만'으로 셀 때 PILOT만 넣는다(팀·시연·시험 계정은 뺀다).
+
+    가입 코드로 정한다(SIGNUP_CODE는 TEAM, PILOT_SIGNUP_CODE는 PILOT). 시연 합성 데이터 스크립트는 DEMO,
+    시험 자동화 계정은 TEST로 둔다. 기존 사용자는 마이그레이션 d1e2f3a4b5c6에서 TEAM(시연 표시가 있으면 DEMO)이 됐다.
+    """
+
+    TEAM = "team"  # 팀원(개발·리허설 기록이 섞임)
+    PILOT = "pilot"  # 파일럿 참가자
+    DEMO = "demo"  # 시연 합성 데이터 계정(scripts/seed_demo.py)
+    TEST = "test"  # 시험 자동화 계정

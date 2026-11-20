@@ -8,7 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
 from app.domain.models.base import IdMixin, TimestampMixin, UTCDateTime, enum_type
-from app.domain.models.enums import ConnectionStatus, LmsProvider
+from app.domain.models.enums import ConnectionStatus, LmsProvider, UserCohort
 
 
 class User(IdMixin, TimestampMixin, Base):
@@ -27,6 +27,10 @@ class User(IdMixin, TimestampMixin, Base):
     # 사용 통계(Amplitude) 보내기 동의(11/16 결정: 기본 꺼짐, 동의해야 보냄). None = 아직 묻지 않음
     analytics_consent: Mapped[bool | None] = mapped_column(sa.Boolean)
     analytics_consent_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    # 사용자 구분(11/20 6번 묶음, 결정 11). 지표의 '파일럿만' 범위와 파일럿 가입 상한에 쓴다
+    cohort: Mapped[UserCohort] = mapped_column(
+        enum_type(UserCohort), default=UserCohort.TEAM, server_default=UserCohort.TEAM.value
+    )
 
     connections: Mapped[list["LmsConnection"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True

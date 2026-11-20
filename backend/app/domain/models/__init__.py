@@ -112,3 +112,7 @@ from app.domain.models.calendar import CalendarEvent  # noqa: E402
 from app.domain.models.enums import MANUAL_CALENDAR_KINDS, CalendarKind  # noqa: E402
 
 __all__ += ["CalendarEvent", "CalendarKind", "MANUAL_CALENDAR_KINDS"]
+
+from app.domain.models.enums import UserCohort  # noqa: E402  (11/20 6번 묶음)
+
+__all__ += ["UserCohort"]

@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     SECRET_KEY: str | None = None
     # 가입 코드. 이 값을 아는 사람만 가입할 수 있다. 비워 두면 가입을 받지 않는다.
     SIGNUP_CODE: str | None = None
+    # 11/20 6번 묶음(결정 11): 파일럿 참가자 가입 코드와 가입 상한(정한 값). 이 코드로 가입하면 users.cohort=pilot.
+    # 개인정보 안내의 문의 연락처(PRIVACY_CONTACT)가 비어 있으면 파일럿 가입을 받지 않는다(안내를 다 채우기 전에 외부 참가자를 받지 않게)
+    PILOT_SIGNUP_CODE: str | None = None
+    PILOT_SIGNUP_LIMIT: int = 30
+    PRIVACY_CONTACT: str = ""
     SESSION_DAYS: int = 14
     # 하루 1회 자동 동기화(app/api/cron.py). Vercel이 이 값을 Authorization 헤더에 넣어 부른다. 비우면 자동 동기화를 끈다.
     CRON_SECRET: str | None = None
@@ -103,7 +108,7 @@ class Settings(BaseSettings):
     def admin_emails(self) -> frozenset[str]:
         return frozenset(e.strip().lower() for e in self.ADMIN_EMAILS.split(",") if e.strip())
 
-    @field_validator("CANVAS_ACCESS_TOKEN", "CANVAS_SESSION_COOKIE", "LLM_MODEL", "SECRET_KEY", "SIGNUP_CODE", "CRON_SECRET",
+    @field_validator("CANVAS_ACCESS_TOKEN", "CANVAS_SESSION_COOKIE", "LLM_MODEL", "SECRET_KEY", "SIGNUP_CODE", "PILOT_SIGNUP_CODE", "CRON_SECRET",
                      "ANTHROPIC_API_KEY", "AMPLITUDE_API_KEY")
     @classmethod
     def empty_to_none(cls, value: str | None) -> str | None:
