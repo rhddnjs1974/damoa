@@ -42,14 +42,15 @@ const TZ = '+09:00'
 
 type Filter = 'assignment' | CalendarKind
 
+// 일정 종류 색은 index.css :root의 --kind-* 토큰(값은 --cc로만 넘긴다)
 const FILTERS: { key: Filter; label: string; color: string }[] = [
-  { key: 'assignment', label: '과제 마감', color: '#2563EB' },
-  { key: 'class', label: '수업', color: '#059669' },
-  { key: 'exam', label: '시험', color: '#DC2626' },
-  { key: 'team', label: '팀플', color: '#7C3AED' },
-  { key: 'personal', label: '개인', color: '#0891B2' },
-  { key: 'lms_event', label: 'eClass 일정', color: '#D97706' },
-  { key: 'lms_announcement', label: 'eClass 공지', color: '#64748B' },
+  { key: 'assignment', label: '과제 마감', color: 'var(--kind-assignment)' },
+  { key: 'class', label: '수업', color: 'var(--kind-class)' },
+  { key: 'exam', label: '시험', color: 'var(--kind-exam)' },
+  { key: 'team', label: '팀플', color: 'var(--kind-team)' },
+  { key: 'personal', label: '개인', color: 'var(--kind-personal)' },
+  { key: 'lms_event', label: 'eClass 일정', color: 'var(--kind-lms-event)' },
+  { key: 'lms_announcement', label: 'eClass 공지', color: 'var(--kind-lms-announcement)' },
 ]
 const KIND_LABEL = Object.fromEntries(FILTERS.map((f) => [f.key, f.label])) as Record<Filter, string>
 const KIND_COLOR = Object.fromEntries(FILTERS.map((f) => [f.key, f.color])) as Record<Filter, string>
