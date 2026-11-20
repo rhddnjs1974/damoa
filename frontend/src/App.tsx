@@ -33,20 +33,22 @@ import { privacyRequired } from './api/client.ts'
 import { FeedbackButton } from './components/FeedbackButton.tsx' // 11/20 6번 묶음 의견 보내기
 import SearchTaskPage from './pages/SearchTaskPage.tsx' // 11/20 파일럿 탐색 실험(6번 묶음 후보 4)
 import SearchTaskBanner from './components/SearchTaskBanner.tsx'
+import Icon, { type IconName } from './components/Icon.tsx' // 11/20 7번 묶음: 직접 그린 아이콘(docs/icons.md)
 
 // 왼쪽 메뉴(11/15 팀원 목업). 데이터가 아직 없는 메뉴는 '준비 중' 화면으로 간다.
-const MAIN_NAV = [
-  { to: '/', label: '홈', icon: '⌂' },
-  { to: '/courses', label: '학기 타임라인', icon: '≡' },
-  { to: '/portfolio', label: '포트폴리오', icon: '▣' },
-  { to: '/similar', label: '유사 파일 정리함', icon: '◫', count: 'similar' as const },
+// 아이콘은 유니코드 도형 대신 직접 그린 SVG(11/20 7번 묶음)
+const MAIN_NAV: { to: string; label: string; icon: IconName; count?: 'similar' }[] = [
+  { to: '/', label: '홈', icon: 'home' },
+  { to: '/courses', label: '학기 타임라인', icon: 'timeline' },
+  { to: '/portfolio', label: '포트폴리오', icon: 'portfolio' },
+  { to: '/similar', label: '유사 파일 정리함', icon: 'similar', count: 'similar' },
 ]
-const AI_NAV = [
-  { to: '/tools/vocab', label: '플래시 단어장', icon: '▭' },
-  { to: '/tools/visual', label: '순서도·마인드맵', icon: '⋔' },
-  { to: '/tools/summary', label: '단권화 요약본', icon: '▤' },
-  { to: '/tools/quiz', label: '빈칸·예상문제', icon: '?' },
-  { to: '/tools/compare', label: '강의안-필기 교차분석', icon: '⇄' },
+const AI_NAV: { to: string; label: string; icon: IconName }[] = [
+  { to: '/tools/vocab', label: '플래시 단어장', icon: 'vocab' },
+  { to: '/tools/visual', label: '순서도·마인드맵', icon: 'visual' },
+  { to: '/tools/summary', label: '단권화 요약본', icon: 'summary' },
+  { to: '/tools/quiz', label: '빈칸·예상문제', icon: 'quiz' },
+  { to: '/tools/compare', label: '강의안-필기 교차분석', icon: 'compare' },
 ]
 
 function initials(name: string): string {
@@ -59,6 +61,7 @@ function PilotEclassCard() {
     <div className="connect-card">
       <div className="connect-head">
         <span className="dot off" />
+        <Icon name="eclass" size={16} className="connect-icon" />
         eClass
       </div>
       <div className="connect-sub">
@@ -115,6 +118,7 @@ function EclassCard({ me }: { me: Me }) {
     <div className={`connect-card ${problem === 'auth' ? 'connect-bad' : ''}`}>
       <div className="connect-head">
         <span className={`dot ${!configured ? 'off' : problem ? (problem === 'auth' ? 'dot-bad' : 'dot-warn') : 'on'}`} />
+        <Icon name="eclass" size={16} className="connect-icon" />
         eClass
         {configured && (
           <button
@@ -180,7 +184,9 @@ function Sidebar({ me, open, onClose }: { me: Me; open: boolean; onClose: () => 
       </Link>
       {MAIN_NAV.map((item) => (
         <NavLink key={item.to} to={item.to} end={item.to === '/'} className="nav-link">
-          <span className="nav-icon">{item.icon}</span>
+          <span className="nav-icon">
+            <Icon name={item.icon} size={16} />
+          </span>
           {item.label}
           {item.count === 'similar' && similarCount > 0 && (
             <span className="nav-count" title={`정리할 유사 파일 쌍 ${similarCount}개`}>
@@ -192,7 +198,9 @@ function Sidebar({ me, open, onClose }: { me: Me; open: boolean; onClose: () => 
       <div className="nav-group">AI 학습 도구</div>
       {AI_NAV.map((item) => (
         <NavLink key={item.to} to={item.to} className="nav-link">
-          <span className="nav-icon">{item.icon}</span>
+          <span className="nav-icon">
+            <Icon name={item.icon} size={16} />
+          </span>
           {item.label}
         </NavLink>
       ))}
@@ -200,7 +208,9 @@ function Sidebar({ me, open, onClose }: { me: Me; open: boolean; onClose: () => 
         <>
           <div className="nav-group">관리</div>
           <NavLink to="/metrics" className="nav-link">
-            <span className="nav-icon">%</span>
+            <span className="nav-icon">
+              <Icon name="metrics" size={16} />
+            </span>
             지표
           </NavLink>
         </>
@@ -238,6 +248,7 @@ function LocalCard({ me }: { me: Me }) {
     <Link to="/local" className="connect-card connect-link">
       <div className="connect-head">
         <span className={`dot ${folder ? 'on' : 'off'}`} />
+        <Icon name="folder" size={16} className="connect-icon" />
         PC 로컬 폴더
       </div>
       <div className="connect-sub">{folder ? `${folder} · 다시 훑기` : '폴더를 고르면 정리 후보를 보여 줍니다'}</div>
@@ -267,6 +278,7 @@ function SearchBox() {
         if (q) navigate(`/search?q=${encodeURIComponent(q)}`)
       }}
     >
+      <Icon name="search" size={16} className="search-icon" />
       <input
         type="search"
         value={text}
@@ -308,7 +320,7 @@ function Topbar({
     <header className="topbar">
       {/* 좁은 화면(760px 이하)에서만 보이는 메뉴 버튼(11/19) */}
       <button ref={menuButton} type="button" className="menu-button" aria-controls="main-menu" aria-expanded={menuOpen} onClick={onMenu}>
-        <span aria-hidden="true">≡</span> 메뉴
+        <Icon name="menu" size={16} /> 메뉴
       </button>
       {term && (
         <span className="term-chip">
@@ -318,14 +330,17 @@ function Topbar({
       )}
       <SearchBox />
       <AiJobStatus />
-      <FeedbackButton />
+      <FeedbackButton icon />
       <div className="user-menu">
         <span className="avatar">{initials(me.display_name)}</span>
         <div>
           <div className="user-name">{me.display_name}</div>
           <div className="user-email">{me.email}</div>
         </div>
-        <Link to="/settings">설정</Link>
+        <Link to="/settings" className="settings-link">
+          <Icon name="settings" size={16} />
+          설정
+        </Link>
         <button type="button" onClick={() => out.mutate()} disabled={out.isPending}>
           로그아웃
         </button>

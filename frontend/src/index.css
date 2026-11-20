@@ -5152,3 +5152,77 @@ button.danger {
   margin: 0 0 6px;
   overflow-wrap: anywhere;
 }
+
+/* ---- 아이콘(11/20 7번 묶음): 직접 그린 SVG(components/Icon.tsx, 규칙은 docs/icons.md) ---- */
+/* 색은 글자색을 따른다(currentColor). 크기는 기본 1em, size로 16·20px 두 단계 */
+.icon {
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.125em;
+}
+
+.icon-16 {
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+}
+
+.icon-20 {
+  width: 20px;
+  height: 20px;
+  vertical-align: middle;
+}
+
+.nav-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 위쪽 막대: 검색창 안 돋보기, 의견 보내기·설정 */
+.search {
+  position: relative;
+}
+
+.search-icon {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  color: var(--text-muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.search input {
+  padding-left: 34px;
+}
+
+.fb-open,
+.settings-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* 사이드바 자료 연결 카드, 올리기 막대 */
+.connect-icon {
+  color: var(--text-muted);
+}
+
+.upload-icon {
+  margin-right: 6px;
+  color: var(--accent);
+}
+
+/* 글 옆에 붙는 작은 아이콘(제출 체크, 바깥 링크, 태그 넣기·빼기) */
+.tag .icon,
+.pf-tag-button .icon {
+  margin-right: 2px;
+}
+
+.due-meta a .icon {
+  margin-left: 1px;
+}

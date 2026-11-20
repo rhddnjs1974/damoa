@@ -2,6 +2,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { NavLink } from 'react-router-dom'
 import { getVerificationAccess } from '../api/verification.ts'
+import Icon from './Icon.tsx'
 
 function VerifyNav() {
   const access = useQuery({ queryKey: ['verification', 'access'], queryFn: getVerificationAccess, staleTime: 5 * 60_000 })
@@ -10,7 +11,9 @@ function VerifyNav() {
     <>
       <div className="nav-group">팀 검증</div>
       <NavLink to="/verify" className="nav-link">
-        <span className="nav-icon">✓</span>
+        <span className="nav-icon">
+          <Icon name="verify" size={16} />
+        </span>
         검증
       </NavLink>
     </>

@@ -3,6 +3,7 @@
 // 오류 화면은 react-query·라우터 밖에서도 그려질 수 있어, 이 창은 둘 다 쓰지 않는다(상태는 useState, 경로는 window.location).
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { sendFeedback, type FeedbackKind } from '../api/client.ts'
+import Icon from './Icon.tsx'
 
 const BODY_MAX = 2000 // 서버 FEEDBACK_BODY_MAX와 같게
 
@@ -145,15 +146,18 @@ export function FeedbackButton({
   kind = 'inconvenience',
   label = '의견 보내기',
   className = 'fb-open',
+  icon = false,
 }: {
   kind?: FeedbackKind
   label?: string
   className?: string
+  icon?: boolean // 위쪽 막대의 버튼처럼 말풍선 아이콘을 앞에 붙일 때(11/20 7번 묶음)
 }) {
   const [open, setOpen] = useState(false)
   return (
     <>
       <button type="button" className={className} onClick={() => setOpen(true)} aria-haspopup="dialog">
+        {icon && <Icon name="feedback" size={16} />}
         {label}
       </button>
       {open && <FeedbackDialog initialKind={kind} onClose={() => setOpen(false)} />}
