@@ -47,6 +47,7 @@ from app.domain.services.classify_ai import (
     build_request,
     evidence_in,
     load_options,
+    max_call_chars,
     parse_answer,
 )
 from app.domain.services.metrics import classification_summary, record_classification
@@ -307,6 +308,117 @@ def test_disabled_and_failure(client: TestClient, session: Session, world: dict[
     assert client.get("/api/classify-ai/status").json()["enabled"] is False
 
 
+def test_classify_failures_count_at_the_classify_ceiling_not_the_tool_ceiling(
+    client: TestClient, session: Session, user: User, world: dict[str, Any], ai: FakeLlmClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """11/20 2차 검토: 비용을 모르는 과목 찾기 실패를 AI 도구 한 번의 최대치($0.80)로 세어, 장애 중 19번 실패하면
+    시연 몫 밖의 예산($15)을 넘어 AI 학습 도구까지 막혔다. 지금은 과목 찾기 한 번의 최대치로 센다."""
+    from app.domain.services.ai_tools import MAX_INPUT_CHARS, _worst_prices
+    from app.domain.services.classify_ai import MAX_OUTPUT, max_call_cost
+    from app.integrations.llm.base import LlmError
+
+    monkeypatch.setattr(settings, "CLASSIFY_AI_DAILY", 30)
+    monkeypatch.setattr(settings, "AI_MONTHLY_BUDGET_USD", 20.0)
+    monkeypatch.setattr(settings, "AI_DEMO_RESERVE_USD", 5.0)
+    ai.error = LlmError("과부하", usage_known=False)
+    f = world["file"]
+    for _ in range(30):  # 하루 상한까지 모두 실패
+        assert client.post(f"/api/files/{f.id}/ai-suggest").status_code == 502
+    res = client.post(f"/api/files/{f.id}/ai-suggest")
+    assert res.status_code == 429 and "AI 과목 찾기 30회" in res.json()["detail"]["message"]  # 예산이 아니라 하루 횟수
+    rows = session.scalars(sa.select(AiUsageLog)).all()
+    assert len(rows) == 30 and all(r.cost_usd is None and r.feature == CLASSIFY_FEATURE for r in rows)
+    worst_in, worst_out = _worst_prices()
+    one = max_call_cost(worst_in, worst_out)
+    tool_one = (Decimal(MAX_INPUT_CHARS) * worst_in + Decimal(20_000) * worst_out) / Decimal(1_000_000)
+    assert one < tool_one
+    assert one == (Decimal(max_call_chars()) * worst_in + Decimal(MAX_OUTPUT) * worst_out) / Decimal(1_000_000)
+    q = quota_state(session, user, daily_limit=20, monthly_budget_usd=20.0, reserve_usd=5.0)
+    assert q.spent_month_usd == pytest.approx(float(one * 30)) and q.unknown_cost_calls == 30
+    assert q.blocked_reason is None  # AI 학습 도구는 막히지 않는다
+    # 평가 스크립트 기록(classify.eval)도 같은 어림, AI 도구의 모르는 실패는 그대로 도구 최대치
+    now = datetime.now(UTC)
+    for feature in ("classify.eval", "tool.vocab"):
+        session.add(AiUsageLog(user_id=None, feature=feature, provider="anthropic", model="m", input_tokens=0,
+                               output_tokens=0, cost_usd=None, success=False, error="LlmError", created_at=now))
+    session.commit()
+    q2 = quota_state(session, user, daily_limit=20, monthly_budget_usd=20.0, reserve_usd=5.0)
+    assert q2.spent_month_usd == pytest.approx(float(one * 31 + tool_one))
+
+
+def test_max_call_chars_bounds_the_widest_real_list(session: Session, user: User) -> None:
+    """한 호출의 최대 글자 수는 칸 길이 상한을 넘는 이름, 많은 과목·주차를 넣어도 실제 지시문보다 작지 않다."""
+    long_term = Term(user_id=user.id, source=Source.CANVAS, external_id="tl", name="학" * 300, year=2026,
+                     season=Season.FALL, sort_key=20263, start_at=datetime.now(UTC) - timedelta(days=10))
+    session.add(long_term)
+    session.flush()
+    for n in range(40):
+        c = Course(user_id=user.id, term_id=long_term.id, source=Source.CANVAS, external_id=f"c{n}", name="과" * 400,
+                   course_code=f"c{n}", lms_state="available")
+        session.add(c)
+        session.flush()
+        for w in range(25):
+            session.add(CourseModule(course_id=c.id, name="주" * 200, week_no=w + 1, position=w))
+    session.commit()
+    options = load_options(session, user)
+    system, prompt, _, _ = build_request("가" * SEND_CHARS, options)
+    assert len(options) == 30 and len(system) + len(prompt) <= max_call_chars()
+
+
+def test_drop_date_file_ai_week_from_the_date_counts_as_accepted(
+    client: TestClient, session: Session, user: User, world: dict[str, Any], ai: FakeLlmClient
+) -> None:
+    """11/20 2차 검토: 날짜 칸으로 올린 파일에서 AI가 주차를 모르면, 놓은 날짜의 주차를 제안 주차로 적어
+    '이 제안으로 넣기'가 AI 제안 수정률에 그대로 확정으로 남는다(전에는 확정할 때 날짜로 채워 '고침'으로 셌다)."""
+    from app.domain.services.classify_ai import ai_classify_metric
+    from app.domain.services.uploads import DROP_DATE_TAG, _week_of_course_on
+
+    f = world["file"]
+    world["rule"].experiment_tag = DROP_DATE_TAG
+    session.commit()
+    day = (datetime.now(UTC) + timedelta(hours=9)).date()
+    expected = _week_of_course_on(session, world["ds"], day)
+    assert expected is not None
+    ai.reply = _reply("C1", 0, "스택은 LIFO 구조이고")
+    res = client.post(f"/api/files/{f.id}/ai-suggest", json={"drop_date": day.isoformat()})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["week_no"] == expected and body["week_from_date"] is True
+    assert day.isoformat() not in ai.calls[0]["prompt"]  # 날짜는 AI에 보내지 않는다
+    ai_event = session.get(ClassificationEvent, uuid.UUID(body["event_id"]))
+    assert ai_event.suggested_week == expected and ai_event.experiment_tag == DROP_DATE_TAG  # type: ignore[union-attr]
+    # 화면의 '이 제안으로 넣기': 제안 과목·주차 그대로
+    res = client.patch(f"/api/files/{f.id}", json={"course_id": str(world["ds"].id), "week_no": body["week_no"]})
+    assert res.status_code == 200, res.text
+    session.refresh(ai_event)
+    assert ai_event.accepted is True and ai_event.final_week == expected  # type: ignore[union-attr]
+    now = datetime.now(UTC)
+    m = ai_classify_metric(session, now - timedelta(days=1), now + timedelta(days=1), scope="all")
+    assert (m.decided, m.accepted, m.corrected) == (1, 1, 0)
+    ai_summary = classification_summary(session, user.id, ClassificationMethod.AI)
+    assert ai_summary["confirmed"] == 1 and ai_summary["corrected"] == 0
+
+
+def test_drop_date_is_used_only_for_drop_date_files_and_checked(
+    client: TestClient, session: Session, world: dict[str, Any], ai: FakeLlmClient
+) -> None:
+    f = world["file"]
+    day = (datetime.now(UTC) + timedelta(hours=9)).date().isoformat()
+    ai.reply = _reply("C1", 0, "스택은 LIFO 구조이고")
+    body = client.post(f"/api/files/{f.id}/ai-suggest", json={"drop_date": day}).json()
+    assert body["week_no"] is None and body["week_from_date"] is False  # 날짜 칸으로 올린 파일이 아님
+    ai.reply = _reply("C1", 4, "스택은 LIFO 구조이고")
+    world["rule"].experiment_tag = "drop_date"
+    session.commit()
+    body = client.post(f"/api/files/{f.id}/ai-suggest", json={"drop_date": day}).json()
+    assert body["week_no"] == 4 and body["week_from_date"] is False  # AI가 답한 주차가 앞선다
+    calls = len(ai.calls)
+    assert client.post(f"/api/files/{f.id}/ai-suggest", json={"drop_date": "1999-12-31"}).status_code == 400
+    assert len(ai.calls) == calls  # 날짜가 맞지 않으면 부르지 않는다
+    assert client.post(f"/api/files/{f.id}/ai-suggest").status_code == 200  # 본문 없이도 그대로
+
+
 # ---------------------------------------------------------------------------
 # 관리자 지표
 # ---------------------------------------------------------------------------
@@ -365,6 +477,11 @@ def test_eval_ai_targets_and_table() -> None:
     before, after = ev.tally(samples, records, None), ev.tally(samples, records, answers)
     assert dict(before) == {"correct": 1, "unclassified": 2, "wrong": 1}
     assert dict(after) == {"correct": 3, "unclassified": 1}  # 모름이면 규칙 결과 그대로
+    # 다른 방식(처음 쓰는 날)에서 받은 답이 있어도, 이 방식에서 확신이 높은 파일(0)은 바꾸지 않는다(11/20 2차 검토)
+    shared = {**answers, 0: SimpleNamespace(course_id=b)}
+    assert dict(ev.tally(samples, records, shared)) == {"correct": 3, "unclassified": 1}
+    assert dict(ev.tally(samples, records, shared, set(ev.ai_targets(records, 0.5)))) == {"correct": 3, "unclassified": 1}
+    assert dict(ev.tally(samples, records, shared, {0, 1, 2, 3})) == {"correct": 2, "wrong": 1, "unclassified": 1}
     table = ev.ai_table(before, after)
     assert table[2].startswith("| 규칙만 | 1 (25.0%)") and table[3].endswith("| 25.0% |")
     calls, chars, usd, known = ev.preview_cost(["가" * 1000, "나" * 1000], "claude-haiku-5-5")

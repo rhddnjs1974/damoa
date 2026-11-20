@@ -1,6 +1,6 @@
 """관리자 지표: 파일럿 현황과 M1 동기화 정확도(11/20 6번 묶음). 관리자만, 수만(사람별 목록 없음).
 
-- GET /api/metrics/pilot                          파일럿 현황 카드 + 구분별 계정 수(범위 전환 줄에 씀)
+- GET /api/metrics/pilot                          파일럿 현황 카드(받은 의견 수 포함) + 구분별 계정 수(범위 전환 줄에 씀)
 - GET /api/metrics/sync?days=7|30|90&scope=pilot|all  M1: 동기화 실행 통계(기간 안)와 사람이 센 값과의 일치율(넣은 실행 전체)
 
 정의는 app/domain/services/pilot_status.py, sync_accuracy.py, docs/metrics.md.
@@ -40,6 +40,8 @@ class PilotStatusOut(BaseModel):
     ai_calls_month: int
     ai_unknown_cost_calls_month: int
     month_start: datetime
+    feedback_7d: int  # 최근 7일 받은 파일럿 의견 수(수만)
+    feedback_unseen: int  # 아직 확인하지 않은 파일럿 의견 수(기간 무관)
 
 
 @router.get("/metrics/pilot", response_model=PilotStatusOut)

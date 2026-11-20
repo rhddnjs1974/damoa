@@ -57,7 +57,7 @@
 - 받는 API: `GET /api/metrics/reuse`, `/api/metrics/summary`, `/api/metrics/quality`, `/api/metrics/sync`에 `scope=pilot|all`(그 밖의 값은 422). 응답마다 `scope`와 뺀 계정 수 `excluded`(구분별 개수. 파일럿만이면 `team`·`demo`·`test`, 전체면 `demo`·`test`)가 실린다.
 - 범위를 따르는 것: 활동 사용자(`reuse._active_user_ids`), 재사용 기록, M2 분류 기록, M3 검색 기록, M4의 AI를 부른 사람 수·활동 사용자·1인당 비용, 유사 파일 쌍(처리한 쌍과 지금 열린 쌍), AI 결과 품질, M1 동기화 실행, 의견과 가격 반응, AI 과목 찾기, M3 실험 비교.
 - 범위를 따르지 않는 것: **서비스 전체 비용 합계**(이번 달·기간의 AI 비용, 호출 수, 실패 수, 비용 모름 수, 도구별 표)는 실제 지출 그대로 보인다. 팀·시연 계정의 호출과 탈퇴해 사람 번호가 비워진 호출도 들어간다. 1인당만 범위를 따른다: 1인당 = 범위 안 사람의 비용(`scope_cost_usd`) ÷ 범위 안 활동 사용자. 저장 용량도 지금 전체 사용량 그대로다.
-- 탈퇴한 사람의 기록: 사람 번호가 비워진 행은 기록할 때 구분을 행에 복사해 둔 표(`feedback.cohort`, `search_events.filters.cohort`, 지운 산출물 요약의 `cohort`)면 그 사본으로 가르고, 사본이 없으면 어느 구분인지 알 수 없어 범위 집계에서 빠진다(비용 합계에만 들어감).
+- 탈퇴한 사람의 기록: 사람 번호가 비워진 행은 기록할 때 구분을 행에 복사해 둔 표(`feedback.cohort`, 탐색 실험 행의 `search_events.filters.cohort`, 지운 산출물 요약의 `cohort`)면 그 사본으로 가르고, 사본이 없으면 어느 구분인지 알 수 없어 범위 집계에서 빠진다(비용 합계에만 들어감).
 - 모든 칸이 같은 규칙을 쓴다(11/20 검토 뒤 고침). 전에는 의견·가격 반응, AI 과목 찾기, M3 실험 비교가 '전체'일 때 시연·시험 계정과 탈퇴 기록을 거르지 않았다. 지금은 모두 `metric_scope`의 `in_scope`(사람 번호로 지금 `users.cohort`를 봄), `cohort_column_in_scope`(복사해 둔 구분 칸), `cohort_in_scope`(구분 값 하나)를 쓴다. 칸마다 무엇으로 가르는지는 아래 표.
 - 지운 AI 산출물: 지울 때 남기는 품질 요약(`artifact.deleted`)에 사람 번호 대신 지운 사람의 구분(`cohort`)만 함께 남겨 범위로 거른다. 구분이 없는 옛 기록(11/20 이전)은 그때 사용자가 모두 팀원이었으므로 팀원으로 본다.
 - 시연 계정 판정도 구분으로 바꿨다: AI 예산 시연 몫(`app/api/ai_tools.py` `demo_reserve_for`)과 지표 제외 모두 `cohort=demo`로 본다. 가입에서 시연 표시 이름을 거절하는 것은 그대로 둔다.
@@ -79,8 +79,8 @@
 | 의견 | `feedback` | 보낸 때 복사한 `feedback.cohort` | `feedback.cohort` 사본 | `feedback.py` |
 | 가격 반응 | `event_logs`(`price.shown`·`price.response`) | 지금 `users.cohort` | 뺌(사본 없음) | `pricing.py` |
 | AI 과목 찾기 | `ai_usage_logs`(`feature=classify`), `classification_events`(`method=ai`), `event_logs`(`classify_ai.suggested`) | 지금 `users.cohort` | 뺌(사본 없음) | `classify_ai.py` |
-| M3 실험 비교: 평소 검색 | `search_events`(태그 없음) | 지금 `users.cohort` | 뺌(사본 없음) | `search_experiment.py` |
-| M3 실험 비교: 실험 과제 | `search_events`(`m3-task` 시작 행) | 시작할 때 복사한 `filters.cohort` | `filters.cohort` 사본 | `search_experiment.py` |
+| M3 실험 비교: 평소 검색 | `search_events`(태그 없음) | 지금 `users.cohort` | 뺌(탈퇴 때 사본을 적지 않고, 행에 `cohort`가 있어도 보지 않음. M3 요약 표와 같음) | `search_experiment.py` |
+| M3 실험 비교: 실험 과제 | `search_events`(`m3-task` 시작 행) | 시작할 때 복사한 `filters.cohort` | `filters.cohort` 사본(사람 수는 익명 키 `filters.anon`) | `search_experiment.py` |
 | M3 실험 비교: 구글 드라이브 | `search_events`(`m3-gdrive`) | 관찰자가 고른 `filters.cohort`(행의 사람 번호는 입력한 관리자라 보지 않음) | `filters.cohort` 사본 | `search_experiment.py` |
 | 파일럿 현황 카드 | 여러 표 | 범위 전환과 상관없이 늘 `pilot` | 뺌 | `pilot_status.py` |
 
@@ -97,8 +97,9 @@
 | eClass 연결 | 토큰을 저장한 파일럿 참가자 수. 외부 참가자는 eClass 연결 없이 쓰는 것이 결정이라 보통 0 |
 | 올린 파일 | 파일럿 참가자가 올린 파일(학습 자료·프로젝트·증빙) 중 지금 남은 것, 옛 판 제외. eClass 제출물은 넣지 않는다. 올린 사람 수도 함께 |
 | 이번 달 AI 비용(파일럿 몫) | 이번 달(한국 날짜 1일부터) 파일럿 참가자의 AI 호출 비용 합계와 호출 수(예약 행 제외, 비용 모름은 개수만) |
+| 받은 의견 | 최근 7일(활동자와 같은 기간) 파일럿 의견 수와 확인하지 않은 파일럿 의견 수(기간 무관). 보낸 때 복사해 둔 `feedback.cohort`로 가른다. 글·사람은 보이지 않는다 |
 
-의견 수는 의견 보내기 갈래가 같은 카드에 붙인다. 응답의 `cohorts`(구분별 계정 수)는 범위 전환 줄의 '뺀 계정 수'에 쓴다.
+응답의 `cohorts`(구분별 계정 수)는 범위 전환 줄의 '뺀 계정 수'에 쓴다.
 
 ### M1 동기화 정확도 (`GET /api/metrics/sync`, `backend/app/domain/services/sync_accuracy.py`)
 
@@ -155,7 +156,8 @@
 - 평소 검색: 위 M3와 같은 찾기 시도(사람과 `session_key`로 묶음, 시도 안에 성공이 하나라도 있으면 성공, 시간은 첫 시작~마지막 끝, 끝 기록 없는 시도는 실패이고 시간 모름).
 - 다모아 실험 과제: 과제 하나가 한 시도. 과제 시작 행(`filters.task='start'`)을 센다. 성공은 그 파일을 열었는지(또는 같은 과제 동안의 검색에서 그 파일을 누름). 과제가 끝난 뒤(포기·시간 초과 뒤) 화면에 남은 검색 결과에서 정답을 눌러도 성공이 아니다: 과제가 끝날 때 누르지 않은 과제 검색 행을 같은 시각에 닫고, 집계도 검색 행의 끝 시각이 과제의 끝 시각보다 늦으면 성공으로 보지 않는다(11/20 검토 뒤, 고치기 전 기록에도 맞음). 시간은 시작~끝, 시간 초과는 10분. 찾음·못 찾음·시간 초과 수를 따로 보이고, 아직 진행 중인 과제는 수에 넣지 않고 따로 적는다. 집계를 읽을 때 마감이 지난 과제를 시간 초과로 정리한다.
 - 구글 드라이브: 관찰자가 이 섹션의 입력 칸에 과제마다 찾았는지와 걸린 초(못 찾았으면 그만둘 때까지)를 넣는다. 사람 이름은 넣지 않고 참가자 구분(파일럿 참가자·팀원)만 고른다. 한 번에 1~20개, 1시간 이하. 넣은 묶음 목록(시각, 구분, 찾음/과제)에서 잘못 넣은 묶음을 지울 수 있다. `search_events`에 과제마다 한 행(`experiment_tag='m3-gdrive'`, `filters.cohort`, `filters.batch`)이고, 행의 사람 번호는 입력한 관리자다(행에 사람 번호가 꼭 있어야 해서). API `POST/GET /api/metrics/search-experiments/gdrive`, `DELETE .../gdrive/{batch}`.
-- 범위: 다른 칸과 같다(`pilot` = 파일럿만, `all` = 팀원+파일럿, 시연·시험은 늘 뺌). 실험 과제 시작 행과 구글 드라이브 행은 기록할 때 남긴 `filters.cohort`로, 평소 검색은 지금의 `users.cohort`로 가른다. 그래서 실험 기록은 나중에 사람 번호가 비어도(탈퇴) 범위가 남고, 사본이 없는 평소 검색의 탈퇴 기록은 빠진다.
+- 범위: 다른 칸과 같다(`pilot` = 파일럿만, `all` = 팀원+파일럿, 시연·시험은 늘 뺌). 실험 과제 행과 구글 드라이브 행은 기록할 때 남긴 `filters.cohort`로, 평소 검색은 지금의 `users.cohort`로만 가른다. 그래서 실험 기록은 나중에 사람 번호가 비어도(탈퇴) 범위가 남고, 평소 검색의 탈퇴 기록은 위 M3 요약 표와 이 표 모두에서 빠진다. 탈퇴(`app/domain/services/account.py` `_strip_search_events`)는 실험 태그가 있는 행에만 `cohort` 사본을 적고, 평소 검색 행에 `cohort`가 남아 있어도(11/20 2차 검토 전 판이 적은 것) 이 표는 보지 않는다. 두 칸의 '평소 검색' 시도 수와 사람 수는 같은 기간·범위에서 같다(`backend/tests/test_withdraw_experiment_fix6c.py`).
+- 사람 수(평소 검색·실험 과제): 사람 번호로 센다. 탈퇴해 사람 번호가 빈 실험 과제 행은 탈퇴 때 적은 익명 키 `filters.anon`(탈퇴할 때마다 새로 뽑는 무작위 16진수 16자리, 그 사람의 과제 행끼리만 같음)으로 센다. 그래서 여러 사람이 탈퇴해도 한 사람으로 합쳐지지 않는다. 사람 번호도 익명 키도 없는 과제 행(익명 키를 적기 전 판에서 탈퇴한 기록)은 과제 수에는 넣고 사람 수에서는 뺀다(정한 규칙). 그런 기록이 있으면 사람 수가 실제보다 적을 수 있다.
 - 기간: 시도의 시작 시각이 기간 안이면 넣는다(위 M3와 같은 `period_bounds`).
 - 응답에는 수만 있다. 힌트, 파일 이름, 검색어, 사람 번호, `session_key`는 넣지 않는다(시험이 확인).
 - 확인(11/20, 내 PC): `backend/tests/test_search_tasks.py` 10개(힌트 고르기, 과제 고르기 우선순위, 찾음·포기·시간 초과, 파일 삭제 취소, 그만하기, 검색이 과제에 묶임, 원본 열기·미리 보기·검색 클릭 성공, 남의 과제 404, 비교 집계와 범위, 관리자만·응답에 힌트·이름 없음, 구글 드라이브 넣기·목록·지우기·422, 사용자 삭제 때 과제 행 삭제).

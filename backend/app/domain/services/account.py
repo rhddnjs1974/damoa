@@ -10,10 +10,15 @@ commit은 호출한 쪽에서.
   호출한 쪽이 사람 번호 없는 'account.deleted' 기록에 남긴다.
 - 지표용 기록(sync_runs, classification_events, search_events, ai_usage_logs, event_logs)은 외래키가 ON DELETE SET NULL이라
   사람 번호만 비고 남는다(앞의 셋은 마이그레이션 d2e3f4a5b6c7에서 바꿈). 외래키 설정과 상관없이 남도록 지우기 전에 직접 비운다.
+  사람 검증 기록(similar_labels, ai_item_grades)은 외래키 SET NULL에 맡긴다(users·파일·산출물이 지워질 때 번호만 빔).
   - 검색 기록: 검색어(query)와 사용자가 고른 검색 조건(filters의 kind·term_id 등)은 본인이 쓴 것이라 비운다. 탐색 실험 키
     (EXPERIMENT_FILTER_KEYS: task·position·cohort·outcome·observed·batch)는 실험 지표(search_experiment.py)가 쓰므로 남긴다.
-    사람 번호가 빈 뒤에도 '파일럿만' 범위로 가를 수 있게, cohort가 없는 행에는 지금의 users.cohort를 적어 둔다
-    (관리자가 넣은 구글 드라이브 관찰 행은 관찰한 참가자 구분이 이미 있으므로 그대로 둔다).
+    실험 태그가 있는 행(experiment_tag)에만 사람 번호가 빈 뒤에도 범위를 가를 수 있게 cohort가 없으면 지금의 users.cohort를
+    적어 둔다(관리자가 넣은 구글 드라이브 관찰 행은 관찰한 참가자 구분이 이미 있으므로 그대로 둔다). 평소 검색(태그 없음)에는
+    적지 않는다: M3 요약 표처럼 실험 비교의 '평소 검색'에서도 탈퇴한 사람의 기록은 빠진다(docs/metrics.md '범위').
+  - 실험 과제 행(m3-task)에는 실험 비교가 사람 수를 셀 수 있게 익명 키(filters.anon)를 적는다. 탈퇴할 때마다 새로 뽑는
+    무작위 16자리 16진수라 사람 번호·이메일 같은 다른 값에서 나오지 않고, 그 사람의 과제 행끼리만 같다. 구글 드라이브
+    관찰 행은 사람 수를 세지 않으므로 적지 않는다.
   - 동기화 기록: details·errors·verified_details에서 과목·학기 이름, eClass 번호, 오류 경로·문구를 지우고 개수만 남긴다
     (count_only_sync_run). 과목별 일치율(sync_accuracy.course_agreement)을 낼 수 있게 eClass 과목 번호는 실행 안에서만 통하는
     익명 키(anon-1, anon-2…)로 바꾼다.
@@ -21,6 +26,8 @@ commit은 호출한 쪽에서.
 eClass 데이터만 지우기(delete_eclass_rows)
 - 지우는 것: eClass 연결(저장한 토큰 포함), source=canvas인 학기·과목(과목에 딸린 주차·항목·과제·제출물·과목 관계는
   CASCADE), source=canvas인 파일(eClass 제출물 첨부), source=canvas인 달력 일정.
+- 과제에 내가 붙인 파일 연결(assignment_files)은 과제와 함께 CASCADE로 지워진다(파일은 남음). 다시 동기화하면 과제가 새
+  번호로 생기므로 연결은 돌아오지 않는다. 지워질 수는 eclass_counts.assignment_links로 확인 화면에 보인다.
 - 함께 비우는 것: 내 동기화 기록의 이름·번호(탈퇴와 같은 count_only_sync_run, 행과 개수는 남음), 지우는 eClass 제출물에서
   고른 탐색 실험 과제의 힌트 구절과 주차(search_tasks.hint·week_no. 과제 행은 남고 파일 연결은 외래키 SET NULL로 풀림).
 - 남기는 것: 내가 올린 파일(files.course_id·term_id·module_item_id는 SET NULL이라 과목 연결만 풀림. week_no도 함께 비움),
@@ -31,6 +38,7 @@ eClass 데이터만 지우기(delete_eclass_rows)
 
 from __future__ import annotations
 
+import secrets
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -42,6 +50,7 @@ from app.domain.models import (
     AiUsageLog,
     Artifact,
     Assignment,
+    AssignmentFile,
     CalendarEvent,
     ClassificationEvent,
     Course,
@@ -56,8 +65,10 @@ from app.domain.models import (
     Term,
     User,
 )
+from app.domain.services.search_tasks import TASK_TAG
 
 __all__ = [
+    "ANON_FILTER_KEY",
     "EXPERIMENT_FILTER_KEYS",
     "AccountDeleteRows",
     "EclassCounts",
@@ -73,6 +84,9 @@ METRIC_TABLES = (SyncRun, ClassificationEvent, SearchEvent, AiUsageLog, EventLog
 # search_events.filters에서 탈퇴 뒤에도 남기는 키(허용 목록). 탐색 실험 기록(app/domain/services/search_tasks.py의
 # _begin·_finish·add_gdrive)이 넣고 search_experiment.py가 세는 값이다. 목록에 없는 키(사용자가 고른 검색 조건)는 지운다
 EXPERIMENT_FILTER_KEYS = ("task", "position", "cohort", "outcome", "observed", "batch")
+# 탈퇴 때 실험 과제 행에 적는 익명 키(search_experiment.py가 사람 수를 셀 때 사람 번호 대신 쓴다). 8바이트 = 16진수 16자리
+ANON_FILTER_KEY = "anon"
+ANON_KEY_BYTES = 8
 
 # sync_runs에서 남기는 칸(허용 목록). 모두 개수·범위·단계 이름이다(lms_sync.py _finish). current_term(학기 이름)은 뺀다
 SYNC_DETAIL_KEYS = (
@@ -143,12 +157,18 @@ def _count_only_sync_runs(session: Session, user_id: uuid.UUID) -> None:
 
 
 def _strip_search_events(session: Session, user: User) -> None:
-    """검색어와 사용자가 고른 검색 조건을 비우고 실험 키만 남긴다. cohort가 없는 행에는 지금 구분을 적는다."""
+    """검색어와 사용자가 고른 검색 조건을 비우고 실험 키만 남긴다.
+
+    실험 태그가 있는 행에만 cohort가 없으면 지금 구분을 적고, 실험 과제 행에는 이 사람만의 익명 키를 적는다.
+    """
     cohort = str(user.cohort) if user.cohort is not None else None
+    anon = secrets.token_hex(ANON_KEY_BYTES)  # 탈퇴할 때마다 새로 뽑는다(사람 번호에서 나오지 않음)
     for event in session.scalars(sa.select(SearchEvent).where(SearchEvent.user_id == user.id)).all():
         kept = {k: v for k, v in (event.filters or {}).items() if k in EXPERIMENT_FILTER_KEYS}
-        if not kept.get("cohort") and cohort:
+        if event.experiment_tag is not None and not kept.get("cohort") and cohort:
             kept["cohort"] = cohort
+        if event.experiment_tag == TASK_TAG:
+            kept[ANON_FILTER_KEY] = anon
         event.query = ""
         event.filters = kept
     session.flush()
@@ -184,6 +204,7 @@ class EclassCounts:
     calendar_events: int
     artifacts: int  # 과목과 함께 지워지는 내 AI 결과물
     my_files_unlinked: int  # 과목 연결만 풀리는 내가 올린 파일
+    assignment_links: int = 0  # 풀리는 '과제에 붙인 내 파일' 연결(과제와 함께 지워지고 다시 동기화해도 돌아오지 않음)
     storage_keys: list[str] = field(default_factory=list)
 
 
@@ -213,11 +234,16 @@ def eclass_counts(session: Session, user_id: uuid.UUID) -> EclassCounts:
             File, File.user_id == user_id, File.source != Source.CANVAS,
             sa.or_(File.course_id.in_(courses), File.term_id.in_(canvas_terms)),
         ),
+        assignment_links=count(
+            AssignmentFile, AssignmentFile.user_id == user_id,
+            AssignmentFile.assignment_id.in_(sa.select(Assignment.id).where(Assignment.course_id.in_(courses))),
+        ),
     )
 
 
 def delete_eclass_rows(session: Session, user_id: uuid.UUID) -> EclassCounts:
-    """eClass에서 가져온 행과 eClass 연결을 지운다. 내가 올린 파일은 남기고 과목 연결만 푼다. 지운 개수를 돌려준다."""
+    """eClass에서 가져온 행과 eClass 연결을 지운다. 내가 올린 파일은 남기고 과목 연결만 푼다(과제에 붙인 연결은 과제와
+    함께 지워짐). 지운 개수를 돌려준다."""
     counts = eclass_counts(session, user_id)
     courses = _canvas_course_ids(user_id)
     canvas_terms = sa.select(Term.id).where(Term.user_id == user_id, Term.source == Source.CANVAS)
@@ -247,6 +273,13 @@ def delete_eclass_rows(session: Session, user_id: uuid.UUID) -> EclassCounts:
         sa.update(SearchTask)
         .where(SearchTask.user_id == user_id, SearchTask.file_id.in_(canvas_files))
         .values(hint="", week_no=None)
+    )
+    # 과제에 붙인 내 파일 연결: 과제와 함께 CASCADE로도 지워지지만 세어 알린 것과 같게 직접 지운다(파일은 남음)
+    session.execute(
+        sa.delete(AssignmentFile).where(
+            AssignmentFile.user_id == user_id,
+            AssignmentFile.assignment_id.in_(sa.select(Assignment.id).where(Assignment.course_id.in_(courses))),
+        )
     )
     # 동기화 기록에 남은 과목·학기 이름과 eClass 번호(행과 개수는 남김)
     _count_only_sync_runs(session, user_id)

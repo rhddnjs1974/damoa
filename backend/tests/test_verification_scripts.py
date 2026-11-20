@@ -156,6 +156,8 @@ def test_plan_sends_item_text_and_excerpt_once_per_artifact(session: Session, us
     assert len(plan.jobs) == 1 and plan.items == 2 and plan.skipped == 0
     prompt = plan.jobs[0].prompt
     assert "[항목 cards.0]" in prompt and "[항목 cards.1]" in prompt and "스택은 나중에 넣은" in prompt
+    # 자료 이름(파일 이름·과제 제목)과 산출물 제목은 보내지 않는다(11/20 2차 검토, 개인정보 안내와 맞춤)
+    assert "강의안" not in prompt and "단어장" not in prompt.split("\n", 1)[1] and "(자료 발췌)" in prompt
 
 
 def test_run_writes_judge_grades_logs_cost_and_reports_agreement(session: Session, user: User) -> None:

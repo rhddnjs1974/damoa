@@ -244,7 +244,8 @@ erDiagram
 **탈퇴와 지우기**(11/20 6번 묶음, `docs/privacy.md`): 탈퇴는 `users` 행을 지운다. 사용자에 딸린 표는 모두 `→ users (CASCADE)`라 함께
 지워지고, 지표 로그(`sync_runs`, `classification_events`, `search_events`, `ai_usage_logs`, `event_logs`)는 `SET NULL`이라 사람 번호만 비고
 남는다(앞의 셋은 11/20에 CASCADE에서 바꿈). 탈퇴 함수(`app/domain/services/account.py`)는 외래키와 상관없이 지우기 전에 사람 번호를 직접
-비우고, 검색어(`search_events.query`·`filters`)도 비운다. 새 표에 `user_id`를 둘 때는 CASCADE(본인 데이터) 또는 SET NULL(지표 기록)을 꼭 붙인다
+비우고, 검색어(`search_events.query`)와 사용자가 고른 검색 조건(`filters`에서 실험 키가 아닌 것)도 비운다(`filters`는 아래 `search_events` 표).
+사람 검증 기록(`similar_labels`, `ai_item_grades`)도 `SET NULL`이라 사람 번호와 파일·산출물 번호만 비고 남는다. 새 표에 `user_id`를 둘 때는 CASCADE(본인 데이터) 또는 SET NULL(지표 기록)을 꼭 붙인다
 (외래키에 ON DELETE가 없으면 탈퇴가 실패한다, `tests/test_models.py`가 모든 외래키에 ON DELETE가 있는지 본다).
 
 **시연 계정 판정**(11/19 검토 3번, 마이그레이션 없음): 시연 합성 데이터 계정(`scripts/seed_demo.py`가 만듦)은 AI 예산의 시연 몫을 쓰고
@@ -613,10 +614,10 @@ erDiagram
 
 | 컬럼 | 타입 | 의미 |
 |---|---|---|
-| `user_id` | → users (SET NULL)? | 탈퇴하면 사람 번호를 비워 남김(11/20, 전에는 CASCADE로 행째 지움). 검색어는 개인 정보라 탈퇴 함수가 `query`를 빈 글자로, `filters`를 빈 값으로 바꾼다 |
+| `user_id` | → users (SET NULL)? | 탈퇴하면 사람 번호를 비워 남김(11/20, 전에는 CASCADE로 행째 지움). 검색어는 개인 정보라 탈퇴 함수(`account.py` `_strip_search_events`)가 `query`를 빈 글자로 바꾸고, `filters`는 실험 키(`EXPERIMENT_FILTER_KEYS`: `task`·`position`·`cohort`·`outcome`·`observed`·`batch`)만 남긴다. 실험 태그가 있는 행에만 `cohort`가 없으면 지금 `users.cohort`를 적고, `m3-task` 행에는 사람 수를 세는 익명 키 `anon`(탈퇴마다 새로 뽑는 무작위 16진수 16자리)을 적는다. 평소 검색(태그 없음) 행은 고른 조건이 지워져 보통 빈 값이 된다(`docs/privacy.md` 5절) |
 | `session_key` | VARCHAR(64)? | 같은 과제(찾기 시도) 안에서 검색어를 여러 번 바꾼 경우 묶는 키(프론트가 생성) |
 | `query` | VARCHAR(500) | 검색어 |
-| `filters` | JSON (dict) | 학기·과목 필터 등 |
+| `filters` | JSON (dict) | 학기·과목 필터 등. 탐색 실험 행에는 실험 키(`task`·`position`·`cohort`·`outcome`·`observed`·`batch`, 탈퇴 뒤 `anon`) |
 | `result_count` | INTEGER | 결과 개수 |
 | `clicked_kind`, `clicked_id` | enum `SearchResultKind`?, UUID? | 클릭한 결과(여러 테이블을 가리키므로 FK 없음) |
 | `clicked_rank` | INTEGER? | 결과 목록에서 몇 번째였는지(1부터) |

@@ -352,8 +352,8 @@ def test_delete_account_removes_everything_but_anonymous_metrics(
         rows = session.scalars(sa.select(model)).all()
         assert len(rows) == 1 and rows[0].user_id is None, model.__tablename__
     search = session.scalars(sa.select(SearchEvent)).one()
-    # 고른 검색 조건(course)은 지우고, 범위를 가를 수 있게 구분만 적어 둔다
-    assert search.query == "" and search.filters == {"cohort": "team"} and search.success is True
+    # 고른 검색 조건(course)은 지운다. 평소 검색(실험 태그 없음)에는 구분 사본도 적지 않는다(M3 요약 표와 같게 범위에서 빠짐)
+    assert search.query == "" and search.filters == {} and search.success is True
     assert session.scalars(sa.select(EventLog).where(EventLog.name == "app.active")).one().user_id is None
     deleted = session.scalars(sa.select(EventLog).where(EventLog.name == "account.deleted")).one()
     assert deleted.user_id is None and deleted.props == {"cohort": "team", "files": 3, "feedback": 0}
@@ -364,7 +364,8 @@ def _no_blob() -> dict[str, object]:
 
 
 def test_delete_account_keeps_experiment_records_and_their_scope(session: Session, user: User, tmp_path: Path) -> None:
-    """탈퇴해도 탐색 실험 기록(m3-task·m3-gdrive)과 평소 검색 기록이 같은 범위로 세어진다(검색어·고른 조건만 지움)."""
+    """탈퇴해도 탐색 실험 기록(m3-task·m3-gdrive)은 같은 범위로 세어진다(검색어·고른 조건만 지움). 평소 검색은 M3 요약
+    표와 같게 실험 비교에서도 빠진다."""
     from app.domain.services.search_experiment import experiment_summary
     from app.domain.services.search_tasks import GDRIVE_TAG, TASK_TAG
 
@@ -394,7 +395,7 @@ def test_delete_account_keeps_experiment_records_and_their_scope(session: Sessio
 
     def counts(scope: str) -> dict[str, tuple[object, ...]]:
         s = experiment_summary(session, 7, scope=scope)
-        return {g.group: (g.tasks, g.successes, g.entries, dict(g.outcomes)) for g in s.groups}
+        return {g.group: (g.tasks, g.successes, g.entries, g.people, dict(g.outcomes)) for g in s.groups}
 
     before = {scope: counts(scope) for scope in ("pilot", "all")}
     assert before["pilot"]["m3-task"][:2] == (1, 0) and before["pilot"]["m3-gdrive"][:3] == (2, 1, 1)
@@ -403,14 +404,21 @@ def test_delete_account_keeps_experiment_records_and_their_scope(session: Sessio
     account_api.purge_account(session, pilot.id, tmp_path, **_no_blob())  # type: ignore[arg-type]
     account_api.purge_account(session, observer.id, tmp_path, **_no_blob())  # type: ignore[arg-type]
     session.expire_all()
-    assert {scope: counts(scope) for scope in ("pilot", "all")} == before
+    after = {scope: counts(scope) for scope in ("pilot", "all")}
+    for scope in ("pilot", "all"):
+        assert after[scope]["m3-task"] == before[scope]["m3-task"]  # 사람 수도 익명 키로 그대로
+        assert after[scope]["m3-gdrive"] == before[scope]["m3-gdrive"]
+        assert after[scope]["usual"][:2] == (0, 0)  # 평소 검색은 M3 요약 표처럼 빠진다
 
     rows = session.scalars(sa.select(SearchEvent)).all()
     assert all(r.user_id is None and r.query == "" for r in rows)
     assert not any(k in (r.filters or {}) for r in rows for k in ("kind", "term_id"))
     gdrive = [r.filters for r in rows if r.experiment_tag == GDRIVE_TAG]
-    # 관찰 행의 구분은 관찰한 참가자 구분(pilot) 그대로다(넣은 관리자의 구분 team으로 덮지 않음)
+    # 관찰 행의 구분은 관찰한 참가자 구분(pilot) 그대로다(넣은 관리자의 구분 team으로 덮지 않음). 익명 키는 적지 않는다
     assert all(f["cohort"] == "pilot" and f["batch"] == "b1" and f["observed"] is True for f in gdrive)
+    assert not any("anon" in f for f in gdrive)
+    usual = [r.filters for r in rows if r.experiment_tag is None]
+    assert usual == [{}]
 
 
 def _named_sync_run(owner: User) -> SyncRun:
@@ -579,7 +587,7 @@ def test_eclass_data_counts_then_delete_keeps_my_files(client: TestClient, sessi
     ids = _seed_eclass(session, user)
     counts = client.get("/api/account/eclass-data").json()
     assert counts == {"connected": True, "terms": 1, "courses": 1, "assignments": 1, "files": 1, "calendar_events": 1,
-                      "artifacts": 1, "my_files_unlinked": 1}
+                      "artifacts": 1, "my_files_unlinked": 1, "assignment_links": 0}
     res = client.delete("/api/account/eclass-data")
     assert res.status_code == 200 and res.json()["courses"] == 1
 

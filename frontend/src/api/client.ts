@@ -1499,6 +1499,7 @@ export type EclassData = {
   calendar_events: number
   artifacts: number // 과목과 함께 지워지는 내 AI 결과물
   my_files_unlinked: number // 남지만 과목 연결이 풀리는 내가 올린 파일
+  assignment_links: number // 풀리는 '과제에 붙인 내 파일' 연결(다시 동기화해도 돌아오지 않음)
 }
 
 export function getEclassData(): Promise<EclassData> {

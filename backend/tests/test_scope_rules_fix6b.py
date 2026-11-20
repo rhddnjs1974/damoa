@@ -163,7 +163,9 @@ def test_experiment_all_scope_drops_demo_test_and_reads_tombstone_copies(session
         _row(session, u)  # 평소 검색
         _row(session, u, tag=svc.TASK_TAG, key=f"m3-task-{u.cohort}",
              filters={"task": "start", "cohort": str(u.cohort), "outcome": "found"})
-    _row(session, None)  # 탈퇴한 사람의 평소 검색: 사본이 없어 뺀다
+    # 탈퇴한 사람의 평소 검색: 평소 검색은 지금 users.cohort로만 가르므로 행에 구분이 있어도 뺀다(실제 탈퇴 경로는
+    # test_withdraw_experiment_fix6c.py)
+    _row(session, None, filters={"cohort": "pilot"})
     _row(session, None, tag=svc.TASK_TAG, key="m3-task-gone",  # 탈퇴한 파일럿의 과제: 사본으로 센다
          filters={"task": "start", "cohort": "pilot", "outcome": "gave_up"}, success=False)
     _row(session, None, tag=svc.TASK_TAG, key="m3-task-gone-demo",
@@ -177,6 +179,8 @@ def test_experiment_all_scope_drops_demo_test_and_reads_tombstone_copies(session
     assert (every["usual"].tasks, every["usual"].people) == (2, 2)
     assert (every["m3-task"].tasks, every["m3-task"].successes) == (3, 2)
     assert every["m3-task"].outcomes == {"found": 2, "gave_up": 1, "timeout": 0}
+    # 사람 번호도 익명 키(filters.anon)도 없는 탈퇴 과제는 시도 수에는 넣고 사람 수에서는 뺀다
+    assert every["m3-task"].people == 2
     assert every["m3-gdrive"].tasks == 1
     pilot = {g.group: g for g in experiment_summary(session, 7, "pilot", now=NOW).groups}
     assert (pilot["usual"].tasks, pilot["m3-task"].tasks, pilot["m3-gdrive"].tasks) == (1, 2, 1)

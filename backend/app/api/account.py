@@ -36,7 +36,7 @@ from app.api.sync import STALE_AFTER
 from app.config import settings
 from app.db import get_session
 from app.domain.models import LmsConnection, SyncRun, SyncStatus, User, utcnow
-from app.domain.services.account import delete_account_rows, delete_eclass_rows, eclass_counts
+from app.domain.services.account import EclassCounts, delete_account_rows, delete_eclass_rows, eclass_counts
 from app.domain.services.auth import (
     RESET_CODE_LIFETIME,
     AuthError,
@@ -208,15 +208,20 @@ class EclassDataOut(BaseModel):
     calendar_events: int
     artifacts: int  # 과목과 함께 지워지는 내 AI 결과물
     my_files_unlinked: int  # 남지만 과목 연결이 풀리는 내가 올린 파일
+    assignment_links: int  # 풀리는 '과제에 붙인 내 파일' 연결(다시 동기화해도 돌아오지 않음)
+
+
+def _eclass_out(c: EclassCounts) -> EclassDataOut:
+    return EclassDataOut(
+        connected=c.connected, terms=c.terms, courses=c.courses, assignments=c.assignments, files=c.files,
+        calendar_events=c.calendar_events, artifacts=c.artifacts, my_files_unlinked=c.my_files_unlinked,
+        assignment_links=c.assignment_links,
+    )
 
 
 @router.get("/account/eclass-data", response_model=EclassDataOut)
 def eclass_data(session: Session = Depends(get_session), user: User = Depends(get_current_user)) -> EclassDataOut:
-    c = eclass_counts(session, user.id)
-    return EclassDataOut(
-        connected=c.connected, terms=c.terms, courses=c.courses, assignments=c.assignments, files=c.files,
-        calendar_events=c.calendar_events, artifacts=c.artifacts, my_files_unlinked=c.my_files_unlinked,
-    )
+    return _eclass_out(eclass_counts(session, user.id))
 
 
 @router.delete("/account/eclass-data", response_model=EclassDataOut)
@@ -238,10 +243,7 @@ def delete_eclass_data(
     log_event(session, "account.eclass_data_deleted", user_id=user_id, props={"courses": c.courses, "files": c.files})
     session.commit()
     _remove_stored(session, storage_dir, c.storage_keys, user_id=None)
-    return EclassDataOut(
-        connected=c.connected, terms=c.terms, courses=c.courses, assignments=c.assignments, files=c.files,
-        calendar_events=c.calendar_events, artifacts=c.artifacts, my_files_unlinked=c.my_files_unlinked,
-    )
+    return _eclass_out(c)
 
 
 # ---------------------------------------------------------------------------

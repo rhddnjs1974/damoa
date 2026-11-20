@@ -3,21 +3,38 @@
 // '이 제안으로 넣기'·'고쳐서 넣기'로 사용자가 정해야 파일 자리가 바뀐다(서버 분류 기록 method=ai로 따로 셈).
 // 근거 구절이 보낸 본문에 실제로 없으면 '근거 없음'으로 보인다. 설명은 docs/classification.md 'AI 단계'.
 // 고를 과목이 없으면(eClass를 잇지 않은 파일럿 참가자 등) 버튼 대신 '과목이 없어 쓸 수 없습니다'만 보인다.
+// 날짜 칸으로 올린 파일은 놓은 날짜를 함께 보낸다. AI가 주차를 모르면 서버가 그 날짜의 주차를 제안 주차로 적어,
+// '이 제안으로 넣기'가 AI 제안 수정률에 그대로 확정으로 남는다(11/20 2차 검토). 날짜는 AI에 보내지 않는다.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CLASSIFY_AI_STATUS_KEY, getClassifyAiStatus, suggestCourse } from '../api/classifyAi.ts'
+import { fetchJson } from '../api/client.ts'
+import { CLASSIFY_AI_STATUS_KEY, getClassifyAiStatus, type ClassifyAiSuggestion } from '../api/classifyAi.ts'
+
+// 서버 응답의 week_from_date(제안 주차를 놓은 날짜로 채웠는가)까지 읽는다
+type Suggestion = ClassifyAiSuggestion & { week_from_date?: boolean }
+
+// 누를 때만 보낸다(자동 호출 없음). 놓은 날짜가 있으면 본문에 싣는다
+function suggestCourseAt(fileId: string, dropDate: string | null | undefined): Promise<Suggestion> {
+  return fetchJson(`/api/files/${fileId}/ai-suggest`, {
+    method: 'POST',
+    ...(dropDate
+      ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ drop_date: dropDate }) }
+      : {}),
+  })
+}
 
 type Props = {
   fileId: string
+  dropDate?: string | null // 달력 날짜 칸에 놓았을 때 그 날짜(올리기 응답의 suggestion.drop_date)
   pending: boolean // 카드가 저장 중
   onAccept: (courseId: string, week: number | null) => void
   onEdit: (courseId: string, week: number | null) => void
 }
 
-function AiClassifySuggest({ fileId, pending, onAccept, onEdit }: Props) {
+function AiClassifySuggest({ fileId, dropDate, pending, onAccept, onEdit }: Props) {
   const queryClient = useQueryClient()
   const status = useQuery({ queryKey: CLASSIFY_AI_STATUS_KEY, queryFn: getClassifyAiStatus, staleTime: 60_000 })
   const ask = useMutation({
-    mutationFn: () => suggestCourse(fileId),
+    mutationFn: () => suggestCourseAt(fileId, dropDate),
     onSettled: () => queryClient.invalidateQueries({ queryKey: CLASSIFY_AI_STATUS_KEY }),
   })
   // 서버에 AI가 연결되지 않았으면 버튼을 보이지 않는다
@@ -57,7 +74,8 @@ function AiClassifySuggest({ fileId, pending, onAccept, onEdit }: Props) {
       {s && s.course_id !== null && (
         <>
           <p className="ai-suggest-result" role="status">
-            <span className="badge badge-muted">AI 제안</span> <b>{s.course_name}</b> · {s.week_no ? `${s.week_no}주차` : '주차 미정'}
+            <span className="badge badge-muted">AI 제안</span> <b>{s.course_name}</b> ·{' '}
+            {s.week_no ? `${s.week_no}주차${s.week_from_date ? '(놓은 날짜로)' : ''}` : '주차 미정'}
           </p>
           <p className="ai-suggest-evidence">
             {s.evidence_found ? (

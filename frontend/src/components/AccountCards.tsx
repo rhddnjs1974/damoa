@@ -124,7 +124,7 @@ export function EclassDataCard({ me }: { me: Me }) {
       <h2 id="eclass-data-title">eClass에서 가져온 데이터만 지우기</h2>
       <p className="muted">
         eClass 연결(저장한 토큰)과 동기화로 가져온 학기·과목·과제·제출물·주차·강의 자료 목록·eClass 일정을 지웁니다. 내가 올린 파일은
-        남지만 과목 연결이 풀려 과목 없는 파일이 됩니다. 내 동기화 기록은 과목·학기 이름과 eClass 번호를 지우고 개수만 남깁니다.
+        남지만 과목 연결과 과제에 붙인 연결이 풀려 과목 없는 파일이 됩니다. 내 동기화 기록은 과목·학기 이름과 eClass 번호를 지우고 개수만 남깁니다.
       </p>
       {remove.isSuccess && (
         <p className="status status-ok">
@@ -147,13 +147,16 @@ export function EclassDataCard({ me }: { me: Me }) {
               </li>
               <li>
                 함께 지워지는 것: 이 과목들에서 만든 AI 결과물 {d.artifacts}개(프로젝트에도 넣은 결과물은 남고 과목 연결만 풀림), eClass
-                제출물에서 고른 자료 찾기 실험 힌트 구절
+                과제에 붙인 내 파일 연결 {d.assignment_links}개(파일은 남음), eClass 제출물에서 고른 자료 찾기 실험 힌트 구절
               </li>
               <li>
                 남는 것: 내가 올린 파일. 그중 {d.my_files_unlinked}개는 과목·주차 연결이 풀립니다. 직접 넣은 달력 일정도 남습니다. 동기화
                 기록은 개수만 남습니다
               </li>
-              <li>되돌릴 수 없습니다. eClass 쪽 데이터는 그대로이니 다시 연결해 동기화하면 다시 가져옵니다</li>
+              <li>
+                되돌릴 수 없습니다. eClass 쪽 데이터는 그대로이니 다시 연결해 동기화하면 다시 가져옵니다. 과제에 붙인 내 파일 연결은 다시
+                동기화해도 돌아오지 않습니다
+              </li>
             </ul>
           )}
           {remove.error && <p className="status status-error">{remove.error.message}</p>}

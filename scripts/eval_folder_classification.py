@@ -62,6 +62,7 @@ import random
 import sys
 import time
 from collections import Counter, defaultdict
+from collections.abc import Collection
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -353,12 +354,23 @@ def ai_options(candidates: list[Any], when: datetime) -> list[Any]:
     ]
 
 
-def tally(samples: list[dict], records: list[tuple[int, Any]], answers: dict[int, Any] | None) -> Counter[str]:
-    """정답·틀림·분류 안 함. answers가 있으면 AI가 과목을 고른 파일은 그 과목으로 바꿔 센다('모름'은 규칙 결과 그대로)."""
+def tally(samples: list[dict], records: list[tuple[int, Any]], answers: dict[int, Any] | None,
+          targets: Collection[int] | None = None) -> Counter[str]:
+    """정답·틀림·분류 안 함. answers가 있으면 AI가 과목을 고른 파일은 그 과목으로 바꿔 센다('모름'은 규칙 결과 그대로).
+
+    AI 답은 이 방식(records)에서 AI 대상인 파일(targets)에만 쓴다. answers는 두 방식(처음·쓰면서)이 같이 쓰므로, 한 방식에서
+    대상이라 받은 답이 다른 방식에서 확신이 높은 파일까지 바꾸지 않게 한다(11/20 2차 검토). targets를 주지 않으면
+    서버와 같은 기준(classify_ai.LOW_CONFIDENCE)으로 records에서 고른다.
+    """
+    if answers and targets is None:
+        from app.domain.services.classify_ai import LOW_CONFIDENCE
+
+        targets = ai_targets(records, LOW_CONFIDENCE)
+    allowed = set(targets or ())
     out: Counter[str] = Counter()
     for i, r in records:
         course_id = r.course_id
-        a = (answers or {}).get(i)
+        a = (answers or {}).get(i) if i in allowed else None
         if a is not None and a.course_id is not None:
             course_id = a.course_id
         if course_id is None:
@@ -443,7 +455,7 @@ def make_ai_runner(args: argparse.Namespace, user: Any, samples: list[dict], can
         print(f"AI 답 {len(asked)}개: 과목을 고름 {sum(1 for a in asked if a.course_id)}개, "
               f"모름 {sum(1 for a in asked if not a.course_id)}개, "
               f"근거 구절이 본문에 없음 {sum(1 for a in asked if a.course_id and not a.evidence_found)}개, 실패 {failed}개")
-        for line in ai_table(tally(samples, records, None), tally(samples, records, answers)):
+        for line in ai_table(tally(samples, records, None), tally(samples, records, answers, targets)):
             print(line)
 
     return runner

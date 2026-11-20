@@ -2,7 +2,10 @@
 
 팀원이 '검증' 화면에서 채점한 항목(ai_item_grades) 중 아직 Claude 채점이 없는 것을 산출물마다 묶어 Claude에 보내고,
 돌아온 답을 같은 행의 judge_grade에 적는다. 그다음 도구별로 사람 채점과 같은 답의 비율(일치율)을 낸다.
-Claude가 보는 것은 사람이 채점 화면에서 본 것과 같다: 항목 글과 넣은 자료의 발췌(app/domain/services/verification.py).
+Claude에 보내는 것: 도구 이름, 항목 키, 항목 글, 그 결과물에 넣은 자료의 발췌 글(사람이 채점 화면에서 본 발췌와 같음,
+app/domain/services/verification.py)과 그 발췌가 자료 쪽인지 내 필기 쪽인지. 자료 이름(올린 파일 이름·eClass 과제 제목),
+산출물 제목, 사용자 정보는 보내지 않는다. 자료 이름은 채점에 쓰지 않아 11/20 2차 검토 뒤 뺐다(개인정보 안내의
+'항목의 글과 그 결과물에 넣은 자료의 발췌'와 맞춤).
 
 비용
 - 기본은 미리보기: 호출 수, 항목 수, 어림 비용과 최대 비용, 지금까지 쓴 비용만 보이고 호출하지 않는다.
@@ -113,10 +116,11 @@ class Plan:
 
 
 def _item_block(view: dict[str, Any], excerpts: list[dict[str, str]]) -> str:
+    """항목 하나의 지시문 조각. 발췌는 글만 넣고 자료 이름(파일 이름·과제 제목)은 넣지 않는다."""
     lines = [f"[항목 {view['key']}]", view["text"]]
     for e in excerpts:
         side = "내 필기" if e.get("side") == "notes" else "자료"
-        lines.append(f"({side} 발췌: {e['title']})\n{e['text']}")
+        lines.append(f"({side} 발췌)\n{e['text']}")
     if not excerpts:
         lines.append("(자료 발췌 없음)")
     return "\n".join(lines)

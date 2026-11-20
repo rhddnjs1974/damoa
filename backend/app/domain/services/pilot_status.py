@@ -6,7 +6,9 @@
 - eClass 연결 수: 토큰을 저장한 파일럿 참가자 수(파일럿은 eClass 연결 없이 쓰는 것이 결정이라 보통 0)
 - 올린 파일 수: 파일럿 참가자가 올린 파일 중 지금 남은 것(옛 판 제외, eClass 제출물 제외)
 - 이번 달 AI 비용(파일럿 몫): 이번 달(한국 날짜) 파일럿 참가자의 AI 호출 비용 합계(예약 행 제외)
-의견 수는 다른 갈래(의견 보내기)가 붙인다.
+- 받은 의견: 최근 7일(활동자와 같은 기간) 파일럿 참가자가 보낸 의견 수와, 기간과 상관없이 아직 확인하지 않은 파일럿 의견 수.
+  보낸 때 복사해 둔 feedback.cohort로 가른다(탈퇴해 사람 번호가 빈 글도 그 사본으로 센다, 의견 칸과 같은 규칙).
+  글·종류별 목록은 같은 화면 아래 '의견과 가격 반응' 칸에 있다.
 """
 
 from __future__ import annotations
@@ -19,9 +21,19 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.domain.models import AiUsageLog, File, FileOrigin, LmsConnection, User, UserCohort, utcnow
+from app.domain.models import (
+    AiUsageLog,
+    Feedback,
+    FeedbackStatus,
+    File,
+    FileOrigin,
+    LmsConnection,
+    User,
+    UserCohort,
+    utcnow,
+)
 from app.domain.services.auth import min_signup_code_chars, pilot_code_problem
-from app.domain.services.metric_scope import in_scope
+from app.domain.services.metric_scope import cohort_column_in_scope, in_scope
 from app.domain.services.reuse import _active_user_ids
 from app.domain.services.service_metrics import RESERVED, month_bounds, period_bounds
 
@@ -43,6 +55,8 @@ class PilotStatus:
     ai_calls_month: int
     ai_unknown_cost_calls_month: int
     month_start: datetime
+    feedback_7d: int = 0  # 최근 7일 받은 파일럿 의견 수
+    feedback_unseen: int = 0  # 아직 확인하지 않은 파일럿 의견 수(기간 무관)
 
 
 def signup_state(
@@ -90,11 +104,18 @@ def pilot_status(session: Session, *, limit: int, code: str | None, contact: str
             in_scope(AiUsageLog.user_id, PILOT),
         )
     ).all()
+    pilot_feedback = cohort_column_in_scope(Feedback.cohort, PILOT)
+    feedback_7d = int(session.scalar(
+        sa.select(sa.func.count()).select_from(Feedback).where(
+            pilot_feedback, Feedback.created_at >= start7, Feedback.created_at < end7)) or 0)
+    feedback_unseen = int(session.scalar(
+        sa.select(sa.func.count()).select_from(Feedback).where(
+            pilot_feedback, Feedback.status == FeedbackStatus.NEW)) or 0)
     return PilotStatus(
         pilot_users=pilot_users, signup_limit=limit, signup_open=open_, signup_closed_reason=reason,
         active_7d=len(_active_user_ids(session, start7, end7, PILOT)),
         eclass_connected=connected, files=int(files), file_users=int(file_users),
         ai_cost_month_usd=float(sum((c for c in costs if c is not None), Decimal(0))),
         ai_calls_month=len(costs), ai_unknown_cost_calls_month=sum(1 for c in costs if c is None),
-        month_start=m_start,
+        month_start=m_start, feedback_7d=feedback_7d, feedback_unseen=feedback_unseen,
     )

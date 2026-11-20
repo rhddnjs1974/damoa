@@ -13,6 +13,9 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.domain.models import (
     AiUsageLog,
+    Feedback,
+    FeedbackKind,
+    FeedbackStatus,
     File,
     FileOrigin,
     LmsConnection,
@@ -209,6 +212,30 @@ def test_pilot_status_is_counts_only(
     assert admin.get("/api/metrics/pilot").status_code == 403
     anon_client.cookies.clear()
     assert anon_client.get("/api/metrics/pilot").status_code == 401
+
+
+def test_pilot_status_counts_pilot_feedback_only(admin: TestClient, session: Session, user: User) -> None:
+    """11/20 2차 검토: 파일럿 현황 카드에 받은 의견 수(최근 7일)와 확인하지 않은 수. 보낸 때의 구분 사본으로 가르고 수만 준다."""
+    p = _person(session, "의견참가자", UserCohort.PILOT)
+    d = _person(session, "시연", UserCohort.DEMO)
+
+    def fb(owner: User | None, cohort: UserCohort, *, days_ago: int = 0, seen: bool = False) -> None:
+        session.add(Feedback(user_id=owner.id if owner else None, cohort=cohort, kind=FeedbackKind.BUG,
+                             body="비밀의견글", status=FeedbackStatus.SEEN if seen else FeedbackStatus.NEW,
+                             created_at=utcnow() - timedelta(days=days_ago)))
+
+    fb(p, UserCohort.PILOT)
+    fb(p, UserCohort.PILOT, seen=True)
+    fb(None, UserCohort.PILOT)  # 탈퇴해 사람 번호가 빈 파일럿 의견도 사본으로 센다
+    fb(p, UserCohort.PILOT, days_ago=10)  # 7일 밖: 기간 수에는 없고, 확인하지 않은 수에는 있다
+    fb(user, UserCohort.TEAM)  # 팀원 의견은 파일럿 카드에 없다
+    fb(d, UserCohort.DEMO)
+    session.commit()
+    res = admin.get("/api/metrics/pilot")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert (body["feedback_7d"], body["feedback_unseen"]) == (3, 3)
+    assert "비밀의견글" not in res.text and "의견참가자" not in res.text and str(p.id) not in res.text
 
 
 # ---------- M1 ----------

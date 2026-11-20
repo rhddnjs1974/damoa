@@ -125,22 +125,28 @@ def quota_state(session: Session, user: User, *, daily_limit: int, monthly_budge
         )
     ) or 0
     month_rows = session.execute(
-        sa.select(AiUsageLog.cost_usd, AiUsageLog.input_tokens, AiUsageLog.output_tokens)
+        sa.select(AiUsageLog.cost_usd, AiUsageLog.input_tokens, AiUsageLog.output_tokens, AiUsageLog.feature)
         .where(AiUsageLog.created_at >= _kst_month_start(now))
         .where(~AiUsageLog.feature.like("judge.%"))  # 사람 검증 Claude 채점은 따로 $5(결정 9, scripts/judge_ai_quality.py)
     ).all()
     worst_in, worst_out = _worst_prices()
-    # 사용량을 모르는 실패(연결 끊김 등)는 한 번에 쓸 수 있는 최대치로 어림한다(상한을 넘지 않는 쪽으로)
-    unknown_call = (Decimal(MAX_INPUT_CHARS) * worst_in + Decimal(20_000) * worst_out) / Decimal(1_000_000)
+    # 사용량을 모르는 실패(연결 끊김 등)는 그 기능의 호출 한 번이 쓸 수 있는 최대치로 어림한다(상한을 넘지 않는 쪽으로).
+    # AI 도구는 자료 글자 상한과 출력 2만 토큰, AI 과목 찾기(classify, 평가 스크립트의 classify.eval)는 그 호출이 보낼 수 있는
+    # 최대 글자와 출력 상한(classify_ai.max_call_cost). 11/20 2차 검토: 과목 찾기 실패도 AI 도구 최대치로 세어 예산이 빨리 막혔다
+    from app.domain.services.classify_ai import max_call_cost
+
+    unknown_tool = (Decimal(MAX_INPUT_CHARS) * worst_in + Decimal(20_000) * worst_out) / Decimal(1_000_000)
+    unknown_classify = max_call_cost(worst_in, worst_out)
     spent = Decimal("0")
     unknown = 0
-    for cost, i, o in month_rows:
+    for cost, i, o, feature in month_rows:
         if cost is not None:
             spent += Decimal(cost)
         else:
             unknown += 1
             by_tokens = (Decimal(i or 0) * worst_in + Decimal(o or 0) * worst_out) / Decimal(1_000_000)
-            spent += by_tokens if (i or o) else unknown_call
+            classify = feature == "classify" or str(feature or "").startswith("classify.")
+            spent += by_tokens if (i or o) else (unknown_classify if classify else unknown_tool)
     return QuotaState(daily_limit, int(used), monthly_budget_usd, float(spent), unknown, reserve_usd)
 
 

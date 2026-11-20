@@ -2,7 +2,9 @@
 
 GET  /api/classify-ai/status          켜져 있는지, 모델, 오늘 쓴 횟수(하루 상한은 AI 도구와 따로), 막힌 까닭, 보내는 글자 수,
                                       고를 과목 수(0이면 화면이 버튼 대신 '과목이 없어 쓸 수 없습니다'를 보인다)
-POST /api/files/{file_id}/ai-suggest  본문 앞부분과 이번 학기 과목·주차 목록을 Claude에 보내 제안 하나(파일 자리는 바꾸지 않음)
+POST /api/files/{file_id}/ai-suggest  본문 앞부분과 이번 학기 과목·주차 목록을 Claude에 보내 제안 하나(파일 자리는 바꾸지 않음).
+                                      본문(선택) {"drop_date": "YYYY-MM-DD"}: 날짜 칸에 놓은 날짜. AI가 주차를 모르면 이 날짜로
+                                      제안 주차를 채운다(AI에는 보내지 않음)
 GET  /api/metrics/classify-ai         관리자만: 호출·비용, 제안을 받은 파일의 확정 결과(전후 수정률), 근거 확인 비율(합계만)
 
 제안을 정하는 것은 기존 PATCH /api/files/{id}·POST /api/files/{id}/confirm이 한다(uploads.correct_file).
@@ -12,7 +14,7 @@ from __future__ import annotations
 
 import os
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -81,11 +83,16 @@ def classify_ai_status(session: Session = Depends(get_session), user: User = Dep
                      send_chars=SEND_CHARS, courses=option_count(session, user))
 
 
+class SuggestIn(BaseModel):
+    drop_date: date | None = None  # 달력 날짜 칸에 놓은 날짜(올리기 응답의 suggestion.drop_date)
+
+
 class SuggestOut(BaseModel):
     event_id: uuid.UUID
     course_id: uuid.UUID | None  # None = AI도 모름
     course_name: str | None
-    week_no: int | None
+    week_no: int | None  # 제안 주차(AI가 모르고 날짜 칸으로 올린 파일이면 놓은 날짜의 주차)
+    week_from_date: bool = False  # week_no를 놓은 날짜로 채웠는가
     evidence: str  # AI가 적은 근거 구절
     evidence_found: bool  # 그 구절이 보낸 본문에 실제로 있는가(없으면 화면에 '근거 없음')
     unknown: bool
@@ -96,7 +103,8 @@ class SuggestOut(BaseModel):
 
 
 @router.post("/files/{file_id}/ai-suggest", response_model=SuggestOut)
-def ai_suggest(file_id: uuid.UUID, session: Session = Depends(get_session), user: User = Depends(get_current_user),
+def ai_suggest(file_id: uuid.UUID, body: SuggestIn | None = None, session: Session = Depends(get_session),
+               user: User = Depends(get_current_user),
                client: LlmClient | None = Depends(get_classify_llm_client)) -> SuggestOut:
     if client is None:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -106,14 +114,16 @@ def ai_suggest(file_id: uuid.UUID, session: Session = Depends(get_session), user
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "파일이 없습니다"})
     try:
         s = suggest(session, user, client, file, daily_limit=settings.CLASSIFY_AI_DAILY,
-                    monthly_budget_usd=settings.AI_MONTHLY_BUDGET_USD, reserve_usd=demo_reserve_for(session, user))
+                    monthly_budget_usd=settings.AI_MONTHLY_BUDGET_USD, reserve_usd=demo_reserve_for(session, user),
+                    drop_date=body.drop_date if body is not None else None)
     except ClassifyAiError as exc:
         session.rollback()
         raise HTTPException(status_code=exc.status, detail={"message": exc.message}) from None
     q = classify_quota(session, user, daily_limit=settings.CLASSIFY_AI_DAILY,
                        monthly_budget_usd=settings.AI_MONTHLY_BUDGET_USD)
     a = s.answer
-    return SuggestOut(event_id=s.event.id, course_id=a.course_id, course_name=a.course_name, week_no=a.week_no,
+    return SuggestOut(event_id=s.event.id, course_id=a.course_id, course_name=a.course_name, week_no=s.week_no,
+                      week_from_date=s.week_from_date,
                       evidence=a.evidence, evidence_found=a.evidence_found, unknown=a.unknown, sent_chars=s.sent_chars,
                       model=s.model, used_today=q.used_today, daily_limit=q.daily_limit)
 

@@ -6,6 +6,9 @@ import { SCOPE_LABEL, setMetricsScope, useMetricsScope } from './metricsScope.ts
 
 const SCOPES: MetricScope[] = ['pilot', 'all']
 
+// 서버 응답의 받은 의견 수(파일럿, 수만)까지 읽는다. 옛 서버면 없으므로 칸을 그리지 않는다
+type PilotStatusWithFeedback = PilotStatus & { feedback_7d?: number; feedback_unseen?: number }
+
 function usd(v: number): string {
   return `$${v.toFixed(4)}`
 }
@@ -21,7 +24,7 @@ function excludedLine(scope: MetricScope, cohorts: PilotStatus['cohorts']): stri
   return `${parts.join('·')} 계정 뺌`
 }
 
-function PilotCard({ s }: { s: PilotStatus }) {
+function PilotCard({ s }: { s: PilotStatusWithFeedback }) {
   return (
     <section className="card" aria-label="파일럿 현황">
       <h2>파일럿 현황</h2>
@@ -62,6 +65,15 @@ function PilotCard({ s }: { s: PilotStatus }) {
             {s.ai_unknown_cost_calls_month > 0 && `, 단가를 몰라 합계에 넣지 못한 호출 ${s.ai_unknown_cost_calls_month}번`}
           </div>
         </div>
+        {s.feedback_7d !== undefined && (
+          <div className="metric-card">
+            <div className="metric-label">받은 의견(최근 7일)</div>
+            <div className="metric-value">{s.feedback_7d}개</div>
+            <div className="muted">
+              확인하지 않은 의견 {s.feedback_unseen ?? 0}개(기간 무관). 글은 아래 '의견과 가격 반응' 칸에 있습니다
+            </div>
+          </div>
+        )}
       </div>
     </section>
   )

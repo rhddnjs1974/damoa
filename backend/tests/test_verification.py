@@ -259,6 +259,54 @@ def test_labels_survive_file_and_user_deletion_with_numbers_cleared(session: Ses
     assert similar_label_metrics(session)["labeled"] == 1
 
 
+def test_withdrawn_labelers_are_left_out_of_estimated_recall_only(session: Session, user: User) -> None:
+    """탈퇴로 사람 번호가 빈 표시는 사람마다 묶을 수 없어 어림 재현율에서 빼고, 정밀도 같은 표시 그대로의 값에는 넣는다.
+
+    A: 모집단(시스템 100, 다른 쌍 100), 시스템 쌍 2개 모두 같음, 다른 쌍 2개 모두 다름.
+    B: 모집단(시스템 1, 다른 쌍 10000), 시스템 쌍 1개 같음, 다른 쌍 2개 중 1개 같음.
+    둘 다 있을 때: 같은 문서 어림 100 + 1, 놓침 어림 0 + 5000 → 101/5101.
+    """
+    c = Course(user_id=user.id, name="과목")
+    session.add(c)
+    session.flush()
+    fs = [_file(session, user, f"{i}.txt", c) for i in range(6)]
+    a_user, b_user = (User(display_name=n, email=f"{n}-{uuid.uuid4().hex[:6]}@example.com") for n in ("a", "b"))
+    session.add_all([a_user, b_user])
+    session.flush()
+
+    def label(who: User, i: int, j: int, system: bool, value: PairLabel, pools_: tuple[int, int]) -> None:
+        x, y = sorted((fs[i].id, fs[j].id), key=str)
+        session.add(SimilarLabel(user_id=who.id, file_a_id=x, file_b_id=y, label=value, system=system,
+                                 system_kind=SimilarKind.SIMILAR if system else None, same_course=True,
+                                 system_pool=pools_[0], other_pool=pools_[1]))
+        session.flush()
+
+    for i, j, system, value in ((0, 1, True, PairLabel.SAME), (0, 2, True, PairLabel.SAME),
+                                (1, 2, False, PairLabel.DIFFERENT), (3, 4, False, PairLabel.DIFFERENT)):
+        label(a_user, i, j, system, value, (100, 100))
+    for i, j, system, value in ((0, 1, True, PairLabel.SAME), (1, 2, False, PairLabel.SAME),
+                                (3, 4, False, PairLabel.DIFFERENT)):
+        label(b_user, i, j, system, value, (1, 10000))
+    session.commit()
+    before = similar_label_metrics(session)
+    assert before["recall"] == round(101 / 5101, 3) and before["recall_groups"] == 2
+    assert before["precision"] == 1.0 and before["labeled"] == 7
+
+    # A만 탈퇴: A의 표시는 어림 재현율에서 빠지고(B 혼자 1/5001) 정밀도에는 남는다
+    session.execute(sa.update(SimilarLabel).where(SimilarLabel.user_id == a_user.id).values(user_id=None))
+    session.commit()
+    one = similar_label_metrics(session)
+    assert one["recall"] == round(1 / 5001, 3) and one["recall_groups"] == 1 and one["labelers"] == 1
+    assert one["precision"] == 1.0 and one["system"]["labeled"] == 3 and one["labeled"] == 7
+
+    # 둘 다 탈퇴: 한 묶음(None)으로 합쳐 B의 모집단 크기로 A의 표본을 늘리지 않는다
+    session.execute(sa.update(SimilarLabel).where(SimilarLabel.user_id == b_user.id).values(user_id=None))
+    session.commit()
+    both = similar_label_metrics(session)
+    assert both["recall"] is None and both["recall_groups"] == 0 and both["labelers"] == 0
+    assert both["precision"] == 1.0 and both["labeled"] == 7 and both["recall_labeled"] == before["recall_labeled"]
+
+
 # --- AI 결과 채점 ------------------------------------------------------------------------
 
 LECTURE = "스택은 나중에 넣은 것을 먼저 꺼내는 자료구조이다.\n큐는 먼저 넣은 것을 먼저 꺼낸다.\n\n힙은 완전 이진 트리로 만든다."

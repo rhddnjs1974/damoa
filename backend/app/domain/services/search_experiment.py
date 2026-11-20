@@ -12,9 +12,12 @@
 - m3-gdrive: 관찰자가 넣은 과제 하나 = 한 시도. 걸린 시간은 넣은 초.
 - 기간: 시도의 시작 시각이 기간(period_bounds, 오늘 포함 한국 날짜 N일) 안이면 넣는다.
 - 범위 scope: 다른 지표와 같은 규칙(metric_scope). pilot(기본) = 파일럿 참가자만, all = 팀원과 파일럿 참가자.
-  시연(demo)·시험(test)은 어느 범위에서도 뺀다. m3-task 시작 행과 m3-gdrive 행은 기록할 때 남긴 filters.cohort로,
-  평소 검색은 filters.cohort 사본이 있으면 그것으로(탈퇴 때 account.py가 적어 둔다), 없으면 지금의 users.cohort로 가른다.
-  사람 번호도 사본도 없는 행은 뺀다.
+  시연(demo)·시험(test)은 어느 범위에서도 뺀다. m3-task 행과 m3-gdrive 행은 기록할 때 남긴 filters.cohort로 가른다
+  (탈퇴해 사람 번호가 비어도 남는다). 평소 검색은 M3 요약 표(service_metrics.search_metric)와 같게 지금의 users.cohort로만
+  가르므로 탈퇴한 사람의 평소 검색은 두 칸 모두에서 빠진다(행에 cohort가 있어도 보지 않는다). 구분을 모르는 행은 뺀다.
+- 사람 수: 사람 번호로 센다. 탈퇴해 사람 번호가 빈 실험 과제 행은 탈퇴 때 account.py가 적은 익명 키(filters.anon,
+  사람마다 다른 무작위 값)로 센다. 사람 번호도 익명 키도 없는 행(익명 키를 적기 전에 탈퇴한 기록)은 시도 수에는 넣고
+  사람 수에서는 뺀다. 그래서 그런 기록이 있으면 사람 수가 실제보다 적을 수 있다.
 """
 
 from __future__ import annotations
@@ -29,6 +32,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from app.domain.models import SearchEvent, User, utcnow
+from app.domain.services.account import ANON_FILTER_KEY
 from app.domain.services.metric_scope import SCOPES, cohort_in_scope
 from app.domain.services.search_tasks import GDRIVE_TAG, TASK_LIMIT, TASK_TAG, sweep
 from app.domain.services.service_metrics import period_bounds
@@ -85,10 +89,19 @@ def _fill(g: ExperimentGroup, attempts: list[tuple[bool, int | None]]) -> None:
 
 
 def _cohort_of(event: SearchEvent, cohorts: dict[uuid.UUID, str]) -> str | None:
-    saved = (event.filters or {}).get("cohort")
+    """실험 행은 행에 남긴 구분 사본으로, 평소 검색은 지금 users.cohort로만(M3 요약 표와 같게)."""
+    saved = (event.filters or {}).get("cohort") if event.experiment_tag is not None else None
     if saved:
         return str(saved)
     return cohorts.get(event.user_id) if event.user_id is not None else None
+
+
+def _person(event: SearchEvent) -> object | None:
+    """사람 수를 셀 때 쓰는 키. 사람 번호, 없으면 탈퇴 때 적은 익명 키. 둘 다 없으면 None(사람 수에서 뺀다)."""
+    if event.user_id is not None:
+        return event.user_id
+    anon = (event.filters or {}).get(ANON_FILTER_KEY)
+    return f"anon:{anon}" if anon else None
 
 
 def _in_scope(event: SearchEvent, scope: str, cohorts: dict[uuid.UUID, str]) -> bool:
@@ -129,7 +142,7 @@ def _usual(session: Session, rows: list[SearchEvent], start: datetime, end: date
             ms = items[0].elapsed_ms
         attempts.append((ok, ms))
     _fill(g, attempts)
-    g.people = len({r.user_id for r in rows})
+    g.people = len({_person(r) for r in rows} - {None})
     return g
 
 
@@ -166,9 +179,9 @@ def _tasks(session: Session, rows: list[SearchEvent], now: datetime) -> Experime
         if outcome in g.outcomes:
             g.outcomes[str(outcome)] += 1
         attempts.append((ok, ms))
-        people.add(r.user_id)
+        people.add(_person(r))
     _fill(g, attempts)
-    g.people = len(people)
+    g.people = len(people - {None})
     return g
 
 

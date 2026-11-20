@@ -175,6 +175,7 @@ function DecisionCard({ item, onDecided }: { item: Item; onDecided: (key: string
       {canAskAi && (
         <AiClassifySuggest
           fileId={file.id}
+          dropDate={result?.suggestion.drop_date}
           pending={pending}
           onAccept={(courseId, week) => {
             confirm.reset()

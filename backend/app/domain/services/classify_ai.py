@@ -18,9 +18,10 @@ from __future__ import annotations
 
 import json
 import uuid
+from functools import cache
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -59,6 +60,8 @@ __all__ = [
     "classify_quota",
     "decide_rule_event",
     "load_options",
+    "max_call_chars",
+    "max_call_cost",
     "option_count",
     "parse_answer",
     "suggest",
@@ -75,6 +78,8 @@ MAX_WEEK = 20  # 분류기 주차 상한(app/domain/classify/classifier.py MAX_W
 MAX_COURSES = 30  # 목록에 넣는 과목 수(정한 값)
 MAX_WEEK_LINES = 20  # 과목마다 넣는 주차 항목 수(정한 값)
 TITLE_CHARS = 80  # 항목 이름 길이(정한 값)
+COURSE_NAME_CHARS = 255  # 과목 이름 길이 상한(courses.name 칸 길이와 같음). 한 호출의 최대 글자 수를 셀 수 있게 자른다
+TERM_NAME_CHARS = 100  # 학기 이름 길이 상한(terms.name 칸 길이와 같음)
 EVIDENCE_CHARS = 120  # 돌려주는 근거 구절 길이 상한(지시는 40자 이내)
 MIN_EVIDENCE = 2  # 공백·문장부호를 뺀 근거 구절이 이보다 짧으면 근거로 보지 않는다
 # 생각(thinking) 토큰도 출력 한도에 들어간다. effort low에서 분류 답 하나에 넉넉한 값(정한 값)
@@ -127,6 +132,8 @@ class Suggested:
     answer: AiAnswer
     sent_chars: int
     model: str
+    week_no: int | None = None  # 기록한 제안 주차(AI 답, AI가 모르면 날짜 칸으로 올린 파일은 놓은 날짜의 주차)
+    week_from_date: bool = False  # 제안 주차를 놓은 날짜로 채웠는가
 
 
 # ---------------------------------------------------------------------------
@@ -141,7 +148,8 @@ def head_of(text: str) -> str:
 def _option_lines(keys: dict[str, CourseOption]) -> list[str]:
     lines: list[str] = []
     for key, o in keys.items():
-        lines.append(f"{key}: {o.name}" + (f" ({o.term_name})" if o.term_name else ""))
+        term = f" ({o.term_name[:TERM_NAME_CHARS]})" if o.term_name else ""
+        lines.append(f"{key}: {o.name[:COURSE_NAME_CHARS]}{term}")
         for week, title in o.weeks[:MAX_WEEK_LINES]:
             lines.append(f"  - {week}주차: {title[:TITLE_CHARS]}")
     return lines
@@ -166,6 +174,26 @@ def build_request(head: str, options: Sequence[CourseOption]) -> tuple[str, str,
         "additionalProperties": False,
     }
     return SYSTEM, prompt, schema, keys
+
+
+@cache
+def max_call_chars() -> int:
+    """이 기능의 호출 한 번이 보낼 수 있는 최대 글자 수(지시문 + 지시 꼴 + 본문 앞 SEND_CHARS자 + 과목·주차 목록 상한).
+
+    과목 MAX_COURSES개, 과목마다 이름·학기 이름을 칸 길이 상한까지, 주차 항목 MAX_WEEK_LINES개를 이름 길이 상한까지 채운
+    목록으로 실제 지시문을 만들어 잰다(주차 번호는 세 자리로). 비용을 모르는 실패 기록을 한 달 예산에서 어림할 때 쓴다.
+    """
+    week_lines = tuple((100 + n, "가" * TITLE_CHARS) for n in range(MAX_WEEK_LINES))
+    widest = [CourseOption(uuid.UUID(int=n), "가" * COURSE_NAME_CHARS, "가" * TERM_NAME_CHARS, week_lines)
+              for n in range(MAX_COURSES)]
+    _, prompt, _, _ = build_request("가" * SEND_CHARS, widest)
+    return len(SYSTEM) + len(prompt)
+
+
+def max_call_cost(worst_in: Decimal, worst_out: Decimal) -> Decimal:
+    """이 기능의 호출 한 번이 쓸 수 있는 최대 비용(어림): 최대 글자 수를 입력 토큰 수로, 출력은 MAX_OUTPUT까지, 주어진 단가로.
+    단가는 호출하는 쪽이 단가표에서 가장 비싼 단가(ai_tools._worst_prices)를 넘긴다."""
+    return (Decimal(max_call_chars()) * worst_in + Decimal(MAX_OUTPUT) * worst_out) / Decimal(1_000_000)
 
 
 def evidence_in(evidence: str, head: str) -> bool:
@@ -219,7 +247,7 @@ def option_count(session: Session, user: User, now: datetime | None = None) -> i
 
 
 def load_options(session: Session, user: User, now: datetime | None = None) -> list[CourseOption]:
-    """이번 학기 과목과 학기가 없는 과목(직접 만든 과목). 이번 학기를 정할 수 없으면 모든 과목. 이번 학기 먼저, 이름 순."""
+    """이번 학기 과목과 학기 정보가 없는 과목(앱에 과목을 직접 만드는 화면은 없다). 이번 학기를 정할 수 없으면 모든 과목. 이번 학기 먼저, 이름 순."""
     picked, terms = _picked_courses(session, user, now)
     weeks: dict[uuid.UUID, list[tuple[int, str]]] = {c.id: [] for c in picked}
     if picked:
@@ -340,8 +368,18 @@ def ask(session: Session, client: LlmClient, *, user_id: uuid.UUID | None, head:
 
 
 def suggest(session: Session, user: User, client: LlmClient, file: File, *, daily_limit: int, monthly_budget_usd: float,
-            reserve_usd: float = 0.0, now: datetime | None = None) -> Suggested:
-    """AI 제안 하나를 받아 분류 기록(method=ai, 확정 전)으로 남긴다. 파일 자리는 바꾸지 않는다."""
+            reserve_usd: float = 0.0, now: datetime | None = None, drop_date: date | None = None) -> Suggested:
+    """AI 제안 하나를 받아 분류 기록(method=ai, 확정 전)으로 남긴다. 파일 자리는 바꾸지 않는다.
+
+    drop_date: 달력 날짜 칸에 놓은 날짜(올리기 응답의 suggestion.drop_date, 화면이 들고 있다가 보낸다). 날짜 칸으로 올린
+    파일(규칙 기록 방식 drop_date)에서 AI가 과목만 고르고 주차를 모르면, 그 과목 학기에서 놓은 날짜가 몇 주차인지를 제안
+    주차로 적는다(uploads.correct_file이 확정할 때 채우는 주차와 같은 규칙). 그래서 '이 제안으로 넣기'가 AI 제안 수정률에
+    '그대로 확정'으로 남는다(11/20 2차 검토: 전에는 확정할 때 날짜로 주차가 채워져 '고침'으로 셌다). AI에는 보내지 않는다.
+    """
+    from app.domain.services.uploads import DROP_DATE_TAG, MAX_DROP_DATE, MIN_DROP_DATE, _week_of_course_on
+
+    if drop_date is not None and not MIN_DROP_DATE <= drop_date <= MAX_DROP_DATE:
+        raise ClassifyAiError("놓은 날짜가 맞지 않습니다", 400)
     text = eligible_text(session, user, file)
     quota = classify_quota(session, user, daily_limit=daily_limit, monthly_budget_usd=monthly_budget_usd,
                            reserve_usd=reserve_usd, now=now)
@@ -359,16 +397,23 @@ def suggest(session: Session, user: User, client: LlmClient, file: File, *, dail
     finally:
         _release(session, reservation)
     prior = rule_event(session, file.id)
+    week_no, week_from_date = answer.week_no, False
+    by_date = prior is not None and prior.experiment_tag == DROP_DATE_TAG
+    if week_no is None and answer.course_id is not None and drop_date is not None and by_date:
+        course = session.get(Course, answer.course_id)
+        if course is not None:
+            week_no = _week_of_course_on(session, course, drop_date)
+            week_from_date = week_no is not None
     event = record_classification(
         session, user_id=user.id, method=ClassificationMethod.AI, file_id=file.id,
-        suggested_course_id=answer.course_id, suggested_week=answer.week_no, confidence=None,
+        suggested_course_id=answer.course_id, suggested_week=week_no, confidence=None,
         # 규칙 기록의 방식 표시를 이어 받는다(날짜 칸으로 올린 파일이면 correct_file이 놓은 날짜로 주차를 채우게)
         experiment_tag=prior.experiment_tag if prior is not None else None,
     )
     log_event(session, SUGGESTED_EVENT, user_id=user.id,
               props={"unknown": answer.unknown, "evidence_found": answer.evidence_found, "week": answer.week_no is not None})
     session.commit()
-    return Suggested(event, answer, len(head), model)
+    return Suggested(event, answer, len(head), model, week_no, week_from_date)
 
 
 def decide_rule_event(session: Session, ai_event: ClassificationEvent) -> ClassificationEvent | None:

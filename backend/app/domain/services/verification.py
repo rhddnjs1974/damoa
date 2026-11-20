@@ -491,6 +491,7 @@ def similar_label_metrics(session: Session) -> dict[str, Any]:
       실제보다 높게 나온다
     - recall: 어림 재현율. 표시한 사람마다 두 모집단 크기(가장 최근 표시 때 적은 값)에 표본의 같은 문서 비율을 곱해 늘려
       센다. 시스템이 찾지 않은 쌍을 하나 이상 표시했고, 시스템 쌍도 표시했거나 시스템 쌍이 없는 사람만 넣는다.
+      탈퇴로 사람 번호가 빈 표시는 사람마다 묶을 수 없어 넣지 않는다(precision 같은 표시 그대로 세는 값에는 넣음).
       과목이 다른 두 파일이나 과목이 정해지지 않은 파일의 놓침은 재지 않는다
     """
     rows = list(session.scalars(sa.select(SimilarLabel).order_by(SimilarLabel.updated_at)))
@@ -502,9 +503,10 @@ def similar_label_metrics(session: Session) -> dict[str, Any]:
         part = [r for r in system if r.system_kind == kind]
         c = _label_counts(part)
         by_kind[str(kind)] = {"labeled": c["labeled"], "positive": c["positive"], "precision": _rate(c["positive"], c["labeled"])}
-    groups: dict[uuid.UUID | None, list[SimilarLabel]] = defaultdict(list)
+    groups: dict[uuid.UUID, list[SimilarLabel]] = defaultdict(list)
     for r in rows:
-        groups[r.user_id].append(r)
+        if r.user_id is not None:  # 탈퇴한 여러 사람의 표시가 한 묶음으로 합쳐지지 않게 뺀다
+            groups[r.user_id].append(r)
     est_tp = est_fn = 0.0
     included = 0
     for items in groups.values():
