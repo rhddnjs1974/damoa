@@ -32,6 +32,10 @@ import ProfileCard from '../components/ProfileCard.tsx'
 import SourceBadge from '../components/SourceBadge.tsx'
 import { PHOTO_ACCEPT, photoProblem, sendPhoto } from '../portfolio/photo.ts'
 import { usePending } from '../ui/pending.ts'
+import DraftSwitch from '../drafts/DraftSwitch.tsx'
+import { useDraft } from '../drafts/drafts.ts'
+import ProjectDrafts from '../drafts/ProjectDrafts.tsx'
+import PublicProfileDraft from '../drafts/PublicProfileDraft.tsx'
 
 const STATUS_LABEL: Record<string, string> = { PLANNED: '계획', IN_PROGRESS: '진행 중', COMPLETED: '완료', ARCHIVED: '보관' }
 
@@ -157,8 +161,11 @@ function ProjectCard({ p }: { p: ProjectSummary }) {
 function ProjectsTab() {
   const projects = useQuery({ queryKey: ['projects'], queryFn: getProjects })
   const [creating, setCreating] = useState(false)
+  // 회의 시안(11/21 8번 묶음): 팀원이 시안 보기를 켰을 때만 'now' 밖의 값이 온다. 'now'면 지금 화면 그대로
+  const view = useDraft('projects')
   return (
     <>
+      <DraftSwitch draftKey="projects" />
       <div className="pf-head">
         <p className="muted">
           수업·동아리·대외활동·공모전을 템플릿으로 정리합니다. <SourceBadge kind="user" />
@@ -173,7 +180,8 @@ function ProjectsTab() {
       {projects.isPending && <p className="placeholder">불러오는 중…</p>}
       {projects.error && <p className="status status-error">{projects.error.message}</p>}
       {projects.data?.length === 0 && !creating && <p className="placeholder">아직 프로젝트가 없습니다. '새 프로젝트'로 시작하세요.</p>}
-      {projects.data && projects.data.length > 0 && (
+      {projects.data && projects.data.length > 0 && view !== 'now' && <ProjectDrafts view={view} projects={projects.data} />}
+      {projects.data && projects.data.length > 0 && view === 'now' && (
         <ul className="pf-grid">
           {projects.data.map((p) => (
             <ProjectCard key={p.id} p={p} />
@@ -658,6 +666,7 @@ function ProfileTab() {
 
   return (
     <>
+      <DraftSwitch draftKey="public-profile" />
       <p className="muted">
         공개 화면에는 맨 위 프로필 카드의 희망 직무·한 줄 소개·기술 태그와 '공개'로 표시한 프로젝트·수상·자격이 나옵니다. 과목·점수·제출
         파일·수상 사진·이메일은 나오지 않습니다. <SourceBadge kind="damoa" />
@@ -791,6 +800,7 @@ function ProfileTab() {
           ))}
         </ul>
       </section>
+      <PublicProfileDraft s={s} />
     </>
   )
 }

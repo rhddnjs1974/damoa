@@ -5318,3 +5318,233 @@ button.danger {
   padding-left: 20px;
   font-size: var(--fs-1);
 }
+
+/* ---- 회의 시안: 프로젝트 보여 주는 방식(src/drafts/ProjectDrafts.tsx)과 공개 화면 미리보기(PublicProfileDraft.tsx) ---- */
+/* A 상태별 칸 */
+.pjd-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.pjd-column {
+  padding: 12px;
+  background: var(--surface-2);
+  border-radius: var(--radius-lg);
+}
+
+.pjd-column-head {
+  margin: 0 0 8px;
+  font-size: var(--fs-4);
+}
+
+.pjd-empty {
+  margin: 0;
+  font-size: var(--fs-2);
+}
+
+.pjd-board-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pjd-board-card {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.pjd-board-card .pf-card-title {
+  overflow-wrap: anywhere;
+}
+
+.pjd-archived {
+  margin-top: 16px;
+}
+
+.pjd-archived > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.pjd-archived-list {
+  margin-top: 8px;
+}
+
+/* 상태 글자(타임라인·갤러리) */
+.pjd-status {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: var(--fs-1);
+  font-weight: 600;
+}
+
+.pjd-status-IN_PROGRESS {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.pjd-status-COMPLETED {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+/* B 기간 타임라인(학기 타임라인 .tl 모양을 그대로 쓰고 줄·막대만 더함) */
+.pjd-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--fs-1);
+}
+
+.pjd-tl-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pjd-tl-row {
+  display: grid;
+  gap: 4px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.pjd-tl-row:first-child {
+  border-top: none;
+}
+
+.pjd-tl-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.pjd-tl-title {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.pjd-track {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.pjd-span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--from);
+  width: calc(var(--to) - var(--from));
+  border-radius: 999px;
+  background: var(--border-strong);
+}
+
+.pjd-span-IN_PROGRESS {
+  background: var(--accent);
+}
+
+.pjd-span-COMPLETED {
+  background: var(--ok);
+}
+
+.pjd-span-more {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+/* C 표지 갤러리(수상 갤러리 .pf-gallery와 같은 카드) */
+.pjd-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pjd-card {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.pjd-cover {
+  display: block;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.pjd-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pjd-cover-letter {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  text-decoration: none;
+}
+
+.pjd-cover-char {
+  font-size: var(--fs-6);
+  font-weight: 700;
+  line-height: var(--lh-tight);
+}
+
+.pjd-cover-kind {
+  font-size: var(--fs-1);
+  color: var(--text-muted);
+}
+
+.pjd-card-body {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 12px;
+}
+
+.pjd-card-title {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+/* 공개 화면 미리보기: 공개 화면 카드(.pp-card)를 카드 안에 그대로 그린다 */
+.pp-preview {
+  min-height: 0;
+  margin-top: 12px;
+  padding: 16px;
+  border-radius: var(--radius-sm);
+}
+
+@media (max-width: 720px) {
+  .pjd-board {
+    grid-template-columns: 1fr;
+  }
+
+  .pp-preview {
+    padding: 8px;
+  }
+}
