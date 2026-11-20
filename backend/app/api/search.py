@@ -22,6 +22,7 @@ from app.db import get_session
 from app.domain.models import LmsConnection, SearchEvent, SearchResultKind, User
 from app.domain.services import search as svc
 from app.domain.services.metrics import finish_search, start_search
+from app.domain.services.search_tasks import TASK_TAG, note_file_opened, search_tags
 
 router = APIRouter(tags=["search"])
 
@@ -81,8 +82,10 @@ def run_search(
         filters["kind"] = kind
     if term_id:
         filters["term_id"] = str(term_id)
+    # 파일럿 탐색 실험 과제가 진행 중이면 그 과제의 시도로 묶는다(session_key·태그·찾을 자료, services/search_tasks.py)
     event = start_search(
-        session, user_id=user.id, query=q.strip(), result_count=total, filters=filters, session_key=session_key
+        session, user_id=user.id, query=q.strip(), result_count=total, filters=filters,
+        **search_tags(session, user.id, session_key),  # type: ignore[arg-type]
     )
     session.commit()
     return SearchOut(
@@ -123,3 +126,5 @@ def click_result(
         return  # 같은 검색에서 두 번째 클릭부터는 세지 않는다(첫 클릭까지의 시간이 탐색 시간)
     finish_search(session, event, clicked_kind=KIND_TO_LOG[body.kind], clicked_id=body.id, clicked_rank=body.rank)
     session.commit()
+    if event.experiment_tag == TASK_TAG and event.success:
+        note_file_opened(session, user.id, body.id)  # 실험 과제의 파일을 검색 결과에서 눌렀다(eClass 제출물은 과목 화면으로 감)

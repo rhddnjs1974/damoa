@@ -8,6 +8,7 @@ import { AdminResetCard, DeleteAccountCard, EclassDataCard, PasswordCard, PilotE
 import { isPilot } from '../api/client.ts'
 import SyncVerifyCard from '../components/SyncVerifyCard.tsx' // 11/20 6번 묶음: M1 사람 확인(팀원만)
 import PricePlans from '../components/PricePlans.tsx' // 11/20 6번 묶음: 요금 안내 시안(결제 없음)
+import SearchTaskEntry from '../components/SearchTaskEntry.tsx'
 
 // 설정: 내 eClass 토큰(각자 자기 데이터, 11/15 결정)과 동기화
 function TokenCard({ me }: { me: Me }) {
@@ -112,6 +113,7 @@ function SettingsPage({ me }: { me: Me }) {
       <DeleteAccountCard />
       {me.is_admin && <AdminResetCard />}
       <PricePlans where="settings" />
+      <SearchTaskEntry />
     </div>
   )
 }

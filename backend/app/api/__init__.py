@@ -54,3 +54,7 @@ from app.api import feedback, pricing  # noqa: E402
 
 api_router.include_router(feedback.router)
 api_router.include_router(pricing.router)
+# 11/20 파일럿 탐색 실험 과제(6번 묶음 후보 4). 끝에 덧붙인다
+from app.api import search_tasks  # noqa: E402
+
+api_router.include_router(search_tasks.router)

@@ -624,7 +624,9 @@ erDiagram
 | `ended_at` | TIMESTAMPTZ? | 클릭 또는 포기 시각 |
 | `elapsed_ms` | INTEGER? | 소요 시간(밀리초) |
 | `success` | BOOLEAN? | 성공 여부 |
-| `experiment_tag` | VARCHAR(64)? | 예: `m3-damoa`, `m3-gdrive`(구글 드라이브 비교값, 관찰자가 직접 입력) |
+| `experiment_tag` | VARCHAR(64)? | 예: `m3-task`(다모아 실험 과제, 11/20), `m3-gdrive`(구글 드라이브 비교값, 관찰자가 직접 입력) |
+
+**search_tasks** (11/20 추가, 6번 묶음 후보 4): 파일럿 '자료 찾기 실험'의 참가자 과제. 과제 하나 = 한 행(`user_id` CASCADE, `batch_id`, `position`, 찾을 파일 `file_id` SET NULL, 힌트로 보인 `course_id` SET NULL·`week_no`, 본문 속 구절 `hint` VARCHAR(200), 상태 `status` enum `SearchTaskStatus` waiting/active/found/gave_up/timeout/cancelled, `session_key`, 지표 시작 행 `search_event_id` → search_events SET NULL, `started_at`·`deadline_at`·`ended_at`). 인덱스 `(user_id, status)`, `batch_id`. 마이그레이션 `d4e5f6a7b8c9`. 지표는 이 표가 아니라 `search_events`(`m3-task`)에 남는다(`docs/search.md` '자료 찾기 실험').
 
 **ai_usage_logs (M4)** — LLM 호출마다(실패 포함) 한 행. CHECK 토큰·비용 0 이상. 인덱스 `(user_id, created_at)`, `feature`.
 

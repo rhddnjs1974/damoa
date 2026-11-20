@@ -29,6 +29,8 @@ import { UploadProvider } from './upload/UploadContext.tsx'
 import PrivacyPage, { PrivacyGate } from './pages/PrivacyPage.tsx' // 11/20 6번 묶음: 개인정보 안내(/privacy)와 동의 화면
 import { privacyRequired } from './api/client.ts'
 import { FeedbackButton } from './components/FeedbackButton.tsx' // 11/20 6번 묶음 의견 보내기
+import SearchTaskPage from './pages/SearchTaskPage.tsx' // 11/20 파일럿 탐색 실험(6번 묶음 후보 4)
+import SearchTaskBanner from './components/SearchTaskBanner.tsx'
 
 // 왼쪽 메뉴(11/15 팀원 목업). 데이터가 아직 없는 메뉴는 '준비 중' 화면으로 간다.
 const MAIN_NAV = [
@@ -414,6 +416,7 @@ function Shell({ me }: { me: Me }) {
             />
             <AnalyticsBridge me={me} />
             <ConsentBanner me={me} />
+            <SearchTaskBanner />
             {/* 화면 하나가 예외를 내도 메뉴·검색창은 남긴다. 주소가 바뀌면 다시 그린다 */}
             <ErrorBoundary key={location.pathname} onReset={() => resetScreenData(queryClient)}>
               <Routes>
@@ -429,6 +432,7 @@ function Shell({ me }: { me: Me }) {
                 <Route path="/artifacts/:artifactId" element={<ArtifactPage />} />
                 <Route path="/metrics" element={<MetricsPage me={me} />} />
                 <Route path="/local" element={<LocalFolderPage me={me} />} />
+                <Route path="/experiment" element={<SearchTaskPage />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>
             </ErrorBoundary>

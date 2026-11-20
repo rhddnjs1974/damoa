@@ -120,3 +120,7 @@ __all__ += ["UserCohort"]
 from app.domain.models.feedback import Feedback, FeedbackKind, FeedbackStatus  # noqa: E402  (11/20 6번 묶음 의견 보내기)
 
 __all__ += ["Feedback", "FeedbackKind", "FeedbackStatus"]
+# 11/20 6번 묶음 파일럿 탐색 실험 과제(후보 4). 다른 갈래와 겹치지 않게 끝에 덧붙인다
+from app.domain.models.search_tasks import SearchTask, SearchTaskStatus  # noqa: E402
+
+__all__ += ["SearchTask", "SearchTaskStatus"]
