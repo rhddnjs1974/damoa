@@ -11,7 +11,13 @@ function DraftRow({ def }: { def: DraftDef }) {
       <div className="draft-row-head">
         <strong>{def.title}</strong>
         <span className="muted">{def.where}</span>
-        <Link to={def.path}>화면으로 가기</Link>
+        {def.key === 'logo' ? (
+          <a href="#logo-drafts">아래 로고 시안 보기</a>
+        ) : (
+          <Link to={def.path} aria-label={`${def.title} 화면으로 가기`}>
+            화면으로 가기
+          </Link>
+        )}
       </div>
       <div className="segmented small" role="group" aria-label={`${def.title} 시안 고르기`}>
         {def.options.map((o) => (

@@ -152,6 +152,17 @@ def test_login_is_throttled_per_ip_and_email(anon_client: TestClient, user: User
     assert other.status_code == 200
 
 
+def test_many_correct_logins_from_one_ip_are_not_blocked(anon_client: TestClient, user: User) -> None:
+    """같은 IP(학교 와이파이·시연장)에서 맞게 로그인한 것은 IP 상한(1분 20번)에 쌓이지 않는다. 틀린 시도는 쌓인다(11/21)."""
+    for _ in range(30):
+        ok = anon_client.post("/api/auth/login", json={"email": TEST_EMAIL, "password": TEST_PASSWORD})
+        assert ok.status_code == 200
+    # 여러 이메일로 돌려 가며 틀리면 IP 상한에 걸린다
+    codes = [anon_client.post("/api/auth/login", json={"email": f"x{i}@example.com", "password": "nope-nope"}).status_code
+             for i in range(21)]
+    assert codes[:20] == [401] * 20 and codes[20] == 429
+
+
 def test_signup_is_throttled(anon_client: TestClient) -> None:
     codes = [signup(anon_client, email=f"x{i}@example.com", signup_code="wrong").status_code for i in range(21)]
     assert codes[:20] == [400] * 20 and codes[20] == 429

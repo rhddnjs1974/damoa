@@ -163,7 +163,7 @@ test('요약본 목차 시안: 목차로 이동, 주제마다 접고 펼치기, 
   const terms = ((a.content.data.key_terms ?? []) as string[]).length > 0
   const total = sections.length + (terms ? 1 : 0)
   await expect(toc.locator('.ol-toc-item')).toHaveCount(total)
-  const heads = page.locator('.ol-head button')
+  const heads = page.locator('.ol-head > button[aria-expanded]') // 머리 안의 근거·틀림 버튼은 빼고 접기 버튼만
   await expect(heads).toHaveCount(total)
   for (let i = 0; i < total; i++) await expect(heads.nth(i)).toHaveAttribute('aria-expanded', 'true')
   await shot(page, 'summary-outline')

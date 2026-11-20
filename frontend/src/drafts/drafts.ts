@@ -33,14 +33,14 @@ export const DRAFTS: DraftDef[] = [
       NOW,
       { value: 'board', label: 'A 상태별 칸', note: '계획 / 진행 중 / 완료 칸으로 나누고 보관은 접어 둔다. 진행 관리와 이어진다' },
       { value: 'timeline', label: 'B 기간 타임라인', note: '시작일 기준 세로 타임라인. 학기 타임라인과 같은 모양' },
-      { value: 'gallery', label: 'C 표지 갤러리', note: '산출물 사진이나 첫 쪽을 표지로 한 카드 갤러리. 수상 갤러리와 같은 인상' },
+      { value: 'gallery', label: 'C 표지 갤러리', note: '다모아에 올린 사진 산출물을 표지로, 사진이 없으면 제목 첫 글자 표지. 수상 갤러리와 같은 인상' },
     ],
   },
   {
     key: 'public-profile',
     title: '공개 프로필의 프로젝트 칸',
     path: '/portfolio?tab=profile',
-    where: '포트폴리오 · 공개 프로필 탭의 미리보기와 공개 화면',
+    where: '포트폴리오 · 공개 프로필 탭 맨 아래 공개 화면 미리보기(실제 /p 화면은 바뀌지 않음)',
     options: [NOW, { value: 'split', label: '완료·진행 중 나눔', note: '완료한 프로젝트를 위에, 진행 중을 아래 칸으로 나눈다' }],
   },
   {
@@ -95,7 +95,7 @@ export const DRAFTS: DraftDef[] = [
     title: '강의안-필기 교차분석 보기',
     path: '/tools/compare',
     where: '교차분석 결과 화면',
-    options: [NOW, { value: 'sidebyside', label: '좌우 나란히', note: '강의안 쪽과 필기 쪽을 왼쪽·오른쪽에 나란히, 빠진 것·더한 것을 줄 맞춰' }],
+    options: [NOW, { value: 'sidebyside', label: '좌우 나란히', note: '강의안 쪽과 필기 쪽을 왼쪽·오른쪽에 나란히, 빠짐·다르게 씀·있음·강조를 같은 개념끼리 한 줄에(필기에만 더한 내용은 지금 결과에 없어 나오지 않음)' }],
   },
 ]
 
@@ -145,7 +145,9 @@ function useStored(): Stored {
 
 // 팀원인지(서버 /api/auth/me의 cohort). 응답이 아직 없으면 아니라고 본다
 export function useIsTeam(): boolean {
-  const me = useQuery({ queryKey: ['me'], queryFn: getMe, retry: false })
+  // staleTime: Infinity: 앱이 이미 받은 me를 읽기만 한다. 화면을 옮길 때마다 /api/auth/me를 다시 받지 않고, 그 요청이 한 번 실패해
+  // 앱 전체가 '로그인 상태를 확인하지 못했습니다'로 바뀌는 일이 없게(8번 묶음 검토). 로그인·설정 바꿈 때의 invalidate는 그대로 다시 읽는다
+  const me = useQuery({ queryKey: ['me'], queryFn: getMe, retry: false, staleTime: Infinity })
   return me.data ? meCohort(me.data) === 'team' : false
 }
 

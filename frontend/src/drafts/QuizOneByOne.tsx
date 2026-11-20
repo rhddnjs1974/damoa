@@ -34,6 +34,7 @@ function QuizOneByOne({ data, check, onAttempt }: Props) {
   const nextRef = useRef<HTMLButtonElement>(null)
   const answerRef = useRef<HTMLInputElement>(null)
   const moved = useRef(false) // 처음 열 때는 초점을 옮기지 않는다(화면을 연 사람의 자리를 뺏지 않게)
+  const scoreRef = useRef<HTMLParagraphElement>(null)
 
   // 확인하면 '다음 문제'로, 다음 문제로 넘어가면 답 칸으로 초점을 옮긴다(엔터로 이어 풀 수 있게)
   useEffect(() => {
@@ -42,6 +43,10 @@ function QuizOneByOne({ data, check, onAttempt }: Props) {
   useEffect(() => {
     if (moved.current) answerRef.current?.focus()
   }, [pos, round.n])
+  // 끝 화면으로 바뀌면 점수 문단으로 초점(8번 묶음 검토)
+  useEffect(() => {
+    if (done) scoreRef.current?.focus()
+  }, [done])
 
   const total = round.keys.length
   if (items.length === 0) return <p className="placeholder">문제가 없습니다.</p>
@@ -66,7 +71,7 @@ function QuizOneByOne({ data, check, onAttempt }: Props) {
         <div className="bar study-bar" role="progressbar" aria-label="풀이 진행" aria-valuemin={0} aria-valuemax={total} aria-valuenow={total}>
           <i style={{ width: '100%' }} />
         </div>
-        <p className="quiz-score">
+        <p className="quiz-score" ref={scoreRef} tabIndex={-1}>
           {total}문제 중 {right}개 맞힘
         </p>
         {!round.full && <p className="muted">틀린 문제만 다시 푼 결과입니다. 풀이 기록에는 처음부터 다 푼 결과만 남깁니다.</p>}

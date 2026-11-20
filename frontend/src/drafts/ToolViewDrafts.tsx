@@ -340,7 +340,9 @@ function compareRows(data: CompareData): CmpRow[] {
   )
   data.emphasis.forEach((e, i) => {
     const p = squash(e.point)
-    const hit = p.length >= 2 ? rows.find((r) => r.kind !== 'emphasis' && squash(r.concept).length >= 2 && (squash(r.concept).includes(p) || p.includes(squash(r.concept)))) : undefined
+    // 글 일부만 겹치는 다른 개념 줄에 붙지 않게, 같거나 짧은 쪽이 긴 쪽의 60% 이상일 때만 같은 개념으로 본다(8번 묶음 검토)
+    const same = (c: string) => c === p || ((c.includes(p) || p.includes(c)) && Math.min(c.length, p.length) / Math.max(c.length, p.length) >= 0.6)
+    const hit = p.length >= 2 ? rows.find((r) => r.kind !== 'emphasis' && squash(r.concept).length >= 2 && same(squash(r.concept))) : undefined
     const item = { point: e.point, evidence: e.evidence, key: `emphasis.${i}` }
     if (hit) hit.emphasis.push(item)
     else

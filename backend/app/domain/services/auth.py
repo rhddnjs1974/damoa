@@ -384,6 +384,14 @@ class LoginThrottle:
         with self._lock:
             self._attempts.pop(key, None)
 
+    def refund(self, key: str) -> None:
+        """성공한 시도 한 번을 되돌린다(IP 상한용, 11/21). 같은 IP(학교 와이파이·시연장)에서 여러 사람이 맞게 로그인해도
+        1분 20번에 걸리지 않게 하고, 틀린 시도만 쌓이게 한다. 키를 통째로 비우지 않는 것은 틀린 시도 기록을 남기기 위해서다."""
+        with self._lock:
+            a = self._attempts.get(key)
+            if a is not None and a.count > 0:
+                a.count -= 1
+
 
 def _b64(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")

@@ -30,6 +30,7 @@ test("홈 '오늘 할 일' 시안: 올리기 막대 바로 아래 한 칸, '지�
 
   const box = page.getByRole('region', { name: '오늘 할 일', exact: true })
   await expect(box).toBeVisible()
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/drafts-home-today.png`, fullPage: true })
   await expect(box.getByRole('heading', { name: /오늘 할 일/ })).toBeVisible()
   // 다 모으면 목록이 있거나, 없으면 한 줄 안내
   await expect(box.getByText('오늘 할 일을 모으는 중…')).toHaveCount(0)
@@ -66,6 +67,7 @@ test('한글 로고 시안: 세 안을 크기·바탕별로 나란히 보고, �
 
   const gallery = page.getByRole('region', { name: '한글 로고 시안 나란히 보기' })
   await expect(gallery).toBeVisible()
+  if (process.env.E2E_SHOTS) await gallery.screenshot({ path: `${process.env.E2E_SHOTS}/drafts-logos.png` })
   // 세 안 × (흰 바탕, 주 색 바탕) × (32px, 96px)
   await expect(gallery.getByRole('img', { name: '다모아' })).toHaveCount(12)
   for (const caption of ['흰 바탕 · 높이 32px', '흰 바탕 · 높이 96px', '주 색 바탕 · 높이 32px', '주 색 바탕 · 높이 96px']) {

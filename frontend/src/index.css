@@ -5923,7 +5923,7 @@ p.study-hint {
   gap: 4px 8px;
 }
 
-.ol-head button {
+.ol-head > button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -5942,7 +5942,7 @@ p.study-hint {
   transition: transform 0.15s;
 }
 
-.ol-head button[aria-expanded='true'] .ol-chevron {
+.ol-head > button[aria-expanded='true'] .ol-chevron {
   transform: rotate(90deg);
 }
 

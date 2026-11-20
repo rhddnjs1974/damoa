@@ -248,6 +248,7 @@ def login_route(
     except AuthError as exc:
         raise _bad(str(exc), status.HTTP_401_UNAUTHORIZED) from None
     throttle.succeeded(key)
+    ip_throttle.refund("login:" + ip)  # 맞게 로그인한 것은 IP 상한에서 빼 준다(같은 와이파이의 여러 사람)
     _set_cookie(response, user, secret)
     _mark_active(session, user)
     _, connection = get_lms(user, session)

@@ -45,6 +45,7 @@ test('프로젝트 보기 세 시안과 공개 프로필 나눔 시안을 켜서
     await expect(page.getByRole('region', { name: '계획 칸' })).toBeVisible()
     await expect(doneCol.locator('.pjd-board-card').filter({ hasText: doneTitle }).getByText('산출물 0개')).toBeVisible()
     await expect(page.getByRole('button', { name: '새 프로젝트' })).toBeVisible()
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/drafts-projects-board.png`, fullPage: true })
 
     // B 기간 타임라인: 2026년 아래 1학기·2학기 묶음, 줄마다 기간 막대
     await pick('B 기간 타임라인')
@@ -55,11 +56,14 @@ test('프로젝트 보기 세 시안과 공개 프로필 나눔 시안을 켜서
     const doneRow = tl.locator('.pjd-tl-row').filter({ hasText: doneTitle })
     await expect(doneRow.locator('.pjd-span')).toBeVisible()
     await expect(doneRow.getByText('2026.03.02 ~ 2026.06.19')).toBeVisible()
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/drafts-projects-timeline.png`, fullPage: true })
 
     // C 표지 갤러리: 사진이 없으니 제목 첫 글자 표지
     await pick('C 표지 갤러리')
     const gallery = page.getByRole('list', { name: '프로젝트 표지' })
     const card = gallery.locator('.pjd-card').filter({ hasText: ongoingTitle })
+    await expect(card).toBeVisible()
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/drafts-projects-gallery.png`, fullPage: true })
     await expect(card.locator('.pjd-cover-letter')).toBeVisible()
     await card.getByRole('link', { name: ongoingTitle }).click()
     await expect(page).toHaveURL(new RegExp(`/portfolio/projects/${ids[1]}$`))
@@ -82,6 +86,7 @@ test('프로젝트 보기 세 시안과 공개 프로필 나눔 시안을 켜서
     const ongoing = preview.getByRole('region', { name: '진행 중인 프로젝트' })
     await expect(done.getByRole('heading', { name: doneTitle })).toBeVisible()
     await expect(ongoing.getByRole('heading', { name: ongoingTitle })).toBeVisible()
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/drafts-public-split.png`, fullPage: true })
     await expect(done.getByRole('heading', { name: ongoingTitle })).toHaveCount(0)
     const doneBox = await done.boundingBox()
     const ongoingBox = await ongoing.boundingBox()

@@ -19,7 +19,14 @@ export async function signIn(page: Page) {
   const home = page.getByRole('region', { name: '자료 올리기' })
   const failed = page.getByText('이메일이나 비밀번호가 맞지 않습니다')
   const gate = page.getByRole('button', { name: '동의하고 계속' })
-  await expect(home.or(failed).or(gate)).toBeVisible()
+  // 시험을 한꺼번에 돌리면 같은 IP에서 1분 상한에 걸릴 수 있다(서버의 로그인 시도 상한). 1분 기다려 한 번 더 한다
+  const throttled = page.getByText('로그인 시도가 너무 많습니다')
+  await expect(home.or(failed).or(gate).or(throttled)).toBeVisible()
+  if (await throttled.isVisible()) {
+    await page.waitForTimeout(61_000)
+    await page.locator('form').getByRole('button', { name: '로그인' }).click()
+    await expect(home.or(failed).or(gate)).toBeVisible()
+  }
   if (await gate.isVisible()) {
     await gate.click()
     await expect(home).toBeVisible()

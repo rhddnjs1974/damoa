@@ -41,7 +41,7 @@ function LogoDrafts() {
   const def = draftDef('logo')
   const value = useDraft('logo')
   return (
-    <section className="logo-drafts" aria-label="한글 로고 시안 나란히 보기">
+    <section className="logo-drafts" id="logo-drafts" aria-label="한글 로고 시안 나란히 보기">
       <h2>한글 로고 시안</h2>
       <p className="muted">
         지금 로고(주 색 네모 안 'D'와 영문 'DAMOA')를 한글 '다모아'로 바꾸는 세 안입니다. 글자는 시스템 글꼴이라 컴퓨터마다 글자 모양이 조금

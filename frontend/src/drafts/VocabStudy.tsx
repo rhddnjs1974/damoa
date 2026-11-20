@@ -3,7 +3,7 @@
 // - 키보드: 스페이스로 뒤집기, 왼쪽·오른쪽 화살표로 이전·다음 카드(입력칸에 쓰는 중이면 가로채지 않음).
 // - 학습 상태는 이 화면에만 둔다(새로 고치면 처음부터, 서버에 남기지 않음).
 // - 지금 격자와 퀴즈는 '전체 보기'로 남긴다(children으로 받음).
-import { useEffect, useReducer, useState, type ReactNode } from 'react'
+import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react'
 import type { VocabData } from '../api/client.ts'
 import Icon from '../components/Icon.tsx'
 
@@ -47,6 +47,11 @@ function typing(t: EventTarget | null): boolean {
   return t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
 }
 
+// 누를 수 있는 다른 요소(접기, 링크, 대화 상자 등)에 초점이 있으면 그 요소의 키로 둔다(8번 묶음 검토: 스페이스가 '넣은 자료' 접기를 막음)
+function interactive(t: EventTarget | null): boolean {
+  return t instanceof Element && t.closest('a,summary,[role=button],dialog,details > summary') !== null
+}
+
 type Props = {
   data: VocabData
   check: (key: string) => ReactNode // 산출물 화면의 '자료에서 찾음/틀림' 표시(항목 키 cards.N)
@@ -66,10 +71,15 @@ function VocabStudy({ data, check, children }: Props) {
   }))
 
   const studying = view === 'study' && cards.length > 0 && !s.done
+  const doneRef = useRef<HTMLParagraphElement>(null)
+  // 한 바퀴가 끝나면 결과 문단으로 초점을 옮긴다(끝 화면으로 바뀌며 초점이 사라지지 않게, 8번 묶음 검토)
+  useEffect(() => {
+    if (s.done) doneRef.current?.focus()
+  }, [s.done])
   useEffect(() => {
     if (!studying) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.altKey || e.ctrlKey || e.metaKey || e.repeat || typing(e.target)) return
+      if (e.altKey || e.ctrlKey || e.metaKey || e.repeat || typing(e.target) || interactive(e.target)) return
       if (e.key === ' ') {
         // 버튼에 초점이 있으면 스페이스는 그 버튼을 누른다(카드 버튼이면 브라우저가 알아서 뒤집음)
         if (e.target instanceof HTMLButtonElement) return
@@ -146,7 +156,7 @@ function VocabStudy({ data, check, children }: Props) {
       </div>
       {s.done ? (
         <div className="study-done">
-          <p className="study-done-score">
+          <p className="study-done-score" ref={doneRef} tabIndex={-1}>
             {total}장 중 알아요 {known}장
           </p>
           {retry.length === 0 ? (
