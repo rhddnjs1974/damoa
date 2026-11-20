@@ -24,6 +24,9 @@ import Icon from '../components/Icon.tsx'
 import { colorOf, courseColors, dday, isoDate, kstDate, monthRange, pad, shortDate, shortName } from '../ui/format.ts'
 import { useUpload } from '../upload/state.ts'
 import { placeHint, useDropZone } from '../upload/zone.ts'
+import DraftSwitch from '../drafts/DraftSwitch.tsx' // 11/21 8번 묶음 회의 시안
+import HomeToday from '../drafts/HomeToday.tsx'
+import { useDraft } from '../drafts/drafts.ts'
 
 // 홈(11/15 팀원 목업, 11/19 4번 묶음): 자료 올리기 + 달력(월/주) + 고른 날 목록·이번 주·다가오는 7일 + 이번 학기 과목 줄.
 // 달력에는 eClass 과제 마감, 직접 넣은 일정(개인·팀플·시험·수업, 수업은 매주 반복), eClass 일정·공지(제목과 링크만)가 나온다.
@@ -1122,8 +1125,11 @@ function HomePage({ me }: { me: Me }) {
   const courses = thisMonth.data?.courses ?? []
   // 파일럿 참가자는 eClass를 연결하지 않으므로(서버가 토큰 저장을 막음) 토큰을 넣으라는 안내를 보이지 않는다
   const pilot = isPilot(me)
+  // 회의 시안 '오늘 할 일'(시안 보기를 켠 팀원만, 아니면 늘 'now'라 지금 화면 그대로)
+  const todayDraft = useDraft('home-today') === 'today'
   return (
     <div className="page">
+      <DraftSwitch draftKey="home-today" />
       {!me.lms.configured && !pilot && (
         <section className="card">
           <strong>eClass를 연결하면 내 과목과 과제 마감이 여기에 나옵니다.</strong>{' '}
@@ -1133,6 +1139,7 @@ function HomePage({ me }: { me: Me }) {
       {thisMonth.error && <p className="status status-error">{thisMonth.error.message}</p>}
       {remove.error && <p className="status status-error">{remove.error.message}</p>}
       <UploadDrop />
+      {todayDraft && <HomeToday />}
       <HomeExpiry />
       <div className="home-top">
         <Calendar

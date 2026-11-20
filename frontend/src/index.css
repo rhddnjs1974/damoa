@@ -6101,3 +6101,227 @@ p.study-hint {
     transition: none;
   }
 }
+
+/* ---- 회의 시안: 홈 '오늘 할 일'(11/21 8번 묶음, src/drafts/HomeToday.tsx). 올리기 막대 바로 아래 한 칸 ---- */
+.today-box {
+  margin: 12px 0 16px;
+}
+
+.today-box h2 small {
+  margin-left: 4px;
+  font-size: var(--fs-2);
+  font-weight: 400;
+}
+
+.today-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.today-row:first-child {
+  border-top: none;
+}
+
+.today-when {
+  justify-self: start;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: var(--fs-1);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.today-when-urgent {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.today-body {
+  display: grid;
+  min-width: 0;
+}
+
+.today-what {
+  overflow-wrap: anywhere;
+}
+
+.today-what .muted,
+.today-sub {
+  font-size: var(--fs-2);
+}
+
+.today-act {
+  font-size: var(--fs-2);
+  white-space: nowrap;
+}
+
+.today-act .link-button {
+  font-size: var(--fs-2);
+}
+
+@media (max-width: 760px) {
+  .today-row {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+
+  .today-act {
+    grid-column: 2;
+  }
+}
+
+/* ---- 회의 시안: 한글 로고(11/21 8번 묶음, src/drafts/logos.tsx·LogoDrafts.tsx·Brand.tsx). 설명은 docs/logo-drafts.md ----
+   그림 색은 --logo-* 변수로만 준다. 흰 바탕이 기본, .logo-on-accent 안(주 색 바탕)에서는 밝은 쪽으로 뒤집는다 */
+.logo-svg {
+  --logo-ink: var(--text);
+  --logo-accent: var(--accent);
+  --logo-soft: var(--accent-line);
+  --logo-on: var(--text-inverse);
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+.logo-on-accent .logo-svg {
+  --logo-ink: var(--text-inverse);
+  --logo-accent: var(--text-inverse);
+  --logo-soft: var(--accent-strong);
+  --logo-on: var(--accent);
+}
+
+.logo-svg text {
+  font-family: var(--font-sans);
+  font-weight: 700;
+}
+
+.logo-name {
+  fill: var(--logo-ink);
+}
+
+.logo-accent {
+  fill: var(--logo-accent);
+}
+
+.logo-soft {
+  fill: var(--logo-soft);
+}
+
+.logo-outline {
+  fill: none;
+  stroke: var(--logo-accent);
+}
+
+.logo-cell-on {
+  fill: var(--logo-on);
+}
+
+.logo-cell {
+  fill: var(--logo-accent);
+}
+
+/* 사이드바 맨 위: 지금 로고(28px 네모, 아래 여백 12px)와 메뉴 시작 높이가 거의 같게 위아래 여백만 줄인다 */
+.brand-draft {
+  padding: 2px 8px 10px;
+}
+
+.logo-drafts {
+  margin-top: 24px;
+}
+
+.logo-list {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.logo-row {
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.logo-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+}
+
+.logo-row-head .muted {
+  font-size: var(--fs-2);
+}
+
+.logo-picked {
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: var(--fs-1);
+  font-weight: 600;
+}
+
+.logo-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.logo-tile {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: 8px;
+  margin: 0;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.logo-tile-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  padding: 12px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.logo-tile-art .brand {
+  padding: 0;
+}
+
+.logo-on-accent .logo-tile-art {
+  background: var(--accent);
+}
+
+.logo-tile figcaption {
+  color: var(--text-muted);
+  font-size: var(--fs-1);
+}
+
+@media (max-width: 760px) {
+  .logo-tile {
+    flex: 1 1 100%;
+  }
+
+  .logo-tile-art {
+    overflow-x: auto;
+    justify-content: flex-start;
+  }
+}
