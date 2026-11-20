@@ -159,10 +159,10 @@ function MetricsPage({ me }: { me: Me }) {
       <QualityMetrics days={days} />
       {/* M1 동기화 정확도(11/20 6번 묶음) */}
       <SyncMetrics days={days} />
-      <FeedbackMetrics days={days} />
-      <SearchExperimentMetrics days={days} />
+      <FeedbackMetrics days={days} scope={scope} />
+      <SearchExperimentMetrics days={days} scope={scope} />
       <VerificationMetrics />
-      <ClassifyAiMetrics days={days} />
+      <ClassifyAiMetrics days={days} scope={scope} />
     </div>
   )
 }

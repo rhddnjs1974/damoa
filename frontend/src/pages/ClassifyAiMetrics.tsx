@@ -9,21 +9,25 @@ function percent(rate: number | null | undefined): string {
   return rate === null || rate === undefined ? '-' : `${(rate * 100).toFixed(1)}%`
 }
 
-function ClassifyAiMetrics({ days }: { days: 7 | 30 | 90 }) {
-  const [scope, setScope] = useState<'pilot' | 'all'>('pilot')
+// scope: 지표 화면 맨 위 범위 전환(파일럿만·전체)을 내려 받으면 그것을 쓰고 이 칸의 전환은 숨긴다
+function ClassifyAiMetrics({ days, scope: given }: { days: 7 | 30 | 90; scope?: 'pilot' | 'all' }) {
+  const [own, setScope] = useState<'pilot' | 'all'>('pilot')
+  const scope = given ?? own
   const metric = useQuery({ queryKey: ['metrics', 'classify-ai', days, scope], queryFn: () => getClassifyAiMetric(days, scope) })
   const m = metric.data
   return (
     <section className="card">
       <h2>AI 과목 찾기(확신 낮은 파일만)</h2>
-      <div className="segmented" role="group" aria-label="사용자 범위">
-        <button type="button" aria-pressed={scope === 'pilot'} onClick={() => setScope('pilot')}>
-          파일럿만
-        </button>
-        <button type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')}>
-          전체
-        </button>
-      </div>
+      {!given && (
+        <div className="segmented" role="group" aria-label="사용자 범위">
+          <button type="button" aria-pressed={scope === 'pilot'} onClick={() => setScope('pilot')}>
+            파일럿만
+          </button>
+          <button type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')}>
+            전체
+          </button>
+        </div>
+      )}
       <p className="muted">
         판단 창에서 사용자가 'AI로 과목 찾기'를 누른 파일만 셉니다(파일당 가장 최근 AI 제안). 수정률은 사용자가 정한 파일 중 제안과 다르게 정한
         비율이고, 전(규칙 분류 제안)과 후(AI 제안)를 같은 파일로 견줍니다. 규칙 분류 기록이 없던 파일은 전에서 고친 것으로 셉니다. 근거
