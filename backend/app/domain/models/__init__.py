@@ -116,3 +116,8 @@ __all__ += ["CalendarEvent", "CalendarKind", "MANUAL_CALENDAR_KINDS"]
 from app.domain.models.enums import UserCohort  # noqa: E402  (11/20 6번 묶음)
 
 __all__ += ["UserCohort"]
+
+# 11/20 6번 묶음 파일럿 탐색 실험 과제(후보 4). 다른 갈래와 겹치지 않게 끝에 덧붙인다
+from app.domain.models.search_tasks import SearchTask, SearchTaskStatus  # noqa: E402
+
+__all__ += ["SearchTask", "SearchTaskStatus"]

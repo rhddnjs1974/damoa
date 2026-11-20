@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { getReuseMetric, type Me, type ReuseBehavior, type ReuseWindow } from '../api/client.ts'
 import QualityMetrics from './QualityMetrics.tsx'
 import ServiceMetrics from './ServiceMetrics.tsx'
+import SearchExperimentMetrics from './SearchExperimentMetrics.tsx'
 
 // 지표(11/16 결정: 관리자만, 서비스 전체 집계만. 사람별 목록은 없음). 자료 재사용률은 다모아 DB에서 계산한다
 const BEHAVIOR_LABEL: Record<ReuseBehavior, string> = {
@@ -146,6 +147,7 @@ function MetricsPage({ me }: { me: Me }) {
       <ServiceMetrics days={days} />
       {/* 판별·생성 품질: 유사 파일 오탐률, AI 결과 근거율·수정률·틀림 표시(11/19) */}
       <QualityMetrics days={days} />
+      <SearchExperimentMetrics days={days} />
     </div>
   )
 }

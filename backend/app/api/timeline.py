@@ -46,6 +46,7 @@ from app.domain.models import (
 )
 from app.domain.normalize import UNKNOWN_TERM_SORT_KEY, pick_current_term
 from app.domain.services.metrics import log_event
+from app.domain.services.search_tasks import note_file_opened
 from app.domain.services.reuse import REUSE_ARTIFACT, REUSE_OPEN, kst_date, past_term
 from app.domain.services.submission_files import (
     MAX_TEXT_FETCH_BYTES,
@@ -485,6 +486,7 @@ def preview(
 ) -> PreviewOut:
     user, connection = lms
     file = _own_file(session, user, file_id)
+    note_file_opened(session, user.id, file.id)  # 파일럿 탐색 실험: 찾던 파일이면 성공(services/search_tasks.py)
     stored = session.scalars(sa.select(FileText).where(FileText.file_id == file.id)).first()
     kind = preview_kind(file.filename)
 

@@ -51,6 +51,7 @@ from app.config import settings
 from app.db import get_session
 from app.domain.models import Course, EventLog, File, FileOrigin, LmsConnection, Term, User
 from app.domain.services.metrics import classification_summary, log_event
+from app.domain.services.search_tasks import note_file_opened
 from app.integrations.blob_store import (
     BLOB_KEY_PREFIX,
     CLIENT_TOKEN_SECONDS,
@@ -751,6 +752,7 @@ def file_content(
     file = _own_file(session, user, file_id)
     if not file.storage_key:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "실물이 없는 파일입니다"})
+    note_file_opened(session, user.id, file.id)  # 파일럿 탐색 실험: 찾던 파일이면 성공(services/search_tasks.py)
     etag = _content_etag(file)
     cache_headers = {"Cache-Control": CONTENT_CACHE, "ETag": etag}
     if _etag_matches(if_none_match, etag):
