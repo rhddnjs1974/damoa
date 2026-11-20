@@ -539,6 +539,10 @@ def correct_file(
         session.commit()
         return None
     decide_classification(session, event, final_course_id=course_id, final_week=week_no)
+    if event.method == ClassificationMethod.AI:  # AI 제안을 정함: 그 앞의 규칙 분류 기록도 같은 값으로(classify_ai.py)
+        from app.domain.services.classify_ai import decide_rule_event
+
+        decide_rule_event(session, event)
     if course_id is None:
         file.term_id = None
     release_item_if_moved(session, file)

@@ -5074,3 +5074,29 @@ button.danger {
     grid-template-columns: 1fr;
   }
 }
+
+/* 판단 창의 AI로 과목 찾기(11/20 6번 묶음, components/AiClassifySuggest.tsx) */
+.ai-suggest {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.ai-suggest-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.ai-suggest-note {
+  font-size: 12px;
+}
+
+.ai-suggest-result,
+.ai-suggest-evidence {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}

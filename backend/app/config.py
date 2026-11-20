@@ -62,6 +62,10 @@ class Settings(BaseSettings):
     # 11/19 결정 11(파일럿 운영): 한 달 예산 중 시연 몫(USD). 관리자(ADMIN_EMAILS)와 시연 계정이 아닌 사용자는
     # '예산 - 이 값'에 닿으면 막고, 그 둘은 예산 끝까지 쓴다. 0이면 모두 예산 끝까지
     AI_DEMO_RESERVE_USD: float = 5.0
+    # 11/20 6번 묶음(후보 23): 확신 낮은 파일만 AI로 과목 찾기. 사용자당 하루 횟수(AI 도구 횟수와 따로, 정한 값)와 모델
+    # (단순 분류라 싼 모델). 한 달 예산은 AI_MONTHLY_BUDGET_USD를 AI 도구와 같이 쓴다(app/domain/services/classify_ai.py)
+    CLASSIFY_AI_DAILY: int = 30
+    CLASSIFY_LLM_MODEL: str = "claude-haiku-5-5"
 
     # 11/19 결정 11: 1인 저장 상한(바이트). 내가 올린 실물 파일(옛 판·백업본 포함) 크기 합. 넘으면 올리기를 거절한다
     STORAGE_LIMIT_BYTES: int = 200 * 1024 * 1024

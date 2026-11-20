@@ -593,6 +593,7 @@ erDiagram
 | `verification_note` | VARCHAR(500)? | 누가·어떻게 셌는지(실명 대신 역할로) |
 
 **classification_events (M2)** — 파일 하나에 대한 분류 제안 1회 = 한 행. CHECK `0 <= confidence <= 1`.
+11/20 6번 묶음: 판단 창의 'AI로 과목 찾기' 제안은 같은 파일에 `method=ai` 행을 하나 더 남긴다(확신 없음). 그 제안을 정하면 AI 행과 그 앞의 규칙 행을 같은 확정값으로 함께 확정하고, M2(규칙 분류 수정률)는 `method=ai` 행을 빼고 센다(`docs/classification.md` "AI 단계"). 값 추가뿐이라 마이그레이션은 없다(VARCHAR).
 
 | 컬럼 | 타입 | 의미 |
 |---|---|---|

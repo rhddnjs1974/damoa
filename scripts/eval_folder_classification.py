@@ -41,6 +41,16 @@
                     course: 과목 폴더를 통째로(사용자가 붙인 과목 폴더 이름이 경로에 들어감)
                     term: 학기 폴더를 통째로(학기 안 여러 과목이 한 번에 섞여 들어감)
                     화면처럼 한 요청에 30개씩 나눠 올린다
+  --ai              확신이 낮은 파일만 AI로(11/20 6번 묶음, docs/classification.md 'AI 단계'). 규칙이 분류하지 못했거나
+                    확신이 0.5 미만인 파일만 서버와 같은 지시문(app/domain/services/classify_ai.py)으로 묻고, 규칙만과
+                    규칙 + AI의 정답·틀림·분류 안 함·수정률을 같은 표로 낸다. AI가 '모름'이면 규칙 결과를 그대로 둔다.
+                    과목 목록은 파일 수정 시각이 든 학기의 과목(그런 학기가 없으면 전부)이다. 서버는 '이번 학기' 과목을 보낸다.
+                    --yes가 없으면 미리보기만 한다: AI를 부르지 않고 부를 파일 수와 어림 비용(글자 수를 토큰 수로 보고,
+                    출력은 상한으로)만 출력한다
+  --yes             --ai에서 실제로 Claude를 부른다(과금). 배포 설정과 같은 LLM_PROVIDER=anthropic·ANTHROPIC_API_KEY·
+                    CLASSIFY_LLM_MODEL을 쓰고, 호출마다 ai_usage_logs에 feature='classify.eval'로 남는다(서비스 한 달 예산에
+                    들어감, 하루 횟수에는 안 들어감). 이번 달 남은 예산이 어림 상한보다 적으면 부르지 않는다
+  --ai-max 100      --ai에서 부를 파일 수 상한(정한 값). 넘으면 앞에서부터 이만큼만 묻는다
 """
 
 from __future__ import annotations
@@ -54,6 +64,7 @@ import time
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent / "backend"
 if str(BACKEND_DIR) not in sys.path:
@@ -109,6 +120,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-submission-texts", action="store_true")
     parser.add_argument("--max-chars", type=int, default=0)
     parser.add_argument("--no-prior", action="store_true")
+    parser.add_argument("--ai", action="store_true")
+    parser.add_argument("--yes", action="store_true")
+    parser.add_argument("--ai-max", type=int, default=100)
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
@@ -176,6 +190,8 @@ def main(argv: list[str] | None = None) -> int:
     extract_s = time.perf_counter() - t0
     if args.cache:
         Path(args.cache).write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+    for i, s in enumerate(samples):
+        s["idx"] = i
     methods = Counter(s["method"] for s in samples)
     print(f"파일 {len(samples)}개, 과목 {len(spec['courses'])}개, 본문 추출 {extract_s:.1f}초 | 형식 {dict(methods)}")
 
@@ -251,12 +267,14 @@ def main(argv: list[str] | None = None) -> int:
         t = time.perf_counter()
         added = 0
         prior: list[PriorFile] = []  # learn: 이미 정답 과목에 넣은 파일(다음 파일에는 '이전에 넣어 둔 내 파일')
+        records: list[tuple[int, Any]] = []  # (샘플 번호, 규칙 결과). --ai가 확신 낮은 파일을 고를 때 쓴다
         for batch in batches:
             results = classify_batch(
                 [BatchFile(x["name"], x["text"], x["date"], x.get("folder"), x["size"]) for x in batch], candidates, tfidf,
                 prior=() if args.no_prior else prior,
             )
             for s, result in zip(batch, results, strict=True):
+                records.append((s["idx"], result))
                 if result.course_id is None:
                     kind = "unclassified"
                     hint = f"{result.ranking[0].course_name}({result.ranking[0].score})" if result.ranking else "-"
@@ -278,8 +296,11 @@ def main(argv: list[str] | None = None) -> int:
                         if added % REBUILD_EVERY == 0:
                             tfidf = TfIdf({str(c.id): c.profile_text for c in candidates})
         elapsed = time.perf_counter() - t
-        return {"outcome": outcome, "per_course": per_course, "wrong": wrong, "unclassified": unclassified, "seconds": elapsed}
+        return {"outcome": outcome, "per_course": per_course, "wrong": wrong, "unclassified": unclassified, "seconds": elapsed,
+                "records": records}
 
+    ai_answers: dict[int, Any] = {}  # 샘플 번호 → AI 답(같은 파일은 두 방식에서 한 번만 묻는다)
+    ai_runner = make_ai_runner(args, user, samples, candidates, ai_answers) if args.ai else None
     for mode, label in (("cold", "처음 쓰는 날(과목에 파일 없음)"), ("learn", "쓰면서(분류할 때마다 정답 과목에 넣음)")):
         r = run(mode)
         o = r["outcome"]
@@ -304,7 +325,128 @@ def main(argv: list[str] | None = None) -> int:
             print("분류 안 한 것(정답 과목 | 파일 | 본문·1위 후보):")
             for truth, rel, note in r["unclassified"]:
                 print(f"  {truth} | {rel} | {note}")
+        if ai_runner is not None:
+            ai_runner(r["records"])
     return 0
+
+
+# ---------------------------------------------------------------------------
+# --ai: 확신이 낮은 파일만 AI로(11/20 6번 묶음)
+# ---------------------------------------------------------------------------
+
+
+def ai_targets(records: list[tuple[int, Any]], low: float) -> list[int]:
+    """규칙이 분류하지 못했거나 확신이 low 미만인 파일(판단 창이 'AI로 과목 찾기'를 보이는 기준)."""
+    return [i for i, r in records if r.course_id is None or r.confidence < low]
+
+
+def ai_options(candidates: list[Any], when: datetime) -> list[Any]:
+    """파일 수정 시각이 든 학기의 과목(없으면 전부)을 서버와 같은 꼴(CourseOption)로."""
+    from app.domain.services.classify_ai import CourseOption
+
+    picked = [c for c in candidates if c.contains(when)] or list(candidates)
+    picked.sort(key=lambda c: c.name)
+    return [
+        CourseOption(c.id, c.name, c.term_name,
+                     tuple(sorted((int(i.week_no), i.title) for i in c.items if i.week_no is not None)))
+        for c in picked
+    ]
+
+
+def tally(samples: list[dict], records: list[tuple[int, Any]], answers: dict[int, Any] | None) -> Counter[str]:
+    """정답·틀림·분류 안 함. answers가 있으면 AI가 과목을 고른 파일은 그 과목으로 바꿔 센다('모름'은 규칙 결과 그대로)."""
+    out: Counter[str] = Counter()
+    for i, r in records:
+        course_id = r.course_id
+        a = (answers or {}).get(i)
+        if a is not None and a.course_id is not None:
+            course_id = a.course_id
+        if course_id is None:
+            out["unclassified"] += 1
+        elif course_id == samples[i]["truth"]:
+            out["correct"] += 1
+        else:
+            out["wrong"] += 1
+    return out
+
+
+def ai_table(before: Counter[str], after: Counter[str]) -> list[str]:
+    def row(name: str, o: Counter[str]) -> str:
+        n = sum(o.values()) or 1
+        return (f"| {name} | {o['correct']} ({o['correct'] / n:.1%}) | {o['wrong']} ({o['wrong'] / n:.1%}) | "
+                f"{o['unclassified']} ({o['unclassified'] / n:.1%}) | {(o['wrong'] + o['unclassified']) / n:.1%} |")
+
+    return ["| 방식 | 정답 | 틀림 | 분류 안 함 | 수정률(틀림 + 분류 안 함) |", "| --- | --- | --- | --- | --- |",
+            row("규칙만", before), row("규칙 + AI(확신 낮은 파일만)", after)]
+
+
+def preview_cost(prompts: list[str], model: str) -> tuple[int, int, float, bool]:
+    """(호출 수, 보낼 글자 합, 어림 상한 USD, 그 모델 단가를 아는가). 글자 수를 입력 토큰 수로, 출력은 상한(MAX_OUTPUT)으로 본다.
+    단가를 모르는 모델이면 표에서 가장 비싼 단가로."""
+    from decimal import Decimal
+
+    from app.domain.services.ai_tools import _worst_prices
+    from app.domain.services.classify_ai import MAX_OUTPUT, SYSTEM
+    from app.integrations.llm.usage import find_price, load_price_table
+
+    chars = sum(len(p) + len(SYSTEM) for p in prompts)
+    price = find_price(load_price_table(), "anthropic", model)
+    if price is not None:
+        p_in, p_out = price.input_usd_per_mtok, price.output_usd_per_mtok
+    else:
+        p_in, p_out = _worst_prices()
+    usd = (Decimal(chars) * p_in + Decimal(MAX_OUTPUT * len(prompts)) * p_out) / Decimal(1_000_000)
+    return len(prompts), chars, float(usd), price is not None
+
+
+def make_ai_runner(args: argparse.Namespace, user: Any, samples: list[dict], candidates: list[Any],
+                   answers: dict[int, Any]):  # noqa: ANN201
+    """--ai 한 방식의 규칙 결과(records)를 받아 미리보기를 출력하고, --yes면 AI에 묻고 전후 표를 출력하는 함수."""
+    from app.api.classify_ai import DEFAULT_MODEL, get_classify_llm_client
+    from app.config import settings
+    from app.db import SessionLocal
+    from app.domain.services.ai_tools import quota_state
+    from app.domain.services.classify_ai import LOW_CONFIDENCE, ClassifyAiError, ask, build_request, head_of
+
+    model = (settings.CLASSIFY_LLM_MODEL or "").strip() or DEFAULT_MODEL
+
+    def runner(records: list[tuple[int, Any]]) -> None:
+        targets = ai_targets(records, LOW_CONFIDENCE)
+        todo = [i for i in targets if i in answers or samples[i]["text"].strip()]  # 본문이 없으면 서버도 부르지 않는다
+        new = [i for i in todo if i not in answers][: max(0, args.ai_max - len(answers))]
+        plans = {i: (head_of(samples[i]["text"]), ai_options(candidates, samples[i]["date"])) for i in new}
+        prompts = [build_request(h, o)[1] for h, o in plans.values()]
+        calls, chars, usd, known = preview_cost(prompts, model)
+        print(f"\nAI 대상(분류 못 함 또는 확신 {LOW_CONFIDENCE} 미만) {len(targets)}개, 본문 있음 {len(todo)}개, "
+              f"새로 물을 파일 {calls}개 | 보낼 글자 {chars:,}자 | 어림 상한 ${usd:.4f}"
+              + ("" if known else " (모델 단가를 몰라 가장 비싼 단가로)"))
+        if not args.yes:
+            print("미리보기만 했습니다. 실제로 부르려면 --yes를 붙이세요(과금).")
+            return
+        client = get_classify_llm_client()
+        if client is None or client.provider != "anthropic":
+            print("AI가 연결되지 않았습니다(LLM_PROVIDER=anthropic과 ANTHROPIC_API_KEY 필요). 부르지 않았습니다.")
+            return
+        failed = 0
+        with SessionLocal() as session:
+            q = quota_state(session, user, daily_limit=10**9, monthly_budget_usd=settings.AI_MONTHLY_BUDGET_USD)
+            if q.spent_month_usd + usd > q.monthly_budget_usd:
+                print(f"이번 달 남은 AI 예산(${q.monthly_budget_usd - q.spent_month_usd:.4f})이 어림 상한보다 적어 부르지 않았습니다.")
+                return
+            for i, (head, options) in plans.items():
+                try:
+                    answers[i], _ = ask(session, client, user_id=user.id, head=head, options=options,
+                                        feature="classify.eval")
+                except ClassifyAiError:
+                    failed += 1
+        asked = [answers[i] for i in todo if i in answers]
+        print(f"AI 답 {len(asked)}개: 과목을 고름 {sum(1 for a in asked if a.course_id)}개, "
+              f"모름 {sum(1 for a in asked if not a.course_id)}개, "
+              f"근거 구절이 본문에 없음 {sum(1 for a in asked if a.course_id and not a.evidence_found)}개, 실패 {failed}개")
+        for line in ai_table(tally(samples, records, None), tally(samples, records, answers)):
+            print(line)
+
+    return runner
 
 
 if __name__ == "__main__":

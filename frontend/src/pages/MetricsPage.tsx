@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { type Me, type ReuseBehavior, type ReuseWindow } from '../api/client.ts'
+import ClassifyAiMetrics from './ClassifyAiMetrics.tsx'
 import QualityMetrics from './QualityMetrics.tsx'
 import ServiceMetrics from './ServiceMetrics.tsx'
 import { getReuseMetricScoped } from '../api/client.ts' // 11/20 6번 묶음: 범위(파일럿만·전체)
@@ -161,6 +162,7 @@ function MetricsPage({ me }: { me: Me }) {
       <FeedbackMetrics days={days} />
       <SearchExperimentMetrics days={days} />
       <VerificationMetrics />
+      <ClassifyAiMetrics days={days} />
     </div>
   )
 }

@@ -78,6 +78,8 @@ _SCRIPTED: dict[str, dict[str, Any]] = {
     "missing": {"missing": [{"concept": "전치행렬", "lecture_point": "강의안 3쪽", "why": "시험 범위"}],
                 "covered": [{"concept": "행렬 곱", "note": "예시까지 정리됨"}], "emphasis": [{"point": "교환법칙 불성립", "evidence": "강의안에서 두 번 강조"}],
                 "mismatches": [], "note": "시험용 예시 결과"},
+    # AI 과목 찾기(6번 묶음): 과목 키는 요청마다 달라 고정 예시로는 '모름'만 돌려준다
+    "evidence": {"course": "모름", "week": 0, "evidence": ""},
 }
 
 

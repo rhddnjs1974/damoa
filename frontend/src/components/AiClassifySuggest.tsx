@@ -1,0 +1,84 @@
+// 판단 창 카드의 'AI로 과목 찾기'(11/20 6번 묶음, 후보 23). 분류 못 함·확인 필요 카드에만 붙는다(DecisionPanel이 고름).
+// 누를 때만 서버가 본문 앞부분과 이번 학기 과목·주차 목록을 Claude에 보낸다. 결과는 제안으로만 보이고,
+// '이 제안으로 넣기'·'고쳐서 넣기'로 사용자가 정해야 파일 자리가 바뀐다(서버 분류 기록 method=ai로 따로 셈).
+// 근거 구절이 보낸 본문에 실제로 없으면 '근거 없음'으로 보인다. 설명은 docs/classification.md 'AI 단계'.
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CLASSIFY_AI_STATUS_KEY, getClassifyAiStatus, suggestCourse } from '../api/classifyAi.ts'
+
+type Props = {
+  fileId: string
+  pending: boolean // 카드가 저장 중
+  onAccept: (courseId: string, week: number | null) => void
+  onEdit: (courseId: string, week: number | null) => void
+}
+
+function AiClassifySuggest({ fileId, pending, onAccept, onEdit }: Props) {
+  const queryClient = useQueryClient()
+  const status = useQuery({ queryKey: CLASSIFY_AI_STATUS_KEY, queryFn: getClassifyAiStatus, staleTime: 60_000 })
+  const ask = useMutation({
+    mutationFn: () => suggestCourse(fileId),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: CLASSIFY_AI_STATUS_KEY }),
+  })
+  // 서버에 AI가 연결되지 않았으면 버튼을 보이지 않는다
+  if (!status.data?.enabled) return null
+  const { blocked_reason: blocked, send_chars: sendChars, used_today: used, daily_limit: limit } = status.data
+  const s = ask.data
+
+  return (
+    <div className="ai-suggest">
+      {!s && (
+        <div className="ai-suggest-ask">
+          <button type="button" onClick={() => ask.mutate()} disabled={ask.isPending || pending || Boolean(blocked)}>
+            {ask.isPending ? 'AI가 찾는 중…' : 'AI로 과목 찾기'}
+          </button>
+          <span className="muted ai-suggest-note">
+            본문 앞부분을 Anthropic Claude로 보냅니다(최대 {sendChars.toLocaleString()}자, 파일 이름은 보내지 않음). 오늘 {used}/
+            {limit}회
+          </span>
+        </div>
+      )}
+      {!s && blocked && <p className="status status-warn">{blocked}</p>}
+      {ask.error && <p className="status status-error">{ask.error.message}</p>}
+      {s && s.course_id === null && (
+        <p className="ai-suggest-result" role="status">
+          <span className="badge badge-muted">AI 제안</span> AI도 과목을 정하지 못했습니다(모름). 직접 골라 주세요.
+        </p>
+      )}
+      {s && s.course_id !== null && (
+        <>
+          <p className="ai-suggest-result" role="status">
+            <span className="badge badge-muted">AI 제안</span> <b>{s.course_name}</b> · {s.week_no ? `${s.week_no}주차` : '주차 미정'}
+          </p>
+          <p className="ai-suggest-evidence">
+            {s.evidence_found ? (
+              <>
+                근거: <q>{s.evidence}</q> <span className="badge badge-ok">본문에서 찾음</span>
+              </>
+            ) : (
+              <>
+                <span className="badge badge-warn">근거 없음</span>{' '}
+                <span className="muted">AI가 적은 근거 구절이 보낸 본문에 없습니다. 확인하고 정해 주세요.</span>
+              </>
+            )}
+          </p>
+          <div className="result-actions">
+            <button
+              type="button"
+              className="primary"
+              onClick={() => s.course_id && onAccept(s.course_id, s.week_no)}
+              disabled={pending}
+            >
+              이 제안으로 넣기
+            </button>
+            <button type="button" onClick={() => s.course_id && onEdit(s.course_id, s.week_no)} disabled={pending}>
+              고쳐서 넣기
+            </button>
+          </div>
+          <p className="muted ai-suggest-note">제안은 정해야 들어갑니다. 정하지 않으면 지금 자리 그대로입니다.</p>
+        </>
+      )}
+    </div>
+  )
+}
+
+export default AiClassifySuggest
