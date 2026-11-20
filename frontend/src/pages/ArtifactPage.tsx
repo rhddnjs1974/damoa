@@ -25,6 +25,10 @@ import { track } from '../analytics.ts'
 import { ExportMenu, PrintSheet } from '../components/ExportMenu.tsx'
 import type { QuizPart } from '../export/blocks.ts'
 import Icon from '../components/Icon.tsx'
+import DraftSwitch from '../drafts/DraftSwitch.tsx'
+import { useDraft } from '../drafts/drafts.ts'
+import QuizOneByOne from '../drafts/QuizOneByOne.tsx'
+import VocabStudy from '../drafts/VocabStudy.tsx'
 
 const TOOL_LABEL: Record<string, string> = {
   vocab: '플래시 단어장',
@@ -632,9 +636,14 @@ function ArtifactView({ a }: { a: ArtifactItem }) {
   const saveData: SaveData = (d) => save.mutate({ data: d })
   const editable = tool !== 'compare'
   const note = (data as { note?: string } | undefined)?.note
+  // 회의 시안(8번 묶음): 팀원이 시안 보기를 켜고 고른 보기. 고치는 중에는 늘 지금 화면의 고치기 칸
+  const vocabStudy = useDraft('tool-vocab') === 'study' && !editing
+  const quizOneByOne = useDraft('tool-quiz') === 'onebyone' && !editing
 
   return (
     <div className="page artifact-page">
+      {tool === 'vocab' && <DraftSwitch draftKey="tool-vocab" />}
+      {tool === 'quiz' && <DraftSwitch draftKey="tool-quiz" />}
       <nav className="crumbs no-print" aria-label="위치">
         <Link to={`/tools/${MENU_OF[tool] ?? 'vocab'}`}>{TOOL_LABEL[tool] ?? tool}</Link>
         {a.course_id && (
@@ -726,11 +735,17 @@ function ArtifactView({ a }: { a: ArtifactItem }) {
       )}
       <ReviewContext.Provider value={itemReview}>
         <section className="card art-body">
-          {tool === 'vocab' && <VocabView key={version} data={data as VocabData} editing={editing} save={saveData} onAttempt={onAttempt} />}
+          {tool === 'vocab' && vocabStudy && (
+            <VocabStudy key={version} data={data as VocabData} check={(k) => <ItemCheck k={k} />}>
+              <VocabView data={data as VocabData} editing={false} save={saveData} onAttempt={onAttempt} />
+            </VocabStudy>
+          )}
+          {tool === 'vocab' && !vocabStudy && <VocabView key={version} data={data as VocabData} editing={editing} save={saveData} onAttempt={onAttempt} />}
           {tool === 'flowchart' && <FlowView key={version} data={data as FlowData} editing={editing} save={saveData} />}
           {tool === 'mindmap' && <MindView key={version} data={data as MindData} editing={editing} save={saveData} />}
           {tool === 'summary' && <SummaryView key={version} data={data as SummaryData} editing={editing} save={saveData} onPrint={() => startPrint('all')} />}
-          {tool === 'quiz' && <QuizView key={version} data={data as QuizData} editing={editing} save={saveData} onAttempt={onAttempt} />}
+          {tool === 'quiz' && quizOneByOne && <QuizOneByOne key={version} data={data as QuizData} check={(k) => <ItemCheck k={k} />} onAttempt={onAttempt} />}
+          {tool === 'quiz' && !quizOneByOne && <QuizView key={version} data={data as QuizData} editing={editing} save={saveData} onAttempt={onAttempt} />}
           {tool === 'compare' && <CompareView data={data as CompareData} />}
         </section>
       </ReviewContext.Provider>

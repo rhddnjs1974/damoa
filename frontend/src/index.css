@@ -5318,3 +5318,187 @@ button.danger {
   padding-left: 20px;
   font-size: var(--fs-1);
 }
+
+/* ---- 회의 시안: 단어장 한 장씩 외우기(tool-vocab study), 빈칸·예상문제 한 문제씩(tool-quiz onebyone) ---- */
+/* 산출물 본문이 이미 카드라 안쪽 칸은 테두리 없이 바탕 차이로 나눈다(design.md 5절) */
+.study-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.study-tools {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.study-tools button {
+  padding: 4px 12px;
+  font-size: var(--fs-2);
+}
+
+.study-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: var(--fs-2);
+}
+
+.study-count {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.study-tally {
+  font-size: var(--fs-1);
+}
+
+.study-bar {
+  --cc: var(--accent);
+  margin: 4px 0 16px;
+}
+
+.study-card {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 560px;
+  min-height: 220px;
+  margin: 0 auto;
+  padding: 24px;
+  border-color: transparent;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  text-align: center;
+}
+
+.study-card.flipped {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+
+.study-term {
+  font-size: var(--fs-5);
+  line-height: var(--lh-tight);
+  font-weight: 700;
+}
+
+.study-term-small {
+  color: var(--accent-strong);
+  font-size: var(--fs-2);
+  font-weight: 600;
+}
+
+.study-def {
+  font-size: var(--fs-4);
+}
+
+.study-hint {
+  color: var(--text-muted);
+  font-size: var(--fs-1);
+}
+
+p.study-hint {
+  margin: 12px 0 0;
+  text-align: center;
+}
+
+.study-check {
+  display: flex;
+  justify-content: center;
+  min-height: 20px;
+  margin-top: 8px;
+}
+
+.study-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.study-actions .study-known {
+  border-color: var(--ok);
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.study-actions .study-unknown {
+  border-color: var(--warn-line);
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.study-done {
+  padding: 12px 0;
+  text-align: center;
+}
+
+.study-done-score {
+  margin: 0 0 8px;
+  font-size: var(--fs-5);
+  line-height: var(--lh-tight);
+  font-weight: 700;
+}
+
+.qo-kind {
+  color: var(--text-muted);
+}
+
+.qo-item {
+  display: grid;
+  gap: 8px;
+  max-width: 640px;
+  padding: 16px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.qo-q {
+  margin: 0;
+  font-size: var(--fs-4);
+  font-weight: 600;
+}
+
+.qo-item .item-check {
+  justify-self: start;
+}
+
+.qo-answer {
+  max-width: 320px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.qo-result p {
+  margin: 0 0 4px;
+}
+
+.qo-actions {
+  justify-content: flex-start;
+  margin-top: 4px;
+}
+
+.qo-review {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding-left: 20px;
+  text-align: left;
+}
+
+.qo-review .as-done,
+.qo-review .as-missed {
+  font-weight: 600;
+}
