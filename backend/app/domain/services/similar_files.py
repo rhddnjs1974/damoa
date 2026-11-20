@@ -41,6 +41,7 @@ from app.domain.models import (
     SupersedeKind,
     utcnow,
 )
+from app.domain.services.metric_scope import in_scope
 from app.domain.similar.detect import Candidate, compare, name_key, sketch
 
 logger = logging.getLogger(__name__)
@@ -496,8 +497,11 @@ def _rate(part: int, whole: int) -> float | None:
     return round(part / whole, 3) if whole else None
 
 
-def similar_quality(session: Session, *, since: datetime, until: datetime | None = None) -> dict[str, Any]:
+def similar_quality(session: Session, *, since: datetime, until: datetime | None = None,
+                    scope: str | None = None) -> dict[str, Any]:
     """since 이후(until이 있으면 그 전까지) 사람이 처리한 쌍으로 본 유사 파일 판별 품질(모든 사용자 합계, 사람별 목록 없음).
+
+    scope(11/20 6번 묶음, app/domain/services/metric_scope.py)가 있으면 그 범위 사용자의 쌍만(처리한 쌍과 open 모두).
 
     '비슷하지 않음'으로 처리한 비율을 오탐률로 본다(정리할 필요가 없는 쌍을 정리함에 올렸다는 뜻).
     아직 열려 있는 쌍은 판단이 없어 오탐률에 넣지 않고 open으로만 센다. 관리자 지표 화면은 /api/metrics/quality.
@@ -531,7 +535,8 @@ def similar_quality(session: Session, *, since: datetime, until: datetime | None
         }
     """
     q = sa.select(SimilarPair.kind, SimilarPair.score, SimilarPair.resolution).where(
-        SimilarPair.status == SimilarStatus.RESOLVED, SimilarPair.resolved_at >= since
+        SimilarPair.status == SimilarStatus.RESOLVED, SimilarPair.resolved_at >= since,
+        in_scope(SimilarPair.user_id, scope),
     )
     if until is not None:
         q = q.where(SimilarPair.resolved_at < until)
@@ -547,6 +552,7 @@ def similar_quality(session: Session, *, since: datetime, until: datetime | None
             SimilarPair.status == SimilarStatus.OPEN,
             file_a.superseded_by_id.is_(None),
             file_b.superseded_by_id.is_(None),
+            in_scope(SimilarPair.user_id, scope),
         )
     )
 

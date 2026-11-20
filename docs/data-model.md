@@ -247,6 +247,9 @@ erDiagram
   새 컬럼(시연 표시 칸)을 두지 않은 것은 마이그레이션 없이 시드가 이미 남기는 값으로 충분하기 때문이다.
 - 예전에 그 이름으로 가입한 계정이 있어도 시드 표시가 없으므로 시연 계정으로 보지 않는다. 두 문자열이 시드와 같은지는
   `tests/test_metrics_summary.py`가 확인한다.
+- 11/20 6번 묶음부터 판정은 사용자 구분 `users.cohort=demo`로 바뀌었다(`app/api/metrics.py`의 `is_demo_user`·`demo_user_ids`, 옛 이름도 남김).
+  마이그레이션 `d1e2f3a4b5c6`이 위 두 값이 모두 맞는 옛 계정을 `demo`로 바꿨고, 시드는 `demo`로 둔다. 가입은 늘 `team`(파일럿 가입은 `pilot`)이라
+  가입으로 시연 구분을 얻을 수 없다. 가입에서 시연 표시 이름을 거절하는 것은 그대로 둔다. 지표의 범위는 `docs/metrics.md` '범위'.
 
 **lms_connections** — 사용자 한 명과 LMS 한 곳의 연동. 유니크 `(user_id, provider, base_url)`. 토큰·쿠키 컬럼 없음.
 

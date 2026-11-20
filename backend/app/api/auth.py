@@ -35,6 +35,7 @@ from app.api.deps import (
 from app.config import settings
 from app.db import get_session
 from app.domain.models import ConnectionStatus, LmsConnection, User, utcnow
+from app.domain.models import UserCohort  # 11/20 6번 묶음: 사용자 구분
 from app.domain.services.auth import (
     AuthError,
     LoginThrottle,
@@ -92,6 +93,7 @@ class MeOut(BaseModel):
     lms: LmsOut
     is_admin: bool  # 지표 화면(ADMIN_EMAILS)
     analytics: AnalyticsOut
+    cohort: str = "team"  # 사용자 구분(team·pilot·demo·test, 11/20 6번 묶음). 사용 통계 속성과 팀원 전용 입력에 쓴다
 
 
 class AnalyticsIn(BaseModel):
@@ -145,8 +147,20 @@ def _me(user: User, connection: LmsConnection) -> MeOut:
     return MeOut(
         id=user.id, email=user.email, display_name=user.display_name, lms=_lms_out(connection),
         is_admin=is_admin(user),
-        analytics=AnalyticsOut(consent=user.analytics_consent, api_key=settings.AMPLITUDE_API_KEY),
+        analytics=AnalyticsOut(consent=user.analytics_consent, api_key=analytics_key_for(user)),
+        cohort=str(user.cohort or UserCohort.TEAM),
     )
+
+
+# 시연(demo)·시험(test) 계정의 사용 통계는 보내지 않는다(11/20 6번 묶음). 받을 곳(키)을 주지 않으면 화면이 SDK를 불러오지도 않고
+# 동의 안내도 띄우지 않는다(시연 중에 안내가 뜨지 않게)
+NO_ANALYTICS_COHORTS = frozenset({UserCohort.DEMO, UserCohort.TEST})
+
+
+def analytics_key_for(user: User) -> str | None:
+    if user.cohort in NO_ANALYTICS_COHORTS:
+        return None
+    return settings.AMPLITUDE_API_KEY
 
 
 def _mark_active(session: Session, user: User) -> None:

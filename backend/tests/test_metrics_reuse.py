@@ -191,12 +191,18 @@ def test_metrics_api_is_admin_only(
     monkeypatch.setattr(settings, "ADMIN_EMAILS", TEST_EMAIL)
     _world(session, user)
     client.get("/api/auth/me")  # 오늘 활동 한 줄
-    body = client.get("/api/metrics/reuse?days=30").json()
+    body = client.get("/api/metrics/reuse?days=30&scope=all").json()
     assert body["days"] == 30 and body["summary"]["active_users"] == 1 and body["summary"]["user_rate"] == 0.0
+    assert body["scope"] == "all" and body["excluded"] == {"demo": 0, "test": 0}
+    # 기본 범위는 파일럿만: 팀원인 테스트 사용자는 빠진다(11/20 6번 묶음)
+    pilot = client.get("/api/metrics/reuse?days=30").json()
+    assert pilot["scope"] == "pilot" and pilot["summary"]["active_users"] == 0
+    assert pilot["excluded"] == {"team": 1, "demo": 0, "test": 0}
     assert [b["behavior"] for b in body["summary"]["behaviors"]] == [
         "past_material", "artifact_reopen", "quiz_retry", "portfolio_import"]
     assert len(body["weeks"]) == 8
     assert client.get("/api/metrics/reuse?days=5").status_code == 422
+    assert client.get("/api/metrics/reuse?scope=team").status_code == 422
     anon_client.cookies.clear()
     assert anon_client.get("/api/metrics/reuse").status_code == 401
 

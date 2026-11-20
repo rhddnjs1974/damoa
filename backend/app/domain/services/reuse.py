@@ -8,6 +8,8 @@
 - 포트폴리오에 가져오기(reuse.portfolio_import): 과목에 속한 파일을 프로젝트에 넣으면. 학기 무관
 분모는 둘 다 계산(11/16 결정): 사용자 기준(기간 안 활동 사용자 중 재사용한 사용자), 자료 기준(재사용할 수 있는 자료 중
 다시 쓰인 자료). 계산은 다모아 DB에서 한다(Amplitude는 기능 사용량용).
+11/20 6번 묶음: 관리자 지표는 사용자 범위(scope, app/domain/services/metric_scope.py)를 받는다. 활동 사용자와 재사용 기록 모두
+범위 안 사용자만 센다. scope=None은 거르지 않는다(구분 없이 모든 계정).
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ from app.domain.models import (
     utcnow,
 )
 from app.domain.normalize.term import pick_current_term
+from app.domain.services.metric_scope import in_scope
 from app.domain.services.metrics import log_event
 from app.domain.services.timeline import term_position
 
@@ -142,18 +145,24 @@ class ReuseWindow:
         return self.reused_materials / self.eligible_materials if self.eligible_materials else None
 
 
-def _active_user_ids(session: Session, start: datetime, end: datetime) -> set[uuid.UUID]:
-    """기간 안에 무엇이든 한 사용자. 남이 본 공개 프로필(user_id 없음)과 AI 상한 예약 행은 빼고 센다."""
+def _active_user_ids(session: Session, start: datetime, end: datetime, scope: str | None = None) -> set[uuid.UUID]:
+    """기간 안에 무엇이든 한 사용자. 남이 본 공개 프로필(user_id 없음)과 AI 상한 예약 행은 빼고 센다.
+
+    scope가 있으면 그 범위(metric_scope) 안 사용자만."""
     queries = [
         sa.select(EventLog.user_id).where(EventLog.user_id.is_not(None), EventLog.created_at >= start,
-                                          EventLog.created_at < end),
+                                          EventLog.created_at < end, in_scope(EventLog.user_id, scope)),
         sa.select(AiUsageLog.user_id).where(AiUsageLog.user_id.is_not(None), AiUsageLog.created_at >= start,
                                             AiUsageLog.created_at < end,
-                                            sa.or_(AiUsageLog.error.is_(None), AiUsageLog.error != "reserved")),
-        sa.select(SearchEvent.user_id).where(SearchEvent.started_at >= start, SearchEvent.started_at < end),
-        sa.select(QuizAttempt.user_id).where(QuizAttempt.created_at >= start, QuizAttempt.created_at < end),
+                                            sa.or_(AiUsageLog.error.is_(None), AiUsageLog.error != "reserved"),
+                                            in_scope(AiUsageLog.user_id, scope)),
+        sa.select(SearchEvent.user_id).where(SearchEvent.started_at >= start, SearchEvent.started_at < end,
+                                             in_scope(SearchEvent.user_id, scope)),
+        sa.select(QuizAttempt.user_id).where(QuizAttempt.created_at >= start, QuizAttempt.created_at < end,
+                                             in_scope(QuizAttempt.user_id, scope)),
         sa.select(ClassificationEvent.user_id).where(ClassificationEvent.created_at >= start,
-                                                     ClassificationEvent.created_at < end),
+                                                     ClassificationEvent.created_at < end,
+                                                     in_scope(ClassificationEvent.user_id, scope)),
     ]
     out: set[uuid.UUID] = set()
     for q in queries:
@@ -161,11 +170,12 @@ def _active_user_ids(session: Session, start: datetime, end: datetime) -> set[uu
     return out
 
 
-def _reuse_rows(session: Session, start: datetime, end: datetime) -> list[tuple[uuid.UUID, str, dict]]:
+def _reuse_rows(session: Session, start: datetime, end: datetime,
+                scope: str | None = None) -> list[tuple[uuid.UUID, str, dict]]:
     rows = session.execute(
         sa.select(EventLog.user_id, EventLog.name, EventLog.props).where(
             EventLog.name.in_(REUSE_EVENTS), EventLog.user_id.is_not(None),
-            EventLog.created_at >= start, EventLog.created_at < end,
+            EventLog.created_at >= start, EventLog.created_at < end, in_scope(EventLog.user_id, scope),
         )
     ).all()
     return [(u, n, p or {}) for u, n, p in rows]
@@ -211,9 +221,10 @@ def _eligible_materials(session: Session, user_ids: Iterable[uuid.UUID], end: da
     return out
 
 
-def reuse_window(session: Session, start: datetime, end: datetime, *, with_materials: bool = True) -> ReuseWindow:
-    active = _active_user_ids(session, start, end)
-    rows = _reuse_rows(session, start, end)
+def reuse_window(session: Session, start: datetime, end: datetime, *, with_materials: bool = True,
+                 scope: str | None = None) -> ReuseWindow:
+    active = _active_user_ids(session, start, end, scope)
+    rows = _reuse_rows(session, start, end, scope)
     reusers = {u for u, _, _ in rows}
     by: dict[str, tuple[int, set[uuid.UUID]]] = {}
     for u, name, _ in rows:
@@ -231,11 +242,13 @@ def reuse_window(session: Session, start: datetime, end: datetime, *, with_mater
     return window
 
 
-def reuse_summary(session: Session, days: int, now: datetime | None = None, weeks: int = 8) -> tuple[ReuseWindow, list[ReuseWindow]]:
-    """최근 days일(오늘 포함, 한국 날짜)과, 오늘까지 7일씩 끊은 최근 weeks주(사용자 기준만)."""
+def reuse_summary(session: Session, days: int, now: datetime | None = None, weeks: int = 8,
+                  scope: str | None = None) -> tuple[ReuseWindow, list[ReuseWindow]]:
+    """최근 days일(오늘 포함, 한국 날짜)과, 오늘까지 7일씩 끊은 최근 weeks주(사용자 기준만). scope는 metric_scope."""
     now = now or utcnow()
     end = kst_day_start(now) + timedelta(days=1)
-    summary = reuse_window(session, end - timedelta(days=days), end)
-    trend = [reuse_window(session, end - timedelta(days=7 * (i + 1)), end - timedelta(days=7 * i), with_materials=False)
+    summary = reuse_window(session, end - timedelta(days=days), end, scope=scope)
+    trend = [reuse_window(session, end - timedelta(days=7 * (i + 1)), end - timedelta(days=7 * i), with_materials=False,
+                          scope=scope)
              for i in reversed(range(weeks))]
     return summary, trend

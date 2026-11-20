@@ -1,0 +1,85 @@
+"""관리자 지표 화면 맨 위 '파일럿 현황' 카드(11/20 6번 묶음, 결정 11). 수만 낸다(사람별 목록·이름·이메일 없음).
+
+- 파일럿 가입자 수와 상한(PILOT_SIGNUP_LIMIT), 가입을 받는 중인지(가입 코드와 문의 연락처가 모두 있어야 받음, config.py)
+- 최근 7일 활동자: 오늘 포함 한국 날짜 7일 동안 무엇이든 한 파일럿 참가자(재사용률 분모와 같은 정의)
+- eClass 연결 수: 토큰을 저장한 파일럿 참가자 수(파일럿은 eClass 연결 없이 쓰는 것이 결정이라 보통 0)
+- 올린 파일 수: 파일럿 참가자가 올린 파일 중 지금 남은 것(옛 판 제외, eClass 제출물 제외)
+- 이번 달 AI 비용(파일럿 몫): 이번 달(한국 날짜) 파일럿 참가자의 AI 호출 비용 합계(예약 행 제외)
+의견 수는 다른 갈래(의견 보내기)가 붙인다.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+
+import sqlalchemy as sa
+from sqlalchemy.orm import Session
+
+from app.domain.models import AiUsageLog, File, FileOrigin, LmsConnection, User, UserCohort, utcnow
+from app.domain.services.metric_scope import in_scope
+from app.domain.services.reuse import _active_user_ids
+from app.domain.services.service_metrics import RESERVED, month_bounds, period_bounds
+
+UPLOADED_ORIGINS = (FileOrigin.USER_UPLOAD, FileOrigin.PROJECT, FileOrigin.PROFILE_EVIDENCE)
+PILOT = "pilot"
+
+
+@dataclass
+class PilotStatus:
+    pilot_users: int
+    signup_limit: int
+    signup_open: bool
+    signup_closed_reason: str | None
+    active_7d: int
+    eclass_connected: int
+    files: int
+    file_users: int
+    ai_cost_month_usd: float
+    ai_calls_month: int
+    ai_unknown_cost_calls_month: int
+    month_start: datetime
+
+
+def signup_state(code: str | None, contact: str, limit: int, pilot_users: int) -> tuple[bool, str | None]:
+    """파일럿 가입을 받는지와 받지 않는 까닭(config.py 설명: 연락처가 비면 받지 않음)."""
+    if not code:
+        return False, "파일럿 가입 코드(PILOT_SIGNUP_CODE)가 없습니다"
+    if not (contact or "").strip():
+        return False, "개인정보 문의 연락처(PRIVACY_CONTACT)가 비어 있습니다"
+    if pilot_users >= limit:
+        return False, "가입 상한에 닿았습니다"
+    return True, None
+
+
+def pilot_status(session: Session, *, limit: int, code: str | None, contact: str,
+                 now: datetime | None = None) -> PilotStatus:
+    now = now or utcnow()
+    pilot_users = int(session.scalar(
+        sa.select(sa.func.count()).select_from(User).where(User.cohort == UserCohort.PILOT)) or 0)
+    open_, reason = signup_state(code, contact, limit, pilot_users)
+    start7, end7 = period_bounds(7, now)
+    connected = int(session.scalar(
+        sa.select(sa.func.count(sa.distinct(LmsConnection.user_id))).where(
+            LmsConnection.token_ciphertext.is_not(None), in_scope(LmsConnection.user_id, PILOT))) or 0)
+    files, file_users = session.execute(
+        sa.select(sa.func.count(), sa.func.count(sa.distinct(File.user_id))).where(
+            File.origin.in_(UPLOADED_ORIGINS), File.superseded_by_id.is_(None), in_scope(File.user_id, PILOT))
+    ).one()
+    m_start, m_end = month_bounds(now)
+    costs = session.scalars(
+        sa.select(AiUsageLog.cost_usd).where(
+            AiUsageLog.created_at >= m_start, AiUsageLog.created_at < m_end,
+            sa.or_(AiUsageLog.error.is_(None), AiUsageLog.error != RESERVED),
+            in_scope(AiUsageLog.user_id, PILOT),
+        )
+    ).all()
+    return PilotStatus(
+        pilot_users=pilot_users, signup_limit=limit, signup_open=open_, signup_closed_reason=reason,
+        active_7d=len(_active_user_ids(session, start7, end7, PILOT)),
+        eclass_connected=connected, files=int(files), file_users=int(file_users),
+        ai_cost_month_usd=float(sum((c for c in costs if c is not None), Decimal(0))),
+        ai_calls_month=len(costs), ai_unknown_cost_calls_month=sum(1 for c in costs if c is None),
+        month_start=m_start,
+    )

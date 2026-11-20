@@ -1434,3 +1434,125 @@ async function checkStorageRoom(sizes: number[]): Promise<void> {
     throw new ApiError(413, storageFullMessage(usage.used_bytes, usage.limit_bytes), '/api/storage')
   }
 }
+
+// ---- 지표 범위·파일럿 현황·M1 동기화 정확도(11/20 6번 묶음) ------------------------------------
+// 범위: pilot(파일럿 참가자만, 기본)·all(팀원+파일럿). 시연·시험 계정은 늘 뺀다. 정의는 docs/metrics.md '범위'
+
+export type MetricScope = 'pilot' | 'all'
+export type UserCohort = 'team' | 'pilot' | 'demo' | 'test'
+// 응답마다 실리는 범위와 뺀 계정 수(구분별: team·demo·test)
+export type ScopeInfo = { scope: MetricScope; excluded: Partial<Record<UserCohort, number>> }
+
+// 사용자 구분(서버 /api/auth/me의 cohort). 옛 서버 응답에 없으면 팀원으로 본다
+export function meCohort(me: Me): UserCohort {
+  return (me as Me & { cohort?: UserCohort }).cohort ?? 'team'
+}
+
+export function getReuseMetricScoped(days: 7 | 30 | 90, scope: MetricScope): Promise<ReuseMetric & ScopeInfo> {
+  return fetchJson(`/api/metrics/reuse?days=${days}&scope=${scope}`)
+}
+
+// 비용: cost_usd·calls·도구별은 실제 지출 그대로(범위와 상관없음), scope_*·사람 수·1인당은 범위 안
+export type ScopedCostWindow = CostWindow & { scope_calls: number; scope_cost_usd: number; scope_unknown_cost_calls: number }
+export type ScopedServiceSummary = Omit<ServiceSummary, 'scope' | 'cost_period' | 'cost_month'> &
+  ScopeInfo & { cost_period: ScopedCostWindow; cost_month: ScopedCostWindow }
+
+export function getServiceSummaryScoped(days: 7 | 30 | 90, scope: MetricScope): Promise<ScopedServiceSummary> {
+  return fetchJson(`/api/metrics/summary?days=${days}&scope=${scope}`)
+}
+
+export function getQualityMetricsScoped(days: 7 | 30 | 90, scope: MetricScope): Promise<QualityMetrics & ScopeInfo> {
+  return fetchJson(`/api/metrics/quality?days=${days}&scope=${scope}`)
+}
+
+// 파일럿 현황(수만, 사람별 목록 없음)
+export type PilotStatus = {
+  cohorts: Record<UserCohort, number>
+  pilot_users: number
+  signup_limit: number
+  signup_open: boolean
+  signup_closed_reason: string | null
+  active_7d: number
+  eclass_connected: number
+  files: number
+  file_users: number
+  ai_cost_month_usd: number
+  ai_calls_month: number
+  ai_unknown_cost_calls_month: number
+  month_start: string
+}
+
+export function getPilotStatus(): Promise<PilotStatus> {
+  return fetchJson('/api/metrics/pilot')
+}
+
+// M1 동기화 정확도(관리자). 실행 통계는 기간 안, 일치율은 사람이 센 값을 넣은 실행 전체
+export type SyncMetricGroup = {
+  sync_scope: string // current_term(이번 학기) / all(전체 학기)
+  runs: number
+  timed_runs: number
+  median_seconds: number | null
+  mean_seconds: number | null
+  mean_courses: number | null
+  mean_assignments: number | null
+}
+export type SyncMetric = ScopeInfo & {
+  days: number
+  start: string
+  end: string
+  runs: {
+    runs: number
+    users: number
+    by_status: Record<'RUNNING' | 'SUCCEEDED' | 'PARTIAL' | 'FAILED', number>
+    succeeded: number
+    failed: number
+    groups: SyncMetricGroup[]
+  }
+  agreement: {
+    verified_runs: number
+    users: number
+    course_runs: number
+    course_rate: number | null
+    course_exact: number
+    assignment_runs: number
+    assignment_rate: number | null
+    assignment_exact: number
+    detail_runs: number
+    detail_courses: number
+    detail_matched: number
+    detail_rate: number | null
+  }
+}
+
+export function getSyncMetric(days: 7 | 30 | 90, scope: MetricScope): Promise<SyncMetric> {
+  return fetchJson(`/api/metrics/sync?days=${days}&scope=${scope}`)
+}
+
+// M1 사람 확인 입력(팀원만): 내 가장 최근의 끝난 동기화에 eClass에서 직접 센 과목 수·과제 수를 넣는다
+export type VerifyRun = {
+  id: string
+  status: string
+  sync_scope: string | null
+  current_term: string | null
+  started_at: string
+  finished_at: string | null
+  course_count: number
+  assignment_count: number
+  detail_course_count: number | null
+  verified_course_count: number | null
+  verified_assignment_count: number | null
+  verified_at: string | null
+}
+export type SyncVerification = { allowed: boolean; run: VerifyRun | null }
+
+export function getSyncVerification(): Promise<SyncVerification> {
+  return fetchJson('/api/sync/verification')
+}
+
+export function saveSyncVerification(runId: string, courseCount: number, assignmentCount: number): Promise<SyncVerification> {
+  return fetchJson('/api/sync/verification', jsonInit('PUT', { run_id: runId, course_count: courseCount, assignment_count: assignmentCount }))
+}
+
+export async function deleteSyncVerification(): Promise<void> {
+  await fetchJson('/api/sync/verification', { method: 'DELETE' })
+}

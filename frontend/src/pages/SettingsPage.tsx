@@ -4,6 +4,7 @@ import { deleteLmsToken, getSyncState, saveLmsToken, type Me } from '../api/clie
 import SyncPanel from '../components/SyncPanel.tsx'
 import { AnalyticsCard } from '../components/AnalyticsConsent.tsx'
 import StorageCard from '../components/StorageCard.tsx'
+import SyncVerifyCard from '../components/SyncVerifyCard.tsx' // 11/20 6번 묶음: M1 사람 확인(팀원만)
 
 // 설정: 내 eClass 토큰(각자 자기 데이터, 11/15 결정)과 동기화
 function TokenCard({ me }: { me: Me }) {
@@ -99,6 +100,7 @@ function SettingsPage({ me }: { me: Me }) {
       </div>
       <TokenCard me={me} />
       <SyncPanel />
+      <SyncVerifyCard />
       <StorageCard />
       <AnalyticsCard me={me} />
     </div>

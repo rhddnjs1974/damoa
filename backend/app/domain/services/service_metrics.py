@@ -8,7 +8,9 @@
 - M3: docs/data-model.md 6절. search_events를 (사용자, session_key) 단위의 찾기 시도로 묶는다.
 - M4: ai_usage_logs 비용 합계(예약 행 제외), 활동 사용자(reuse._active_user_ids와 같은 정의), 저장 용량(바이트만).
 
-scope는 자리만 둔다(지금은 "all"만, 파일럿 구분은 6번 묶음).
+범위(scope, 11/20 6번 묶음): pilot(파일럿만, 기본)·all(팀원+파일럿). 시연·시험 계정은 늘 뺀다(app/domain/services/metric_scope.py).
+M2·M3와 활동 사용자, 1인당 비용은 범위 안 사용자만 센다. 비용 합계(호출 수·도구별 포함)와 저장 용량은 범위와 상관없이
+실제 지출·사용량 그대로다(탈퇴해 사람 번호가 비워진 호출과 팀·시연 계정 호출도 들어간다).
 """
 
 from __future__ import annotations
@@ -25,9 +27,8 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from app.domain.models import AiUsageLog, ClassificationEvent, File, SearchEvent, utcnow
+from app.domain.services.metric_scope import SCOPES, check_scope, in_scope, scope_user_ids  # noqa: F401  (SCOPES는 옛 가져오기 자리)
 from app.domain.services.reuse import KST, _active_user_ids, kst_day_start
-
-SCOPES = ("all",)
 UPLOAD_WAY = "upload"  # experiment_tag가 없는 분류 기록 = 화면에서 올린 파일
 RESERVED = "reserved"  # AI 상한 예약 행(ai_tools.py). 호출이 아니라 자리 잡기라 비용·호출 수에서 뺀다
 # 클릭 순위 구간(1부터). 마지막은 11위 이상
@@ -100,10 +101,11 @@ class ClassificationMetric:
     weeks: list[ClassificationWeek]
 
 
-def _latest_per_file(session: Session) -> list[ClassificationEvent]:
-    """파일당 가장 최근 분류 기록(서비스 전체). 지운 파일(file_id 없음)은 뺀다(사용자별 수정률과 같음)."""
+def _latest_per_file(session: Session, scope: str | None = None) -> list[ClassificationEvent]:
+    """파일당 가장 최근 분류 기록(범위 안 사용자). 지운 파일(file_id 없음)은 뺀다(사용자별 수정률과 같음)."""
     events = session.scalars(
-        sa.select(ClassificationEvent).where(ClassificationEvent.file_id.is_not(None))
+        sa.select(ClassificationEvent).where(ClassificationEvent.file_id.is_not(None),
+                                             in_scope(ClassificationEvent.user_id, scope))
     ).all()
     latest: dict[uuid.UUID, ClassificationEvent] = {}
     for e in events:
@@ -136,9 +138,10 @@ def _in(moment: datetime, start: datetime, end: datetime) -> bool:
     return start <= moment < end
 
 
-def classification_metric(session: Session, start: datetime, end: datetime, weeks: int = 8) -> ClassificationMetric:
+def classification_metric(session: Session, start: datetime, end: datetime, weeks: int = 8,
+                          scope: str | None = None) -> ClassificationMetric:
     """파일당 가장 최근 분류 기록을, 그 기록을 만든 시각으로 기간에 넣는다. 확정 여부는 지금 상태."""
-    latest = _latest_per_file(session)
+    latest = _latest_per_file(session, scope)
     in_period = [e for e in latest if _in(e.created_at, start, end)]
     by_way: dict[str, list[ClassificationEvent]] = defaultdict(list)
     for e in in_period:
@@ -150,6 +153,7 @@ def classification_metric(session: Session, start: datetime, end: datetime, week
         sa.select(sa.func.count()).select_from(ClassificationEvent).where(
             ClassificationEvent.file_id.is_not(None),
             ClassificationEvent.created_at >= start, ClassificationEvent.created_at < end,
+            in_scope(ClassificationEvent.user_id, scope),
         )
     ) or 0
     trend = []
@@ -238,7 +242,8 @@ def _outside_rows_of_attempts(
     return [e for e in found if (e.user_id, e.session_key) in keys]
 
 
-def search_metric(session: Session, start: datetime, end: datetime) -> tuple[list[SearchGroup], int, int]:
+def search_metric(session: Session, start: datetime, end: datetime,
+                  scope: str | None = None) -> tuple[list[SearchGroup], int, int]:
     """experiment_tag별 묶음(평소 사용이 먼저). 함께 전체 행 수와 사람 수를 돌려준다.
 
     성공: 시도 안에 success=true인 행이 하나라도 있으면. 끝 기록이 없는 시도(결과를 누르지 않고 떠남)는 실패로 센다.
@@ -249,7 +254,8 @@ def search_metric(session: Session, start: datetime, end: datetime) -> tuple[lis
     행 단위 수(rows, 결과 0건, 클릭 순위, 사람 수)는 started_at이 기간 안인 행만 센다.
     """
     events = session.scalars(
-        sa.select(SearchEvent).where(SearchEvent.started_at >= start, SearchEvent.started_at < end)
+        sa.select(SearchEvent).where(SearchEvent.started_at >= start, SearchEvent.started_at < end,
+                                     in_scope(SearchEvent.user_id, scope))
     ).all()
     by_tag: dict[str | None, list[SearchEvent]] = defaultdict(list)
     for e in events:
@@ -312,17 +318,22 @@ class FeatureCost:
 class CostWindow:
     start: datetime
     end: datetime
-    calls: int  # 예약 행을 뺀 호출 수(실패 포함)
+    calls: int  # 예약 행을 뺀 호출 수(실패 포함). 범위와 상관없이 실제 호출 전체
     failed_calls: int
-    cost_usd: float
+    cost_usd: float  # 실제 지출 합계(범위와 상관없음)
     unknown_cost_calls: int
-    ai_users: int  # AI를 부른 사람
-    active_users: int  # 기간 안에 다모아를 쓴 사람(재사용률 분모와 같은 정의)
-    features: list[FeatureCost]
+    ai_users: int  # AI를 부른 사람(범위 안)
+    active_users: int  # 기간 안에 다모아를 쓴 사람(범위 안, 재사용률 분모와 같은 정의)
+    features: list[FeatureCost]  # 도구별(실제 지출 전체)
+    # 범위 안 사용자의 몫(11/20 6번 묶음). scope=None이면 위 합계와 같다
+    scope_calls: int = 0
+    scope_cost_usd: float = 0.0
+    scope_unknown_cost_calls: int = 0
 
     @property
     def cost_per_active_user(self) -> float | None:
-        return self.cost_usd / self.active_users if self.active_users else None
+        """1인당 = 범위 안 사용자의 비용 / 범위 안 활동 사용자."""
+        return self.scope_cost_usd / self.active_users if self.active_users else None
 
 
 @dataclass
@@ -332,7 +343,8 @@ class StorageUse:
     users: int
 
 
-def cost_window(session: Session, start: datetime, end: datetime) -> CostWindow:
+def cost_window(session: Session, start: datetime, end: datetime, scope: str | None = None) -> CostWindow:
+    """비용 합계는 실제 지출 그대로(범위와 상관없음), 사람 수·1인당은 범위 안 사용자만."""
     rows = session.execute(
         sa.select(AiUsageLog.user_id, AiUsageLog.feature, AiUsageLog.cost_usd, AiUsageLog.success).where(
             AiUsageLog.created_at >= start, AiUsageLog.created_at < end,
@@ -359,11 +371,19 @@ def cost_window(session: Session, start: datetime, end: datetime) -> CostWindow:
         for f, items in per.items()
     ]
     features.sort(key=lambda x: (-x.cost_usd, -x.calls, x.feature))
+    if scope is None:
+        mine = list(rows)
+    else:
+        inside = scope_user_ids(session, scope)
+        mine = [r for r in rows if r[0] is not None and r[0] in inside]
     return CostWindow(
         start=start, end=end, calls=len(rows), failed_calls=sum(1 for r in rows if not r[3]),
         cost_usd=float(total), unknown_cost_calls=unknown,
-        ai_users=len({r[0] for r in rows if r[0] is not None}),
-        active_users=len(_active_user_ids(session, start, end)), features=features,
+        ai_users=len({r[0] for r in mine if r[0] is not None}),
+        active_users=len(_active_user_ids(session, start, end, scope)), features=features,
+        scope_calls=len(mine),
+        scope_cost_usd=float(sum((r[2] for r in mine if r[2] is not None), Decimal(0))),
+        scope_unknown_cost_calls=sum(1 for r in mine if r[2] is None),
     )
 
 
@@ -397,17 +417,16 @@ class ServiceSummary:
 
 
 def service_summary(session: Session, days: int, scope: str = "all", now: datetime | None = None) -> ServiceSummary:
-    if scope not in SCOPES:
-        raise ValueError("범위는 지금 all만 됩니다")
+    check_scope(scope)
     now = now or utcnow()
     start, end = period_bounds(days, now)
-    groups, search_rows, search_users = search_metric(session, start, end)
+    groups, search_rows, search_users = search_metric(session, start, end, scope)
     m_start, m_end = month_bounds(now)
     return ServiceSummary(
         days=days, scope=scope, start=start, end=end,
-        classification=classification_metric(session, start, end),
+        classification=classification_metric(session, start, end, scope=scope),
         search_groups=groups, search_rows=search_rows, search_users=search_users,
-        cost_period=cost_window(session, start, end),
-        cost_month=cost_window(session, m_start, m_end),
+        cost_period=cost_window(session, start, end, scope),
+        cost_month=cost_window(session, m_start, m_end, scope),
         storage=storage_use(session),
     )
