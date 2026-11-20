@@ -637,6 +637,10 @@ erDiagram
 최대 바이트 수)와, 고유 경로 꼴이면 `path_hash`(경로 SHA-256 앞 16자. 경로·파일 이름은 남기지 않음, 경로에 무작위 부분이 있어 되돌릴 수 없음).
 아직 등록되지 않은 양을 셀 때 쓴다).
 
+11/20부터 쓰는 이름(6번 묶음, 후보 21, `docs/feedback.md`): `price.shown`(요금 안내 시안을 봄, props `where`, 같은 자리는 하루 한 번), `price.response`(props `plan`·`answer`·`where`만). 결제는 없다.
+
+**feedback** (11/20 추가, 6번 묶음 후보 19): 앱 안 의견. `user_id`(→ users, SET NULL), 보낸 때 복사한 `cohort`, `kind`(inconvenience/bug/suggestion), `body`(2000자), `path`(질의 문자열 없는 화면 경로), `browser`(이름·판), `status`(new/seen), `seen_at`, `created_at`. 인덱스 `(user_id, created_at)`, `created_at`. 마이그레이션 `d3e4f5a6b7c8`. 자세한 것은 `docs/feedback.md`.
+
 11/16부터 쓰는 이름: `reuse.open`(지난 학기 과목·파일을 엶. 자료 재사용률의 바탕, `docs/timeline.md`), `portfolio.project_created`·`portfolio.profile_item_created`·`portfolio.public_enabled`·`portfolio.public_view`(`docs/portfolio.md`). `portfolio.public_view`는 방문자가 연 것이라 `user_id`가 NULL이다(M4 활동 사용자에 세지 않음).
 
 11/16 자료 재사용률(`docs/metrics.md`): `reuse.open`에 자료 번호 `ref_id`를 더하고, `reuse.artifact_open`(AI 결과물을 만든 다음 날 이후 다시 엶), `reuse.quiz_retry`(같은 결과물 두 번째 이상 채점), `reuse.portfolio_import`(과목 파일을 프로젝트에 넣음), `app.active`(로그인한 사용자의 그날 첫 요청, 하루 한 번), `privacy.analytics_consent`(사용 통계 동의·철회)를 쓴다. `users`에는 `analytics_consent`(NULL = 아직 묻지 않음)와 `analytics_consent_at`이 있다(마이그레이션 `f6a7b8c9d0e1`).

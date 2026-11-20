@@ -26,6 +26,7 @@ import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import { colorOf, courseColors, useThisMonthDashboard } from './ui/format.ts'
 import { isFileDrag, useUpload } from './upload/state.ts'
 import { UploadProvider } from './upload/UploadContext.tsx'
+import { FeedbackButton } from './components/FeedbackButton.tsx' // 11/20 6번 묶음 의견 보내기
 
 // 왼쪽 메뉴(11/15 팀원 목업). 데이터가 아직 없는 메뉴는 '준비 중' 화면으로 간다.
 const MAIN_NAV = [
@@ -295,6 +296,7 @@ function Topbar({
       )}
       <SearchBox />
       <AiJobStatus />
+      <FeedbackButton />
       <div className="user-menu">
         <span className="avatar">{initials(me.display_name)}</span>
         <div>

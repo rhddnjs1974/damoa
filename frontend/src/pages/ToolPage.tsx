@@ -16,6 +16,7 @@ import {
 } from '../api/client.ts'
 import { AI_GENERATE_KEY, elapsedSeconds, useAiJobs, useTicker } from '../ai/jobs.ts'
 import SourceBadge from '../components/SourceBadge.tsx'
+import PricePlans from '../components/PricePlans.tsx'
 
 type Menu = 'vocab' | 'visual' | 'summary' | 'quiz' | 'compare'
 
@@ -173,6 +174,8 @@ function Maker({ menu }: { menu: Menu }) {
         <p className="notice">AI가 아직 연결되지 않았습니다(서버에 Claude API 키가 없음). 키를 넣으면 바로 쓸 수 있습니다.</p>
       )}
       {st?.blocked_reason && <p className="notice">{st.blocked_reason}</p>}
+      {/* 11/20 6번 묶음(후보 21): 하루 상한에 닿았을 때 요금 안내 시안(결제 없음) */}
+      {st?.enabled && st.daily_limit > 0 && st.used_today >= st.daily_limit && <PricePlans where="ai_limit" />}
       <div className="form">
         <label>
           과목

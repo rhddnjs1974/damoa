@@ -119,6 +119,13 @@
 - 시연 합성 데이터 계정(`scripts/seed_demo.py`가 만드는, 표시 이름이 `DEMO_DISPLAY_NAME`인 계정)의 산출물은 AI 결과 품질에서 뺀다. 백엔드는 scripts를 가져올 수 없어 같은 문자열을 `backend/app/api/metrics.py`의 `SEED_DEMO_DISPLAY_NAME`에 두고, 둘이 같은지 시험으로 확인한다. 유사 파일 집계는 사람별로 가리지 않는다. 팀 계정 제외는 6번 묶음(참가자 구분)에서 한다.
 - 확인(11/19 검토 뒤, 내 PC): `test_metrics_summary.py`에 한국 날짜 경계(전날 23:59와 당일 0시), 시연 계정 제외, 표시 이름 일치, M3 기간 경계 시험을, `test_similar_feedback.py`에 지금 열린 쌍(기간 전 쌍 포함, 숨은 쌍 제외, 되돌린 쌍) 시험을 더했다.
 
+## 받은 의견과 가격 반응 (11/20, 6번 묶음, 후보 19·21)
+
+같은 관리자 화면의 맨 아래 '의견과 가격 반응'. 범위는 파일럿만(기본) 또는 전체. 자세한 정의는 `docs/feedback.md`.
+
+- `GET /api/metrics/feedback?days=&scope=`: 기간 안 받은 의견 수(종류별, 보낸 사람 수), 확인하지 않은 수, 최근 50개(글·종류·경로·브라우저·cohort·날짜, 이름·이메일 없음)와 '확인함'.
+- `GET /api/metrics/pricing?days=&scope=`: 요금 안내 시안을 본 사람 수, 답한 사람 수, 쓰겠다 비율, 요금안별 분포. 사람당 기간 안 마지막 답만 센다. 가격은 시안(결제 없음).
+
 ## 사용 통계 (Amplitude, `frontend/src/analytics.ts`)
 
 - 동의: 로그인 뒤 한 번 안내("사용 통계를 보내 주시겠어요?")가 뜨고, 설정 화면에서 언제든 바꿀 수 있다. 고르기 전과 '보내지 않기'를 고른 뒤에는 SDK를 불러오지도 않는다. 동의·철회 시각은 `users.analytics_consent_at`과 기록 `privacy.analytics_consent`에 남는다.

@@ -4,6 +4,7 @@ import { deleteLmsToken, getSyncState, saveLmsToken, type Me } from '../api/clie
 import SyncPanel from '../components/SyncPanel.tsx'
 import { AnalyticsCard } from '../components/AnalyticsConsent.tsx'
 import StorageCard from '../components/StorageCard.tsx'
+import PricePlans from '../components/PricePlans.tsx' // 11/20 6번 묶음: 요금 안내 시안(결제 없음)
 
 // 설정: 내 eClass 토큰(각자 자기 데이터, 11/15 결정)과 동기화
 function TokenCard({ me }: { me: Me }) {
@@ -101,6 +102,7 @@ function SettingsPage({ me }: { me: Me }) {
       <SyncPanel />
       <StorageCard />
       <AnalyticsCard me={me} />
+      <PricePlans where="settings" />
     </div>
   )
 }
