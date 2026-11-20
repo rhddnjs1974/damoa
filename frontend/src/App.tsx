@@ -17,6 +17,8 @@ import ToolPage from './pages/ToolPage.tsx'
 import ArtifactPage from './pages/ArtifactPage.tsx'
 import MetricsPage from './pages/MetricsPage.tsx'
 import LocalFolderPage from './pages/LocalFolderPage.tsx'
+import VerifyPage from './pages/VerifyPage.tsx'
+import VerifyNav from './components/VerifyNav.tsx'
 import { loadSaved } from './local/folder.ts'
 import { resetAnalytics, track } from './analytics.ts'
 import { AnalyticsBridge, ConsentBanner } from './components/AnalyticsConsent.tsx'
@@ -183,6 +185,7 @@ function Sidebar({ me, open, onClose }: { me: Me; open: boolean; onClose: () => 
           </NavLink>
         </>
       )}
+      <VerifyNav />
       {courses.length > 0 && <div className="nav-group">내 수강 과목</div>}
       {courses.map((c) => (
         <NavLink key={c.id} to={`/courses/${c.id}`} className="nav-link" style={{ '--cc': colorOf(colors, c.id) } as CSSProperties}>
@@ -425,6 +428,7 @@ function Shell({ me }: { me: Me }) {
                 <Route path="/artifacts/:artifactId" element={<ArtifactPage />} />
                 <Route path="/metrics" element={<MetricsPage me={me} />} />
                 <Route path="/local" element={<LocalFolderPage me={me} />} />
+                <Route path="/verify" element={<VerifyPage />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>
             </ErrorBoundary>

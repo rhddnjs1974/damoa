@@ -39,3 +39,8 @@ api_router.include_router(local_folder.router)
 from app.api import calendar  # noqa: E402
 
 api_router.include_router(calendar.router)
+
+# 11/20 사람 검증(6번 묶음, 결정 9). 끝에 덧붙인다
+from app.api import verification  # noqa: E402
+
+api_router.include_router(verification.router)

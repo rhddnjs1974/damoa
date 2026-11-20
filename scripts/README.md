@@ -7,4 +7,5 @@
 - `check_licenses.py`: 의존성 라이선스 보고서를 만들고 허용 목록으로 검사합니다(`LICENSES.md` 6절). npm 보고서를 다시 만들 때만 `npx`로 외부 도구를 받습니다.
 - `seed_demo.py`: 12/11 시연용 합성 데이터 계정을 만들거나 처음 상태로 되돌립니다(여러 번 돌려도 같은 결과, 다른 사용자 행은 건드리지 않음). 이메일·비밀번호는 `DEMO_EMAIL`·`DEMO_PASSWORD` 환경변수로 받고 출력하지 않습니다. 원격 DB에는 `--yes`가 있어야 씁니다. 설명은 `docs/demo.md`.
 - `make_demo_files.py`: 시연 때 끌어 놓을 합성 필기 파일(`demo_files/`, txt·docx·pdf)을 표준 라이브러리만으로 만듭니다. `e2e_timeline_curriculum.json`은 화면 자동 시험용 교육과정(실제 학과 자료 아님)입니다.
-- `eval_similar.py`: 유사 파일 판별 기준을 사람이 고른 정답 쌍(JSON)으로 잽니다. 폴더의 파일을 앱과 같은 방법으로 비교해 겹침 기준 0.25~0.6별 정밀도·재현율 표를 냅니다. DB에 쓰지 않고, 파일 이름은 `--show-names`일 때만 출력합니다. 정답 파일 형식은 `docs/similar-files.md`.
+- `eval_similar.py`: 유사 파일 판별 기준을 사람이 고른 정답 쌍(JSON)으로 잽니다. 폴더의 파일을 앱과 같은 방법으로 비교해 겹침 기준 0.25~0.6별 정밀도·재현율 표를 냅니다. DB에 쓰지 않고, 파일 이름은 `--show-names`일 때만 출력합니다. 정답 파일 형식은 `docs/similar-files.md`. 11/20부터 `--from-db`면 팀원이 '검증' 화면에서 표시한 정답 쌍(`similar_labels`)을 DB에서 읽어(쓰지 않음) 표본 그대로 센 값과 어림 값을 함께 냅니다(`docs/verification.md`).
+- `judge_ai_quality.py`: 사람이 채점한 AI 결과 항목을 **Claude API로** 다시 채점해 일치율을 냅니다(결정 9, 이번만 $5). 기본은 미리보기(호출 수와 어림 비용만)이고 `--yes`일 때만 부르며, 누적 비용이 $5에 닿으면 멈춥니다. 비용은 `ai_usage_logs`에 남고, 출력에는 수와 비율만 나옵니다(`docs/verification.md`).

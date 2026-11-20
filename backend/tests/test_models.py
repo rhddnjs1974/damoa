@@ -94,6 +94,7 @@ EXPECTED_TABLES = {
     "event_logs",
     "calendar_events",  # 11/19 추가: 홈 달력 일정(직접 입력 + eClass 일정·공지)
 }
+EXPECTED_TABLES |= {"similar_labels", "ai_item_grades"}  # 11/20 추가: 사람 검증(유사 파일 정답 쌍, AI 결과 채점)
 
 
 # ---------- 합성 데이터 도우미 ----------

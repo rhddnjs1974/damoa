@@ -36,6 +36,18 @@ app.domain.similar.detect의 스케치·compare로 비교)으로 짝지어 보�
 읽지 못한 파일: 다른 프로그램이 잠갔거나 OneDrive 온라인 전용이라 폴더 안 파일을 읽지 못하면 그 파일만 건너뛰고
 건너뛴 수를 표 위에 적는다(이름은 --show-names일 때만). 정답 파일의 쌍이 건너뛴 파일을 가리키면 따로 알리고 멈춘다.
 정답 파일 자체를 읽지 못한 오류와는 다른 문구로 알린다.
+
+DB의 정답 쌍으로 재기(--from-db, 11/20 6번 묶음 사람 검증)
+  backend/.venv/Scripts/python.exe scripts/eval_similar.py --from-db [--database-url URL]
+  - 팀원이 '검증' 화면에서 표시한 similar_labels를 읽는다(DB에 쓰지 않음). 폴더와 정답 파일은 필요 없다.
+  - 파일 본문은 DB의 file_texts(스케치가 없으면 본문으로 만듦), 이름·sha256은 files에서 읽어 앱과 같은 규칙으로 비교한다.
+    '이름이 같음'의 흔한 이름 판정은 그 사람의 보이는 파일(내가 올린 파일, 백업본·이전 버전 아님, 빈 파일 아님)과
+    표시에 나온 파일(백업본일 수 있음)로 센다. 앱은 보이는 파일로만 세므로 백업본이 낀 쌍은 조금 다를 수 있다.
+  - '같은 내용'과 '판만 다름'을 같은 문서(정리함에 올라와야 하는 쌍)로, '다름'을 다른 문서로 센다. 표시한 쌍만 센다.
+  - 표의 '표본' 칸은 표시한 쌍 그대로 센 값이고, '어림' 칸은 표본 비율이 달라(시스템이 찾은 쌍은 대부분 표시하고
+    같은 과목의 다른 쌍은 일부만 표시) 사람·표본(시스템 쌍인지)마다 모집단 크기 / 표시한 수를 곱해 늘려 센 값이다.
+    정의는 docs/verification.md.
+  - 파일이나 사람이 지워져 번호가 빈 표시는 건너뛰고 그 수를 알린다. --show-names면 틀린 쌍의 파일 이름을 낸다.
 """
 
 from __future__ import annotations
@@ -270,10 +282,168 @@ def to_json(report: Report, show_names: bool) -> dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------------------
+# --from-db: 팀원이 '검증' 화면에서 표시한 정답 쌍(similar_labels)으로 재기(11/20)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class DbRow(Row):
+    est_precision: float | None = None  # 어림(층별로 늘려 셈)
+    est_recall: float | None = None
+
+
+@dataclass
+class DbReport:
+    labels: int  # 읽은 표시 수(지워져 건너뛴 것 포함)
+    pairs: int  # 센 쌍 수
+    positives: int
+    rows: list[DbRow]
+    skipped: int = 0  # 파일·사람이 지워져 건너뛴 표시
+    names: dict[str, str] = field(default_factory=dict)  # 파일 번호 → 이름(--show-names용)
+
+
+def _db_candidates(session: Any, user_id: Any, extra: set[Any]) -> tuple[dict[str, Candidate], dict[str, str]]:
+    """그 사람의 비교 재료. 보이는 내가 올린 파일(앱의 비교 대상)과 표시에 나온 파일(백업본일 수 있음)."""
+    import sqlalchemy as sa
+
+    from app.domain.models import File, FileOrigin, FileText
+
+    visible = sa.and_(File.origin == FileOrigin.USER_UPLOAD, File.superseded_by_id.is_(None),
+                      sa.or_(File.size_bytes.is_(None), File.size_bytes > 0))
+    rows = session.execute(
+        sa.select(File.id, File.filename, File.sha256, FileText.sketch, FileText.text, FileText.char_count)
+        .outerjoin(FileText, FileText.file_id == File.id)
+        .where(File.user_id == user_id, sa.or_(visible, File.id.in_(list(extra))))
+    ).all()
+    files: dict[str, Candidate] = {}
+    names: dict[str, str] = {}
+    for fid, name, sha, sk, text, chars in rows:
+        key = str(fid)
+        files[key] = Candidate(filename=name, sha256=sha, sketch=(sk if sk is not None else sketch(text or "")) or None,
+                               has_text=bool(chars))
+        names[key] = name
+    return files, names
+
+
+def evaluate_db(session: Any, thresholds: list[float]) -> DbReport:
+    """DB의 similar_labels로 기준별 정밀도·재현율. 표본 그대로 센 값과 층별로 늘린 어림을 함께."""
+    import sqlalchemy as sa
+
+    from app.domain.models import PairLabel, SimilarLabel
+
+    labels = list(session.scalars(sa.select(SimilarLabel).order_by(SimilarLabel.updated_at)))
+    usable = [r for r in labels if r.user_id is not None and r.file_a_id is not None and r.file_b_id is not None]
+    by_user: dict[Any, list[Any]] = {}
+    for r in usable:
+        by_user.setdefault(r.user_id, []).append(r)
+    keys: list[Pair] = []
+    truth: dict[Pair, bool] = {}
+    weight: dict[Pair, float] = {}
+    judged: dict[Pair, Judged] = {}
+    names: dict[str, str] = {}
+    for user_id, rows in by_user.items():
+        files, user_names = _db_candidates(session, user_id, {f for r in rows for f in (r.file_a_id, r.file_b_id)})
+        names.update(user_names)
+        latest = rows[-1]
+        counts = Counter(r.system for r in rows)
+        user_keys = []
+        for r in rows:
+            k = _key(str(r.file_a_id), str(r.file_b_id))
+            if k[0] not in files or k[1] not in files:
+                continue
+            user_keys.append(k)
+            truth[k] = r.label in (PairLabel.SAME, PairLabel.VERSION)
+            pool = latest.system_pool if r.system else latest.other_pool
+            weight[k] = pool / counts[r.system] if counts[r.system] and pool else 1.0
+        judged.update(judge_all(files, user_keys))
+        keys += user_keys
+    rows_out: list[DbRow] = []
+    for t in thresholds:
+        fp_pairs = [k for k in keys if judged[k].predicted(t) and not truth[k]]
+        fn_pairs = [k for k in keys if not judged[k].predicted(t) and truth[k]]
+        tp_pairs = [k for k in keys if judged[k].predicted(t) and truth[k]]
+        tp, fp, fn = len(tp_pairs), len(fp_pairs), len(fn_pairs)
+        wtp, wfp, wfn = (sum(weight[k] for k in ks) for ks in (tp_pairs, fp_pairs, fn_pairs))
+        rows_out.append(DbRow(
+            threshold=t, tp=tp, fp=fp, fn=fn,
+            precision=round(tp / (tp + fp), 3) if tp + fp else None,
+            recall=round(tp / (tp + fn), 3) if tp + fn else None,
+            wrong={"false_positive": fp_pairs, "false_negative": fn_pairs},
+            est_precision=round(wtp / (wtp + wfp), 3) if wtp + wfp else None,
+            est_recall=round(wtp / (wtp + wfn), 3) if wtp + wfn else None,
+        ))
+    return DbReport(labels=len(labels), pairs=len(keys), positives=sum(truth[k] for k in keys), rows=rows_out,
+                    skipped=len(labels) - len(keys), names=names)
+
+
+def render_db(report: DbReport, show_names: bool, names_at: float) -> str:
+    lines = [
+        f"DB의 정답 쌍 {report.labels}개 중 센 쌍 {report.pairs}개(같은 문서 {report.positives}개). "
+        f"앱 기준 {SIMILAR_JACCARD:g}에 * 표시. 어림은 층별로 늘려 센 값",
+        "",
+        "기준    맞게 올림  잘못 올림  놓침   정밀도  재현율  어림 정밀도  어림 재현율",
+    ]
+    if report.skipped:
+        lines.insert(1, f"파일이나 사람이 지워져 센 수 없는 표시 {report.skipped}개는 건너뛰었습니다")
+    for r in report.rows:
+        mark = "*" if abs(r.threshold - SIMILAR_JACCARD) < 1e-9 else " "
+        lines.append(f"{r.threshold:.2f}{mark}  {r.tp:>9} {r.fp:>10} {r.fn:>5}   {_fmt(r.precision):>6}  {_fmt(r.recall):>6}"
+                     f"  {_fmt(r.est_precision):>11}  {_fmt(r.est_recall):>11}")
+    if show_names and report.rows:
+        row = min(report.rows, key=lambda r: abs(r.threshold - names_at))
+        lines += ["", f"기준 {row.threshold:g}에서 틀린 쌍"]
+        for label, kind in (("잘못 올림", "false_positive"), ("놓침", "false_negative")):
+            for a, b in row.wrong[kind]:
+                lines.append(f"  {label}: {report.names.get(a, a)}  |  {report.names.get(b, b)}")
+    return "\n".join(lines)
+
+
+def db_to_json(report: DbReport, show_names: bool) -> dict[str, Any]:
+    return {
+        "labels": report.labels, "pairs": report.pairs, "positives": report.positives, "skipped": report.skipped,
+        "app_threshold": SIMILAR_JACCARD,
+        "rows": [
+            {"threshold": r.threshold, "tp": r.tp, "fp": r.fp, "fn": r.fn, "precision": r.precision, "recall": r.recall,
+             "est_precision": r.est_precision, "est_recall": r.est_recall,
+             **({"wrong": {k: [[report.names.get(x, x) for x in p] for p in v] for k, v in r.wrong.items()}}
+                if show_names else {})}
+            for r in report.rows
+        ],
+    }
+
+
+def _run_db(args: argparse.Namespace, thresholds: list[float]) -> int:
+    import sqlalchemy as sa
+    from sqlalchemy.orm import Session
+
+    from app.config import Settings, settings
+    from app.db import make_engine
+
+    url = Settings(DATABASE_URL=args.database_url).DATABASE_URL if args.database_url else settings.DATABASE_URL
+    engine = make_engine(url, hide_parameters=True)  # 오류 문구에 SQL 인자가 찍히지 않게
+    try:
+        with Session(bind=engine) as session:
+            report = evaluate_db(session, thresholds)
+            session.rollback()  # 읽기만 한다
+    except sa.exc.SQLAlchemyError as exc:
+        print(f"DB를 읽지 못했습니다({type(exc).__name__})", file=sys.stderr)
+        return 2
+    finally:
+        engine.dispose()
+    if args.json:
+        print(json.dumps(db_to_json(report, args.show_names), ensure_ascii=False, indent=2))
+    else:
+        print(render_db(report, args.show_names, args.names_at))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="유사 파일 판별 기준을 정답 쌍으로 잰다(오프라인)")
-    parser.add_argument("--folder", required=True, type=Path)
-    parser.add_argument("--labels", required=True, type=Path)
+    parser.add_argument("--folder", type=Path)
+    parser.add_argument("--labels", type=Path)
+    parser.add_argument("--from-db", action="store_true", help="팀원이 '검증' 화면에서 표시한 정답 쌍(DB)으로 잰다")
+    parser.add_argument("--database-url", help="--from-db의 대상 DB. 없으면 DATABASE_URL 환경변수, 그다음 backend/.env")
     parser.add_argument("--thresholds", default=",".join(f"{t:g}" for t in DEFAULT_THRESHOLDS))
     parser.add_argument("--labeled-only", action="store_true")
     parser.add_argument("--show-names", action="store_true")
@@ -281,6 +451,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
+    if args.from_db:
+        try:
+            thresholds = sorted({round(float(x), 4) for x in args.thresholds.split(",") if x.strip()})
+        except ValueError:
+            print("--thresholds는 쉼표로 나눈 숫자여야 합니다", file=sys.stderr)
+            return 2
+        return _run_db(args, thresholds)
+    if args.folder is None or args.labels is None:
+        print("--folder와 --labels를 주거나 --from-db를 쓰세요", file=sys.stderr)
+        return 2
     if not args.folder.is_dir():
         print("폴더가 없습니다", file=sys.stderr)
         return 2

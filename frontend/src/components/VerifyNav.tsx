@@ -1,0 +1,20 @@
+// 왼쪽 메뉴의 '검증'(11/20 6번 묶음, 결정 9). 팀원(cohort=team)에게만 보인다. 서버가 팀원인지 알려 준다
+import { useQuery } from '@tanstack/react-query'
+import { NavLink } from 'react-router-dom'
+import { getVerificationAccess } from '../api/verification.ts'
+
+function VerifyNav() {
+  const access = useQuery({ queryKey: ['verification', 'access'], queryFn: getVerificationAccess, staleTime: 5 * 60_000 })
+  if (!access.data?.allowed) return null
+  return (
+    <>
+      <div className="nav-group">팀 검증</div>
+      <NavLink to="/verify" className="nav-link">
+        <span className="nav-icon">✓</span>
+        검증
+      </NavLink>
+    </>
+  )
+}
+
+export default VerifyNav

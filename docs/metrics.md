@@ -119,6 +119,14 @@
 - 시연 합성 데이터 계정(`scripts/seed_demo.py`가 만드는, 표시 이름이 `DEMO_DISPLAY_NAME`인 계정)의 산출물은 AI 결과 품질에서 뺀다. 백엔드는 scripts를 가져올 수 없어 같은 문자열을 `backend/app/api/metrics.py`의 `SEED_DEMO_DISPLAY_NAME`에 두고, 둘이 같은지 시험으로 확인한다. 유사 파일 집계는 사람별로 가리지 않는다. 팀 계정 제외는 6번 묶음(참가자 구분)에서 한다.
 - 확인(11/19 검토 뒤, 내 PC): `test_metrics_summary.py`에 한국 날짜 경계(전날 23:59와 당일 0시), 시연 계정 제외, 표시 이름 일치, M3 기간 경계 시험을, `test_similar_feedback.py`에 지금 열린 쌍(기간 전 쌍 포함, 숨은 쌍 제외, 되돌린 쌍) 시험을 더했다.
 
+## 사람 검증 (11/20, 6번 묶음, 결정 9)
+
+같은 관리자 화면의 판별·생성 품질 아래. `GET /api/metrics/verification`(관리자만). 팀원이 '검증' 화면에서 표시·채점한 것 전부를 합친 수와 비율만 낸다(기간·범위 없음: 표시·채점은 팀원만 하므로 '파일럿만' 범위와 상관없다).
+
+- 유사 파일: 사람이 표시한 정답 쌍으로 잰 정밀도(표시한 시스템 쌍 수와 함께), 놓친 쌍 비율, 어림 재현율과 표본 그대로 센 재현율, 시스템이 붙인 종류별 정밀도.
+- AI 결과: 도구별 정확도(채점 항목 수와 함께), 일부 맞음을 반으로 센 비율, 같은 항목의 1층 근거율, Claude 일치율(`scripts/judge_ai_quality.py`).
+- 정의와 분담은 `docs/verification.md`. `judge.ai_quality` 기능의 Claude 채점 비용은 M4 기능별 비용 표에 따로 보인다(사람 칸 없음).
+
 ## 사용 통계 (Amplitude, `frontend/src/analytics.ts`)
 
 - 동의: 로그인 뒤 한 번 안내("사용 통계를 보내 주시겠어요?")가 뜨고, 설정 화면에서 언제든 바꿀 수 있다. 고르기 전과 '보내지 않기'를 고른 뒤에는 SDK를 불러오지도 않는다. 동의·철회 시각은 `users.analytics_consent_at`과 기록 `privacy.analytics_consent`에 남는다.
