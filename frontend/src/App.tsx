@@ -21,6 +21,7 @@ import VerifyPage from './pages/VerifyPage.tsx'
 import VerifyNav from './components/VerifyNav.tsx'
 import DraftsNav from './drafts/DraftsNav.tsx' // 11/21 8번 묶음 회의 시안(팀원만)
 import DraftsPage from './drafts/DraftsPage.tsx'
+import Brand from './drafts/Brand.tsx' // 왼쪽 위 로고(로고 시안을 고르면 바뀜)
 import { loadSaved } from './local/folder.ts'
 import { resetAnalytics, track } from './analytics.ts'
 import { AnalyticsBridge, ConsentBanner } from './components/AnalyticsConsent.tsx'
@@ -179,11 +180,7 @@ function Sidebar({ me, open, onClose }: { me: Me; open: boolean; onClose: () => 
         if (open && (e.target as Element).closest('a')) onClose()
       }}
     >
-      <Link to="/" className="brand">
-        <span className="brand-mark">D</span>
-        <span className="brand-name">다모아</span>
-        <span className="brand-sub">DAMOA</span>
-      </Link>
+      <Brand />
       {MAIN_NAV.map((item) => (
         <NavLink key={item.to} to={item.to} end={item.to === '/'} className="nav-link">
           <span className="nav-icon">
