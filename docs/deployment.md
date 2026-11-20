@@ -187,6 +187,7 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
   `Clear-Site-Data: "cache"`로 이 출처의 HTTP 캐시를 지운다(11/20 재검토 2번). 화면 번들도 같은 출처라 함께 지워져 로그아웃 뒤 첫 화면은
   번들을 다시 받는다. 실제 브라우저로 닫은 탭 다시 열기를 해 보지는 않았다
 - `AI_DEMO_RESERVE_USD`(기본 `5`): 한 달 AI 예산 중 시연 몫. 관리자(`ADMIN_EMAILS`)와 시연 계정만 쓴다(`docs/ai-tools.md`)
+- `PRICE_PLANS`(기본 비움): 요금 안내 시안(결제 없음)의 요금안 JSON 목록. 비우거나 형식이 틀리면 기본 시안 3개를 쓴다. 형식은 `docs/feedback.md` 2절
 - 내 파일 지우기(`DELETE /api/files/{id}`)는 Blob 실물을 `vercel` 라이브러리(이미 쓰는 의존성)의 `delete_blob`으로 지운다.
   `BLOB_READ_WRITE_TOKEN`이 지우기 권한도 가진다. 실물을 지우지 못해도 DB 행은 지우고 `event_logs`에 `file.deleted`(`blob_failed`)를 남긴다.
   운영에서 실제로 지워지는지는 아직 확인하지 않았다(스테이징 자동 시험 `frontend/e2e/storage.spec.ts`로 볼 수 있음)

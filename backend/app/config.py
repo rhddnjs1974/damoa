@@ -65,6 +65,8 @@ class Settings(BaseSettings):
 
     # 11/19 결정 11: 1인 저장 상한(바이트). 내가 올린 실물 파일(옛 판·백업본 포함) 크기 합. 넘으면 올리기를 거절한다
     STORAGE_LIMIT_BYTES: int = 200 * 1024 * 1024
+    # 11/20 6번 묶음(후보 21): 요금 안내 시안(결제 없음). JSON 목록, 비우면 app/domain/services/pricing.py DEFAULT_PLANS
+    PRICE_PLANS: str = ""
 
     # 지표 화면을 볼 수 있는 사람(쉼표로 구분한 이메일). 11/16 결정: 지표 화면은 관리자만
     ADMIN_EMAILS: str = ""

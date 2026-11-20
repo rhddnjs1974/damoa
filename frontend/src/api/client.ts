@@ -1638,3 +1638,86 @@ export function saveSyncVerification(runId: string, courseCount: number, assignm
 export async function deleteSyncVerification(): Promise<void> {
   await fetchJson('/api/sync/verification', { method: 'DELETE' })
 }
+
+// ---- 앱 안 의견 보내기(11/20 6번 묶음, 후보 19) ----------------------------------
+// 글과 종류, 화면 경로(질의 문자열 없이), 브라우저 이름·판만 보낸다. 파일 내용·토큰·검색어는 넣지 않는다
+
+export type FeedbackKind = 'inconvenience' | 'bug' | 'suggestion'
+export type FeedbackScope = 'pilot' | 'all'
+
+export function sendFeedback(input: {
+  kind: FeedbackKind
+  body: string
+  path: string | null
+  browser: string | null
+}): Promise<{ id: string; created_at: string }> {
+  return fetchJson('/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })
+}
+
+export type FeedbackItem = {
+  id: string
+  kind: FeedbackKind
+  body: string
+  path: string | null
+  browser: string | null
+  cohort: string
+  status: 'new' | 'seen'
+  created_at: string
+}
+
+export type FeedbackMetric = {
+  days: number
+  scope: FeedbackScope
+  start: string
+  end: string
+  received: number
+  by_kind: Record<FeedbackKind, number>
+  users: number
+  unseen: number // 기간과 상관없이 아직 확인하지 않은 수
+  daily_limit: number
+  recent: FeedbackItem[] // 기간과 상관없이 최근 50개
+}
+
+export function getFeedbackMetric(days: 7 | 30 | 90, scope: FeedbackScope): Promise<FeedbackMetric> {
+  return fetchJson(`/api/metrics/feedback?days=${days}&scope=${scope}`)
+}
+
+export function markFeedbackSeen(id: string): Promise<FeedbackItem> {
+  return fetchJson(`/api/metrics/feedback/${id}/seen`, { method: 'POST' })
+}
+
+// ---- 요금 안내 시안과 가격 반응(11/20 6번 묶음, 후보 21). 결제 없음 -----------------
+
+export type PriceWhere = 'ai_limit' | 'settings'
+export type PricePlan = { key: string; name: string; monthly_krw: number; features: string[] }
+export type PriceAnswer = { plan: string | null; answer: 'yes' | 'no' | null; at: string }
+
+export function getPricing(): Promise<{ plans: PricePlan[]; last: PriceAnswer | null }> {
+  return fetchJson('/api/pricing')
+}
+
+export async function recordPriceShown(where: PriceWhere): Promise<void> {
+  await fetchJson('/api/pricing/shown', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ where }) })
+}
+
+export function sendPriceResponse(input: { plan: string | null; answer: 'yes' | 'no'; where: PriceWhere }): Promise<PriceAnswer> {
+  return fetchJson('/api/pricing/response', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })
+}
+
+export type PricingMetric = {
+  days: number
+  scope: FeedbackScope
+  start: string
+  end: string
+  shown_users: number
+  shown_by_where: Record<PriceWhere, number>
+  responded_users: number
+  yes_users: number
+  yes_rate: number | null
+  by_plan: { plan: string; name: string | null; monthly_krw: number | null; yes: number; no: number }[]
+  no_without_plan: number
+}
+
+export function getPricingMetric(days: 7 | 30 | 90, scope: FeedbackScope): Promise<PricingMetric> {
+  return fetchJson(`/api/metrics/pricing?days=${days}&scope=${scope}`)
+}

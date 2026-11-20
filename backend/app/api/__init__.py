@@ -49,3 +49,8 @@ from app.api import metrics_pilot, sync_verify  # noqa: E402
 
 api_router.include_router(metrics_pilot.router)
 api_router.include_router(sync_verify.router)
+# 11/20 6번 묶음: 앱 안 의견 보내기(후보 19), 요금 안내 시안과 가격 반응(후보 21)
+from app.api import feedback, pricing  # noqa: E402
+
+api_router.include_router(feedback.router)
+api_router.include_router(pricing.router)

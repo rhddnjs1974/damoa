@@ -7,6 +7,7 @@ import { getReuseMetricScoped } from '../api/client.ts' // 11/20 6번 묶음: �
 import MetricsTop from './MetricsTop.tsx'
 import SyncMetrics from './SyncMetrics.tsx'
 import { useMetricsScope } from './metricsScope.ts'
+import FeedbackMetrics from './FeedbackMetrics.tsx' // 11/20 6번 묶음: 받은 의견, 가격 반응
 
 // 지표(11/16 결정: 관리자만, 서비스 전체 집계만. 사람별 목록은 없음). 자료 재사용률은 다모아 DB에서 계산한다
 const BEHAVIOR_LABEL: Record<ReuseBehavior, string> = {
@@ -155,6 +156,7 @@ function MetricsPage({ me }: { me: Me }) {
       <QualityMetrics days={days} />
       {/* M1 동기화 정확도(11/20 6번 묶음) */}
       <SyncMetrics days={days} />
+      <FeedbackMetrics days={days} />
     </div>
   )
 }

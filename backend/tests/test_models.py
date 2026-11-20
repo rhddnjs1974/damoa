@@ -93,6 +93,7 @@ EXPECTED_TABLES = {
     "ai_usage_logs",
     "event_logs",
     "calendar_events",  # 11/19 추가: 홈 달력 일정(직접 입력 + eClass 일정·공지)
+    "feedback",  # 11/20 추가: 앱 안 의견 보내기
 }
 
 

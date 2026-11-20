@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError, isStaleBundle } from '../api/client.ts'
+import { FeedbackButton } from './FeedbackButton.tsx'
 
 // 화면 하나가 그리다 예외를 내도 앱 전체가 흰 화면이 되지 않게 막는다(11/19, 멘토 '가장 먼저 터지는 곳은 화면').
 // 라우트 바깥(메뉴·검색창)은 그대로 두고 그 화면 자리에만 안내를 보인다. 주소가 바뀌면 key가 바뀌어 다시 그린다.
@@ -70,6 +71,8 @@ export class ErrorBoundary extends Component<Props, State> {
                 <Link to="/" onClick={() => void this.reset()}>
                   홈으로
                 </Link>
+                {/* 11/20 6번 묶음(후보 19): 종류를 '오류'로 미리 채운 의견 창. 경로와 브라우저만 붙고 오류 내용은 넣지 않는다 */}
+                <FeedbackButton kind="bug" label="문제 알리기" className="link-button" />
               </>
             )}
           </div>

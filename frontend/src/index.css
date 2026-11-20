@@ -4704,3 +4704,165 @@ button.danger {
   gap: 8px 12px;
   margin-bottom: 12px;
 }
+
+/* ---- 의견 보내기(11/20 6번 묶음, 후보 19) ---- */
+.fb-open {
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+
+.fb-dialog {
+  width: min(calc(100vw - 32px), 520px);
+  max-height: 90vh;
+  padding: 16px;
+  border: none;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+}
+
+.fb-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.fb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.fb-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.fb-body {
+  width: 100%;
+  min-height: 120px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 400;
+  resize: vertical;
+}
+
+.fb-attached {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.fb-actions,
+.fb-done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.fb-done p {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.fb-table .fb-text {
+  min-width: 220px;
+  max-width: 420px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.fb-table tr.fb-new td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.fb-metric-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 24px;
+}
+
+.fb-metric-head h2 {
+  margin: 0;
+}
+
+/* ---- 요금 안내 시안(11/20 6번 묶음, 후보 21). 결제 없음 ---- */
+.price-inline {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.price h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.price-note {
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+
+.price-plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.price-plan {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.price-plan-on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.price-plan-name {
+  font-weight: 700;
+}
+
+.price-plan-won {
+  grid-column: 2;
+  font-variant-numeric: tabular-nums;
+}
+
+.price-plan-features {
+  grid-column: 1 / -1;
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.price-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.price-privacy {
+  margin: 0;
+  font-size: 12px;
+}

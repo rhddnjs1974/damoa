@@ -116,3 +116,7 @@ __all__ += ["CalendarEvent", "CalendarKind", "MANUAL_CALENDAR_KINDS"]
 from app.domain.models.enums import UserCohort  # noqa: E402  (11/20 6번 묶음)
 
 __all__ += ["UserCohort"]
+
+from app.domain.models.feedback import Feedback, FeedbackKind, FeedbackStatus  # noqa: E402  (11/20 6번 묶음 의견 보내기)
+
+__all__ += ["Feedback", "FeedbackKind", "FeedbackStatus"]
