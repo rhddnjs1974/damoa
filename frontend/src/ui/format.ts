@@ -2,9 +2,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { getDashboard, type CourseCard, type Dashboard } from '../api/client.ts'
 
-// 이번 학기 과목 색(목업 팔레트). 지난 학기 과목은 회색(--past)
-const PALETTE = ['#4F46E5', '#0D9488', '#DB2777', '#0284C7', '#D97706', '#7C3AED', '#059669', '#E11D48']
-const PAST = '#64748B'
+// 이번 학기 과목 색: index.css :root의 --course-1..8 토큰을 순서대로. 지난 학기 과목은 회색(--past).
+// 값은 CSS 변수(--cc)로만 넘기므로 'var(...)' 문자열을 그대로 쓴다
+const PALETTE = Array.from({ length: 8 }, (_, i) => `var(--course-${i + 1})`)
+const PAST = 'var(--past)'
 
 export function courseColors(courses: CourseCard[]): Map<string, string> {
   return new Map(courses.map((c, i) => [c.id, PALETTE[i % PALETTE.length]]))
