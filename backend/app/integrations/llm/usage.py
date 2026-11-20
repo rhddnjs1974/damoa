@@ -51,6 +51,13 @@ MODEL_PRICES: dict[tuple[str, str], ModelPrice | None] = {
         input_usd_per_mtok=Decimal("5"), output_usd_per_mtok=Decimal("25"), source=_PRICING_PAGE, checked_on="2026-11-16"),
     ("anthropic", "claude-opus-4-8"): ModelPrice(
         input_usd_per_mtok=Decimal("5"), output_usd_per_mtok=Decimal("25"), source=_PRICING_PAGE, checked_on="2026-11-16"),
+    # 11/20 6번 묶음: 확신 낮은 파일 AI 분류(CLASSIFY_LLM_MODEL 기본값). 요청이 10만 토큰 이하일 때 단가.
+    # 10만 토큰을 넘는 요청은 $0.50 / $2.50인데, 이 기능은 본문 3천 자와 과목 목록만 보내 넘지 않는다.
+    # Anthropic 가격표(2026-11-03 기준 사본)에서 옮김. 공식 페이지에서 한 번 더 확인할 것.
+    # 호출 전 상한 계산(예약)은 이 값이 아니라 표에서 가장 비싼 단가로 한다(ai_tools._worst_prices)
+    ("anthropic", "claude-haiku-5-5"): ModelPrice(
+        input_usd_per_mtok=Decimal("0.10"), output_usd_per_mtok=Decimal("0.50"), source=_PRICING_PAGE,
+        checked_on="2026-11-03"),
 }
 
 

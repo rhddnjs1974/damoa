@@ -8,3 +8,4 @@
 - `seed_demo.py`: 12/11 시연용 합성 데이터 계정을 만들거나 처음 상태로 되돌립니다(여러 번 돌려도 같은 결과, 다른 사용자 행은 건드리지 않음). 이메일·비밀번호는 `DEMO_EMAIL`·`DEMO_PASSWORD` 환경변수로 받고 출력하지 않습니다. 원격 DB에는 `--yes`가 있어야 씁니다. 설명은 `docs/demo.md`.
 - `make_demo_files.py`: 시연 때 끌어 놓을 합성 필기 파일(`demo_files/`, txt·docx·pdf)을 표준 라이브러리만으로 만듭니다. `e2e_timeline_curriculum.json`은 화면 자동 시험용 교육과정(실제 학과 자료 아님)입니다.
 - `eval_similar.py`: 유사 파일 판별 기준을 사람이 고른 정답 쌍(JSON)으로 잽니다. 폴더의 파일을 앱과 같은 방법으로 비교해 겹침 기준 0.25~0.6별 정밀도·재현율 표를 냅니다. DB에 쓰지 않고, 파일 이름은 `--show-names`일 때만 출력합니다. 정답 파일 형식은 `docs/similar-files.md`.
+- `eval_folder_classification.py`: 폴더로 정리해 둔 내 파일(폴더가 정답)로 업로드 자동 분류 정확도를 잽니다(`docs/classification.md`). `--ai`(11/20)는 확신이 낮은 파일만 AI 제안을 써서 전후 수정률을 같은 표로 냅니다. 기본은 미리보기(부를 파일 수·어림 비용만)이고, `--yes`일 때만 실제로 Claude를 부릅니다(과금, 호출마다 `ai_usage_logs`에 `classify.eval`로 남음).

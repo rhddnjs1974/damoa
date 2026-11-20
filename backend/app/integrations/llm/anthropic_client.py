@@ -4,6 +4,7 @@
 - json_schema를 주면 구조화 출력(output_config.format)으로 그 꼴의 JSON만 받는다.
 - 안전 기준 거절에 대비해 서버 쪽 대체(fallbacks "default", 베타 server-side-fallback-2026-07-01)를 켠다.
   대체가 일어나면 시도마다 그 모델 단가로 비용을 센다(usage.iterations).
+  서버 쪽 대체가 없는 모델(Claude Haiku 5.5, 6번 묶음 AI 분류)은 fallback=False로 만들어 이 칸을 보내지 않는다.
 - 프롬프트·응답 원문과 API 키는 로그·예외에 넣지 않는다. 오류는 종류와 상태 코드만.
 - DB를 쓰지 않는다(경계 규칙). 기록은 domain/services/ai_usage.call_llm이 한다.
 """
@@ -33,9 +34,10 @@ class AnthropicLlmClient:
     provider = "anthropic"
 
     def __init__(self, api_key: str, model: str, *, client: Any | None = None,
-                 deadline_seconds: float = TOTAL_DEADLINE_SECONDS) -> None:
+                 deadline_seconds: float = TOTAL_DEADLINE_SECONDS, fallback: bool = True) -> None:
         self.model = model
         self.deadline_seconds = deadline_seconds
+        self.fallback = fallback
         # 읽기가 60초 멈추면 끊고, 재시도는 하지 않는다(재시도까지 하면 300초를 넘을 수 있음)
         self._client = client or anthropic.Anthropic(
             api_key=api_key, timeout=anthropic.Timeout(60.0, connect=10.0), max_retries=0
@@ -58,9 +60,10 @@ class AnthropicLlmClient:
             "max_tokens": max_output_tokens or DEFAULT_MAX_OUTPUT,
             "messages": [{"role": "user", "content": prompt}],
             "output_config": output_config,
-            "betas": [FALLBACK_BETA],
-            "fallbacks": "default",
         }
+        if self.fallback:
+            kwargs["betas"] = [FALLBACK_BETA]
+            kwargs["fallbacks"] = "default"
         if system:
             kwargs["system"] = system
         deadline = time.monotonic() + self.deadline_seconds

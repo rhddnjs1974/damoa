@@ -12,6 +12,8 @@ const FEATURE_LABEL: Record<string, string> = {
   'tool.summary': '단권화 요약본',
   'tool.quiz': '빈칸·예상문제',
   'tool.compare': '강의안-필기 교차분석',
+  classify: 'AI 과목 찾기(판단 창)', // 11/20 6번 묶음
+  'classify.eval': 'AI 과목 찾기 평가(스크립트)',
 }
 const RANK_LABEL: Record<string, string> = { '4-5': '4~5위', '6-10': '6~10위', '11+': '11위 이하' }
 

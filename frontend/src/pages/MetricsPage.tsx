@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { getReuseMetric, type Me, type ReuseBehavior, type ReuseWindow } from '../api/client.ts'
+import ClassifyAiMetrics from './ClassifyAiMetrics.tsx'
 import QualityMetrics from './QualityMetrics.tsx'
 import ServiceMetrics from './ServiceMetrics.tsx'
 
@@ -146,6 +147,7 @@ function MetricsPage({ me }: { me: Me }) {
       <ServiceMetrics days={days} />
       {/* 판별·생성 품질: 유사 파일 오탐률, AI 결과 근거율·수정률·틀림 표시(11/19) */}
       <QualityMetrics days={days} />
+      <ClassifyAiMetrics days={days} />
     </div>
   )
 }

@@ -4,6 +4,7 @@
 // 파일은 올릴 때 이미 저장돼 있다(인수인계 9절 '올릴 때 묻지 않고 전부 저장'). 창을 닫아도 파일은 그대로다.
 // 확정·고침은 언제나 처음 놓인 자리와 비교한다(서버 M2 기록과 같은 기준, upload/state.ts outcomeOf).
 // 유사 파일(11/19, 결정 5): 카드에 고르지 않아도 되는 '비슷한 파일 있음' 한 줄과 정리함 링크만. 판단을 막지 않는다.
+// AI로 과목 찾기(11/20 6번 묶음): 분류 못 함·확인 필요 카드에 버튼(AiClassifySuggest). 제안을 정하는 것은 같은 확정·고침 경로다.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { Link, useLocation } from 'react-router-dom'
@@ -11,6 +12,7 @@ import { confirmFile, getUnclassifiedFiles, patchFile, type FileItem, type Uploa
 import { HINT_KIND_LABEL, pairLink } from '../similar/groups.ts'
 import { makeWithFileUrl, placement } from '../upload/place.ts'
 import { refreshAfterDecision, useUpload, type Decision, type Place } from '../upload/state.ts'
+import AiClassifySuggest from './AiClassifySuggest.tsx'
 import { CourseSelect, WeekInput } from './CourseSelect.tsx'
 
 const METHOD_LABEL: Record<string, string> = {
@@ -65,6 +67,7 @@ function useSave(fileId: string, original: Place, onDone?: (file: FileItem) => v
 function EditRow({
   file,
   initialCourse,
+  initialWeek,
   submitLabel,
   requireCourse,
   pending,
@@ -73,6 +76,7 @@ function EditRow({
 }: {
   file: FileItem
   initialCourse: string
+  initialWeek?: string // AI 제안을 고쳐서 넣을 때 그 주차로 시작(없으면 지금 주차)
   submitLabel: string
   requireCourse: boolean
   pending: boolean
@@ -80,7 +84,7 @@ function EditRow({
   onCancel?: () => void
 }) {
   const [courseId, setCourseId] = useState(initialCourse)
-  const [week, setWeek] = useState(file.week_no?.toString() ?? '')
+  const [week, setWeek] = useState(initialWeek ?? file.week_no?.toString() ?? '')
   return (
     <div className="result-edit">
       <CourseSelect value={courseId} onChange={setCourseId} />
@@ -137,6 +141,9 @@ function DecisionCard({ item, onDecided }: { item: Item; onDecided: (key: string
   // 날짜 칸에 놓았는데 과목을 못 찾은 파일: 과목만 고르면 놓은 날짜로 주차를 정한다
   const { confirm, save, error, pending } = useSave(file.id, item.original, () => onDecided(item.key), result?.suggestion.drop_date)
   const low = result !== null && !manual && !unclassified && result.suggestion.confidence < LOW_CONFIDENCE
+  // AI로 과목 찾기(11/20 6번 묶음): 분류 못 함·확인 필요 카드만, 본문을 못 읽은 파일은 빼고. 서버도 같은 기준으로 다시 확인한다
+  const canAskAi = (unclassified || low) && result?.text_method !== 'none'
+  const [aiPick, setAiPick] = useState<{ courseId: string; week: number | null } | null>(null)
   const make = makeWithFileUrl(file)
   const folder = folderOf(path)
 
@@ -165,11 +172,27 @@ function DecisionCard({ item, onDecided }: { item: Item; onDecided: (key: string
         {result?.text_method === 'none' && <span className="badge badge-muted">본문을 못 읽어 이름·날짜로만 판단</span>}
       </div>
       {result && <SimilarNote result={result} />}
+      {canAskAi && (
+        <AiClassifySuggest
+          fileId={file.id}
+          pending={pending}
+          onAccept={(courseId, week) => {
+            confirm.reset()
+            save.mutate({ courseId, week: week === null ? '' : String(week) })
+          }}
+          onEdit={(courseId, week) => {
+            setAiPick({ courseId, week })
+            setEditing(true)
+          }}
+        />
+      )}
 
       {editing ? (
         <EditRow
+          key={aiPick ? `ai-${aiPick.courseId}-${aiPick.week}` : 'plain'}
           file={file}
-          initialCourse={file.course_id ?? (unclassified && hint ? hint.course_id : '')}
+          initialCourse={aiPick?.courseId ?? file.course_id ?? (unclassified && hint ? hint.course_id : '')}
+          initialWeek={aiPick ? (aiPick.week?.toString() ?? '') : undefined}
           submitLabel={unclassified ? '넣기' : '저장'}
           requireCourse={unclassified}
           pending={pending}

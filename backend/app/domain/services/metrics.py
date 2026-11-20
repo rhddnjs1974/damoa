@@ -110,6 +110,9 @@ def classification_summary(session: Session, user_id: uuid.UUID, method: Classif
     latest = (
         sa.select(ClassificationEvent.file_id, sa.func.max(ClassificationEvent.created_at).label("at"))
         .where(ClassificationEvent.user_id == user_id, ClassificationEvent.file_id.is_not(None))
+        # AI 제안 기록(6번 묶음, classify_ai.py)은 method=ai로 물을 때만 센다. 기본은 규칙 분류 수정률
+        .where(ClassificationEvent.method == ClassificationMethod.AI if method == ClassificationMethod.AI
+               else ClassificationEvent.method != ClassificationMethod.AI)
         .group_by(ClassificationEvent.file_id)
         .subquery()
     )

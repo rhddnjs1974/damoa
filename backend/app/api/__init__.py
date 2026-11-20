@@ -39,3 +39,8 @@ api_router.include_router(local_folder.router)
 from app.api import calendar  # noqa: E402
 
 api_router.include_router(calendar.router)
+
+# 11/20 6번 묶음: 확신 낮은 파일만 AI로 과목 찾기(후보 23). 다른 갈래와 겹치지 않게 끝에 덧붙인다
+from app.api import classify_ai  # noqa: E402
+
+api_router.include_router(classify_ai.router)

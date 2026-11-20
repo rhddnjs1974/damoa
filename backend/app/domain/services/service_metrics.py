@@ -24,7 +24,7 @@ from decimal import Decimal
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from app.domain.models import AiUsageLog, ClassificationEvent, File, SearchEvent, utcnow
+from app.domain.models import AiUsageLog, ClassificationEvent, ClassificationMethod, File, SearchEvent, utcnow
 from app.domain.services.reuse import KST, _active_user_ids, kst_day_start
 
 SCOPES = ("all",)
@@ -104,6 +104,7 @@ def _latest_per_file(session: Session) -> list[ClassificationEvent]:
     """파일당 가장 최근 분류 기록(서비스 전체). 지운 파일(file_id 없음)은 뺀다(사용자별 수정률과 같음)."""
     events = session.scalars(
         sa.select(ClassificationEvent).where(ClassificationEvent.file_id.is_not(None))
+        .where(ClassificationEvent.method != ClassificationMethod.AI)  # AI 제안 기록은 따로 센다(classify_ai.py, 6번 묶음)
     ).all()
     latest: dict[uuid.UUID, ClassificationEvent] = {}
     for e in events:
@@ -150,6 +151,7 @@ def classification_metric(session: Session, start: datetime, end: datetime, week
         sa.select(sa.func.count()).select_from(ClassificationEvent).where(
             ClassificationEvent.file_id.is_not(None),
             ClassificationEvent.created_at >= start, ClassificationEvent.created_at < end,
+            ClassificationEvent.method != ClassificationMethod.AI,
         )
     ) or 0
     trend = []
