@@ -54,7 +54,7 @@
 ### 시연 몫 (11/19 결정 11, 파일럿 운영)
 
 - 한 달 예산(`AI_MONTHLY_BUDGET_USD`, 기본 $20) 중 `AI_DEMO_RESERVE_USD`(기본 $5)는 시연 몫으로 남긴다. 관리자(`ADMIN_EMAILS`)와
-  시연 계정(표시 이름 '시연(합성 데이터)'이면서 시드 학기 표시가 있는 계정, `backend/app/api/metrics.py`의 `is_seed_demo_user`,
+  시연 계정(11/20부터 사용자 구분 `users.cohort=demo`, `backend/app/api/metrics.py`의 `is_demo_user`,
   판정 근거는 docs/data-model.md 4.1)이 아닌 사용자는 서비스 전체
   이번 달 비용이 '예산 - 시연 몫'(기본 $15)에 닿으면 막고, 그 둘은 예산 끝($20)까지 쓴다.
 - 누구에게 시연 몫을 적용할지는 API(`backend/app/api/ai_tools.py`의 `demo_reserve_for`)가 정해 `quota_state(..., reserve_usd=)`로

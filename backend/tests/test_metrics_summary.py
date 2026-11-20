@@ -33,6 +33,7 @@ from app.domain.models import (
     SupersedeKind,
     Term,
     User,
+    UserCohort,
     utcnow,
 )
 from app.domain.services.metrics import decide_classification, finish_search, log_event, record_classification, start_search
@@ -245,9 +246,37 @@ def test_cost_excludes_reservations_and_counts_unknown_prices(session: Session, 
     assert (s.storage.bytes, s.storage.files, s.storage.users) == (750, 8, 2)
 
 
-def test_scope_is_only_all_for_now(session: Session) -> None:
+def test_scope_is_pilot_or_all(session: Session, world: dict[str, User]) -> None:
+    """11/20 6번 묶음: pilot이면 파일럿 참가자만. 비용 합계는 범위와 상관없이 실제 지출 그대로, 1인당만 범위를 따른다."""
     with pytest.raises(ValueError):
-        service_summary(session, 7, scope="pilot", now=NOW)
+        service_summary(session, 7, scope="team", now=NOW)
+    empty = service_summary(session, 7, scope="pilot", now=NOW)
+    assert empty.classification.total.files == 0 and empty.search_rows == 0
+    p = empty.cost_period
+    assert (p.calls, p.active_users, p.ai_users, p.scope_calls, p.cost_per_active_user) == (3, 0, 0, 0, None)
+    assert p.cost_usd == pytest.approx(0.012)
+
+    world["b"].cohort = UserCohort.PILOT
+    session.commit()
+    s = service_summary(session, 7, scope="pilot", now=NOW)
+    assert (s.classification.total.files, s.classification.total.users) == (1, 1)
+    assert (s.search_rows, s.search_users) == (2, 1)
+    p = s.cost_period
+    assert p.cost_usd == pytest.approx(0.012) and p.calls == 3  # 실제 지출 전체
+    assert (p.scope_calls, p.ai_users, p.active_users) == (1, 1, 1)
+    assert p.scope_cost_usd == pytest.approx(0.002) and p.cost_per_active_user == pytest.approx(0.002)
+    assert s.cost_month.scope_cost_usd == pytest.approx(0.502)
+
+
+def test_all_scope_leaves_out_demo_and_test_accounts(session: Session, world: dict[str, User]) -> None:
+    world["b"].cohort = UserCohort.DEMO
+    world["c"].cohort = UserCohort.TEST
+    session.commit()
+    s = service_summary(session, 7, scope="all", now=NOW)
+    assert s.classification.total.users == 1 and s.search_users == 1
+    p = s.cost_period
+    assert (p.active_users, p.ai_users, p.calls) == (1, 1, 3)
+    assert p.scope_cost_usd == pytest.approx(0.010) and p.cost_usd == pytest.approx(0.012)
 
 
 # ---------- API ----------
@@ -286,7 +315,12 @@ def test_summary_api_is_admin_only_and_has_no_personal_rows(
         assert secret not in res.text
 
     assert api.get("/api/metrics/summary?days=5").status_code == 422
-    assert api.get("/api/metrics/summary?scope=pilot").status_code == 422
+    assert api.get("/api/metrics/summary?scope=team").status_code == 422
+    # 기본 범위는 파일럿만(11/20 6번 묶음): 팀원인 테스트 사용자의 기록은 빠지고, 뺀 계정 수가 함께 온다
+    pilot = api.get("/api/metrics/summary", params={"days": 30}).json()
+    assert pilot["scope"] == "pilot" and pilot["excluded"] == {"team": 1, "demo": 0, "test": 0}
+    assert pilot["classification"]["total"]["files"] == 0 and pilot["cost_period"]["active_users"] == 0
+    assert pilot["storage"]["files"] == 2  # 저장 용량은 범위와 상관없이 실제 사용량
     anon_client.cookies.clear()
     assert anon_client.get("/api/metrics/summary").status_code == 401
 
@@ -327,6 +361,7 @@ def test_quality_api_uses_the_korean_date_period_and_leaves_out_the_demo_account
     eve, midnight = start - timedelta(minutes=1), start  # 한국 11/12 23:59, 11/13 00:00
     demo = _other_user(session, "demo")
     demo.display_name = SEED_DEMO_DISPLAY_NAME
+    demo.cohort = UserCohort.DEMO  # 11/20 6번 묶음부터 시연 계정은 구분으로 본다
     # 시드가 남기는 표시(external_id가 'demo-'로 시작하는 학기)까지 있어야 시연 계정으로 본다(11/19 검토 3번)
     session.add(Term(user_id=demo.id, source=Source.CANVAS, external_id="demo-t2026-2", name="2026년 2학기", sort_key=20263))
     mine, theirs = _course(session, user, "q"), _course(session, demo, "d")
@@ -353,8 +388,9 @@ def test_quality_api_uses_the_korean_date_period_and_leaves_out_the_demo_account
     pair(f[6], f[7])  # 한쪽이 백업본이라 정리함에 안 보이는 쌍: open에서 빠진다
     session.commit()
 
-    body = api.get("/api/metrics/quality", params={"days": 7}).json()
+    body = api.get("/api/metrics/quality", params={"days": 7, "scope": "all"}).json()
     assert (body["start"], body["end"]) == (start.isoformat(), end.isoformat())
+    assert body["scope"] == "all" and body["excluded"] == {"demo": 1, "test": 0}
     assert body["similar"]["resolved"] == 1 and body["similar"]["open"] == 1
     assert body["ai"]["total"]["artifacts"] == 1
     assert (body["ai"]["since"], body["ai"]["until"]) == (start.isoformat(), end.isoformat())

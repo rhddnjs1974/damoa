@@ -27,7 +27,8 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from app.domain.models import Artifact, EventLog
+from app.domain.models import Artifact, EventLog, UserCohort
+from app.domain.services.metric_scope import in_scope, scope_cohorts
 
 __all__ = [
     "DELETED_EVENT",
@@ -471,7 +472,7 @@ def _aware(value: datetime) -> datetime:
 
 
 def ai_quality(session: Session, *, since: datetime, until: datetime | None = None,
-               exclude_user_ids: Collection[uuid.UUID] = ()) -> dict[str, Any]:
+               exclude_user_ids: Collection[uuid.UUID] = (), scope: str | None = None) -> dict[str, Any]:
     """AI 산출물 품질 집계(서비스 전체, 사람별 목록 없음). LLM을 부르지 않는다.
     관리자 지표 API(GET /api/metrics/quality의 "ai")가 그대로 내보낸다.
 
@@ -482,6 +483,8 @@ def ai_quality(session: Session, *, since: datetime, until: datetime | None = No
     - 시연 합성 산출물(content.synthetic, scripts/seed_demo.py)은 뺀다.
     - 근거율은 지금 규칙 번호(GROUNDING_RULE)로 확인한 것만 평균낸다(예전 규칙의 결과는 근거율 없음으로 본다).
     exclude_user_ids: 팀 계정 등 셈에서 뺄 사용자(남아 있는 산출물에만 적용).
+    scope(11/20 6번 묶음, metric_scope): 남아 있는 산출물은 범위 안 사용자의 것만. 지운 산출물 기록은 사람 칸 대신
+      지운 사람의 구분(props.cohort)으로 거른다. 구분이 없는 기록(11/20 이전)은 그때 사용자가 모두 팀원이었으므로 team으로 본다.
 
     반환 형식:
         {
@@ -508,6 +511,8 @@ def ai_quality(session: Session, *, since: datetime, until: datetime | None = No
         q = q.where(Artifact.created_at < until)
     if exclude_user_ids:
         q = q.where(Artifact.user_id.not_in(list(exclude_user_ids)))
+    q = q.where(in_scope(Artifact.user_id, scope))
+    cohorts = {str(c) for c in scope_cohorts(scope)} if scope is not None else None
     rows = {t: _blank_row() for t in TOOL_KEYS}
     for content, created_at in session.execute(q):
         s = quality_summary(content, created_at)
@@ -518,6 +523,8 @@ def ai_quality(session: Session, *, since: datetime, until: datetime | None = No
     deleted = sa.select(EventLog.props).where(EventLog.name == DELETED_EVENT, EventLog.created_at >= since)
     for props in session.scalars(deleted):
         if not isinstance(props, dict) or props.get("tool") not in rows:
+            continue
+        if cohorts is not None and str(props.get("cohort") or UserCohort.TEAM) not in cohorts:
             continue
         try:
             made = _aware(datetime.fromisoformat(str(props.get("created_at"))))

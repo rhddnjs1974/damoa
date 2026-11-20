@@ -44,3 +44,8 @@ api_router.include_router(calendar.router)
 from app.api import account  # noqa: E402
 
 api_router.include_router(account.router)
+# 11/20 6번 묶음: 지표 범위·파일럿 현황·M1(관리자 지표), 팀원의 M1 사람 확인 입력
+from app.api import metrics_pilot, sync_verify  # noqa: E402
+
+api_router.include_router(metrics_pilot.router)
+api_router.include_router(sync_verify.router)

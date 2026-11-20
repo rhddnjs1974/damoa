@@ -4695,3 +4695,12 @@ button.danger {
   font-size: 12.5px;
   text-align: center;
 }
+
+/* 지표 화면 맨 위 범위 전환(파일럿만·전체)과 뺀 계정 수 한 줄(11/20 6번 묶음) */
+.metric-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}

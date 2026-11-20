@@ -6,6 +6,7 @@ import { AnalyticsCard } from '../components/AnalyticsConsent.tsx'
 import StorageCard from '../components/StorageCard.tsx'
 import { AdminResetCard, DeleteAccountCard, EclassDataCard, PasswordCard, PilotEclassNote } from '../components/AccountCards.tsx' // 11/20 6번 묶음
 import { isPilot } from '../api/client.ts'
+import SyncVerifyCard from '../components/SyncVerifyCard.tsx' // 11/20 6번 묶음: M1 사람 확인(팀원만)
 
 // 설정: 내 eClass 토큰(각자 자기 데이터, 11/15 결정)과 동기화
 function TokenCard({ me }: { me: Me }) {
@@ -101,6 +102,7 @@ function SettingsPage({ me }: { me: Me }) {
       </div>
       {isPilot(me) ? <PilotEclassNote /> : <TokenCard me={me} />}
       <SyncPanel />
+      <SyncVerifyCard />
       <StorageCard />
       <AnalyticsCard me={me} />
       {/* 11/20 6번 묶음: 계정 관리(비밀번호, eClass 데이터만 지우기, 탈퇴), 관리자만 재설정 코드 */}

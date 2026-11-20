@@ -382,12 +382,23 @@ def test_deleted_artifacts_stay_in_quality_without_people(
     assert client.delete(f"/api/artifacts/{gone['id']}").status_code == 204
     event = session.scalars(sa.select(EventLog).where(EventLog.name == DELETED_EVENT)).one()
     assert event.user_id is None
-    assert set(event.props) == {"tool", "created_at", "grounding", "edited", "edit", "flags"}
+    # 11/20 6번 묶음: 사람 번호 대신 구분(cohort)만 함께 남겨 지표 범위로 거른다
+    assert set(event.props) == {"tool", "created_at", "grounding", "edited", "edit", "flags", "cohort"}
+    assert event.props["cohort"] == "team"
     dumped = json.dumps(event.props, ensure_ascii=False)
-    assert gone["title"] not in dumped and "스택" not in dumped and gone["id"] not in dumped
+    assert gone["title"] not in dumped and "스택" not in dumped and gone["id"] not in dumped and str(user.id) not in dumped
     assert event.props["created_at"].endswith(":00:00+00:00")  # 시 단위
     after = ai_quality(session, since=since)["tools"]["vocab"]
     assert after == {**before, "deleted_artifacts": 1}  # 지워도 숫자가 그대로
+    # 범위: 팀원이 지운 것은 '전체'에만 들고 '파일럿만'에서는 빠진다. 구분이 없는 옛 기록은 팀원으로 본다
+    assert ai_quality(session, since=since, scope="all")["tools"]["vocab"] == after
+    assert ai_quality(session, since=since, scope="pilot")["tools"]["vocab"]["artifacts"] == 0
+    old = dict(event.props)
+    old.pop("cohort")
+    event.props = old
+    session.commit()
+    assert ai_quality(session, since=since, scope="all")["tools"]["vocab"]["deleted_artifacts"] == 1
+    assert ai_quality(session, since=since, scope="pilot")["tools"]["vocab"]["deleted_artifacts"] == 0
     assert (after["artifacts"], after["flagged_items"], after["removed_items"], after["grounded_artifacts"]) == (2, 1, 1, 2)
     # 기간 밖(만든 시각 기준)이면 빠진다
     later = ai_quality(session, since=datetime.now(UTC) + timedelta(hours=2))["tools"]["vocab"]

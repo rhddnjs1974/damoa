@@ -74,12 +74,13 @@ def get_llm_client() -> LlmClient | None:
 
 def demo_reserve_for(session: Session, user: User) -> float:
     """이 사용자가 쓸 수 없는 시연 몫(USD, 11/19 결정 11). 관리자(ADMIN_EMAILS)와 시연 계정은 예산 끝까지 쓰므로 0,
-    다른 사용자는 AI_DEMO_RESERVE_USD. 시연 계정은 사용자가 정할 수 없는 값으로 알아본다(app/api/metrics.py
-    is_seed_demo_user: 가입에서 거절하는 표시 이름 + 시드가 남기는 학기 표시, 11/19 검토 3번)."""
+    다른 사용자는 AI_DEMO_RESERVE_USD. 시연 계정은 사용자 구분(users.cohort=demo)으로 알아본다(11/20 6번 묶음).
+    구분은 시연 합성 데이터 스크립트(scripts/seed_demo.py)와 마이그레이션만 demo로 두고, 가입으로는 정할 수 없다.
+    가입에서 시연 표시 이름을 거절하는 것(domain/services/auth.py)은 화면에서 헷갈리지 않게 그대로 둔다."""
     from app.api.auth import is_admin
-    from app.api.metrics import is_seed_demo_user
+    from app.api.metrics import is_demo_user
 
-    if is_admin(user) or is_seed_demo_user(session, user):
+    if is_admin(user) or is_demo_user(user):
         return 0.0
     return max(0.0, float(settings.AI_DEMO_RESERVE_USD))
 
@@ -305,7 +306,8 @@ def delete_artifact(artifact_id: uuid.UUID, session: Session = Depends(get_sessi
     # 지운 산출물도 품질 집계에 남게 품질 요약만 남긴다(사람 칸·제목·내용 없음, 만든 시각은 시 단위). ai_quality 참고
     summary = quality_summary(a.content, a.created_at)
     if summary is not None:
-        log_event(session, DELETED_EVENT, user_id=None, props=summary)
+        # 지표 범위(11/20 6번 묶음)로 거를 수 있게 사람 번호 대신 구분(team·pilot 등)만 함께 남긴다
+        log_event(session, DELETED_EVENT, user_id=None, props={**summary, "cohort": str(user.cohort)})
     session.delete(a)
     session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

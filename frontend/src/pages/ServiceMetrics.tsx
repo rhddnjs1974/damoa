@@ -1,7 +1,9 @@
 // 관리자 지표 화면의 M2 자동 분류 수정률, M3 자료 탐색, M4 비용(11/19, 계획 3번 묶음).
 // 서비스 전체를 합친 수치만 보인다. 숫자마다 대상 사람 수와 행 수를 함께 적는다. 정의는 docs/metrics.md
+// 11/20 6번 묶음: 화면 맨 위 범위(파일럿만·전체)를 따른다. 비용 합계는 범위와 상관없이 실제 지출, 1인당만 범위를 따른다
 import { useQuery } from '@tanstack/react-query'
-import { getServiceSummary, type CostWindow, type ServiceSummary } from '../api/client.ts'
+import { getServiceSummaryScoped, type ScopedCostWindow as CostWindow, type ScopedServiceSummary as ServiceSummary } from '../api/client.ts'
+import { useMetricsScope } from './metricsScope.ts'
 
 const WAY_LABEL: Record<string, string> = { upload: '올리기', local_folder: '로컬 폴더', drop_date: '달력 날짜 칸에 놓기' }
 // AI 도구 이름(backend/app/domain/services/ai_tools.py TOOLS). 목록에 없으면 기록 이름 그대로
@@ -229,8 +231,9 @@ function CostCard({ title, w }: { title: string; w: CostWindow }) {
       <div className="metric-label">{title}</div>
       <div className="metric-value">{usd(w.cost_usd)}</div>
       <div className="muted">
-        활동 사용자 {w.active_users}명, 1인당 {usd(w.cost_per_active_user)}. AI 호출 {w.calls}번(실패 {w.failed_calls}번, 사람 {w.ai_users}명)
-        {w.unknown_cost_calls > 0 && `, 단가를 몰라 합계에 넣지 못한 호출 ${w.unknown_cost_calls}번`}
+        실제 지출 전체(범위와 상관없음): AI 호출 {w.calls}번(실패 {w.failed_calls}번)
+        {w.unknown_cost_calls > 0 && `, 단가를 몰라 합계에 넣지 못한 호출 ${w.unknown_cost_calls}번`}. 범위 안: 비용 {usd(w.scope_cost_usd)}(호출{' '}
+        {w.scope_calls}번, 사람 {w.ai_users}명), 활동 사용자 {w.active_users}명, 1인당 {usd(w.cost_per_active_user)}
       </div>
     </div>
   )
@@ -243,8 +246,9 @@ function Cost({ period, month, storage, days }: CostProps) {
     <section className="card">
       <h2>비용(M4)</h2>
       <p className="muted">
-        AI 비용은 호출할 때 그 시점 단가로 저장한 값의 합계입니다(미국 달러). 상한 확인용 예약 행은 뺐습니다. 저장 용량은 단가를 재지 않아 바이트만
-        보입니다.
+        AI 비용은 호출할 때 그 시점 단가로 저장한 값의 합계입니다(미국 달러). 상한 확인용 예약 행은 뺐습니다. 큰 숫자와 도구별 표는 범위와
+        상관없이 실제 지출 그대로이고(팀·시연 계정, 탈퇴한 사람의 호출 포함), 1인당은 범위 안 사람의 비용을 범위 안 활동 사용자로 나눈 값입니다.
+        저장 용량은 단가를 재지 않아 바이트만 보이고, 범위와 상관없이 지금 전체 사용량입니다.
       </p>
       <div className="metric-cards">
         <CostCard title={`이번 달 AI 비용(${day(month.start)}부터)`} w={month} />
@@ -257,7 +261,7 @@ function Cost({ period, month, storage, days }: CostProps) {
           </div>
         </div>
       </div>
-      <h3>도구별(최근 {days}일)</h3>
+      <h3>도구별(최근 {days}일, 실제 지출 전체)</h3>
       {period.features.length === 0 ? (
         <p className="muted">이 기간에 AI 호출이 없습니다.</p>
       ) : (
@@ -291,7 +295,8 @@ function Cost({ period, month, storage, days }: CostProps) {
 }
 
 function ServiceMetrics({ days }: { days: 7 | 30 | 90 }) {
-  const summary = useQuery({ queryKey: ['metrics', 'summary', days], queryFn: () => getServiceSummary(days) })
+  const scope = useMetricsScope()
+  const summary = useQuery({ queryKey: ['metrics', 'summary', days, scope], queryFn: () => getServiceSummaryScoped(days, scope) })
   if (summary.isPending) return <p className="muted">M2·M3·M4 불러오는 중…</p>
   if (summary.error) return <p className="status status-error">{summary.error.message}</p>
   const s = summary.data

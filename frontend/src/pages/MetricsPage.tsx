@@ -1,8 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { getReuseMetric, type Me, type ReuseBehavior, type ReuseWindow } from '../api/client.ts'
+import { type Me, type ReuseBehavior, type ReuseWindow } from '../api/client.ts'
 import QualityMetrics from './QualityMetrics.tsx'
 import ServiceMetrics from './ServiceMetrics.tsx'
+import { getReuseMetricScoped } from '../api/client.ts' // 11/20 6번 묶음: 범위(파일럿만·전체)
+import MetricsTop from './MetricsTop.tsx'
+import SyncMetrics from './SyncMetrics.tsx'
+import { useMetricsScope } from './metricsScope.ts'
 
 // 지표(11/16 결정: 관리자만, 서비스 전체 집계만. 사람별 목록은 없음). 자료 재사용률은 다모아 DB에서 계산한다
 const BEHAVIOR_LABEL: Record<ReuseBehavior, string> = {
@@ -49,7 +53,8 @@ function Summary({ w }: { w: ReuseWindow }) {
 
 function MetricsPage({ me }: { me: Me }) {
   const [days, setDays] = useState<(typeof PERIODS)[number]>(7)
-  const metric = useQuery({ queryKey: ['metrics', 'reuse', days], queryFn: () => getReuseMetric(days), enabled: me.is_admin })
+  const scope = useMetricsScope()
+  const metric = useQuery({ queryKey: ['metrics', 'reuse', days, scope], queryFn: () => getReuseMetricScoped(days, scope), enabled: me.is_admin })
   if (!me.is_admin) {
     return (
       <div className="page">
@@ -65,6 +70,8 @@ function MetricsPage({ me }: { me: Me }) {
         <h1>지표</h1>
         <p className="lead">자료 재사용률(멘토 권장 지표), 자동 분류 수정률, 자료 탐색, 비용. 서비스 전체를 합친 수치만 보입니다.</p>
       </div>
+      {/* 맨 위: 범위 전환(파일럿만·전체), 뺀 계정 수, 파일럿 현황(11/20 6번 묶음) */}
+      <MetricsTop />
       <div className="segmented metric-period" role="group" aria-label="기간">
         {PERIODS.map((d) => (
           <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)}>
@@ -146,6 +153,8 @@ function MetricsPage({ me }: { me: Me }) {
       <ServiceMetrics days={days} />
       {/* 판별·생성 품질: 유사 파일 오탐률, AI 결과 근거율·수정률·틀림 표시(11/19) */}
       <QualityMetrics days={days} />
+      {/* M1 동기화 정확도(11/20 6번 묶음) */}
+      <SyncMetrics days={days} />
     </div>
   )
 }

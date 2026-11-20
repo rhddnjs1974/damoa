@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { useLocation } from 'react-router-dom'
 import { pageName, syncAnalytics, track } from '../analytics.ts'
-import { setAnalyticsConsent, type Me } from '../api/client.ts'
+import { meCohort, setAnalyticsConsent, type Me } from '../api/client.ts'
 
 // 사용 통계(Amplitude) 동의(11/16 결정: 기본 꺼짐, 동의해야 보냄, EU 서버). 무엇을 보내는지 그대로 적는다
 export function AnalyticsNotice() {
@@ -10,8 +10,8 @@ export function AnalyticsNotice() {
     <ul className="consent-list">
       <li>
         보내는 것: 연 화면의 종류(예: 과목 화면, 플래시 단어장. 주소 속 번호·검색어는 보내지 않음), 쓴 기능 종류(예: 어떤 AI 도구를
-        썼는지), 다모아 사용자 번호(이메일·이름 아님), 브라우저가 알려 주는 브라우저·운영체제 정보, 화면을 열 때마다 새로 만드는 임의 기기
-        번호
+        썼는지), 다모아 사용자 번호(이메일·이름 아님), 사용자 구분(팀원인지 파일럿 참가자인지), 브라우저가 알려 주는 브라우저·운영체제 정보,
+        화면을 열 때마다 새로 만드는 임의 기기 번호
       </li>
       <li>보내지 않는 것: 이메일·이름, 파일 이름·내용, 검색어, 입력 칸에 적은 글. IP 주소는 기록에 넣지 않도록 설정했습니다</li>
       <li>이 브라우저에는 사용 통계용 정보를 저장하지 않습니다</li>
@@ -88,15 +88,16 @@ export function AnalyticsBridge({ me }: { me: Me }) {
     pageRef.current = page // 동기화가 끝난 뒤 보낼 '지금 화면'
   }, [page])
   const { consent, api_key: apiKey, server_zone: serverZone } = me.analytics
+  const cohort = meCohort(me)
   useEffect(() => {
     let cancelled = false
-    void syncAnalytics({ userId: me.id, apiKey, serverZone, consent }).then(() => {
+    void syncAnalytics({ userId: me.id, apiKey, serverZone, consent, cohort }).then(() => {
       if (!cancelled) track('page_view', { page: pageRef.current })
     })
     return () => {
       cancelled = true
     }
-  }, [me.id, apiKey, serverZone, consent])
+  }, [me.id, apiKey, serverZone, consent, cohort])
   const first = useRef(true)
   useEffect(() => {
     if (first.current) {
