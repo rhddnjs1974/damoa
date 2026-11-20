@@ -28,7 +28,10 @@ function Feedback({ m }: { m: FeedbackMetric }) {
   const queryClient = useQueryClient()
   const seen = useMutation({
     mutationFn: markFeedbackSeen,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['metrics', 'feedback'] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['metrics', 'feedback'] })
+      void queryClient.invalidateQueries({ queryKey: ['metrics', 'pilot'] }) // 맨 위 파일럿 현황의 '확인하지 않은 의견'도(11/20 3차 검토)
+    },
   })
   return (
     <section className="card">
