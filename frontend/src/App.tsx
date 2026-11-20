@@ -19,6 +19,8 @@ import MetricsPage from './pages/MetricsPage.tsx'
 import LocalFolderPage from './pages/LocalFolderPage.tsx'
 import VerifyPage from './pages/VerifyPage.tsx'
 import VerifyNav from './components/VerifyNav.tsx'
+import DraftsNav from './drafts/DraftsNav.tsx' // 11/21 8번 묶음 회의 시안(팀원만)
+import DraftsPage from './drafts/DraftsPage.tsx'
 import { loadSaved } from './local/folder.ts'
 import { resetAnalytics, track } from './analytics.ts'
 import { AnalyticsBridge, ConsentBanner } from './components/AnalyticsConsent.tsx'
@@ -216,6 +218,7 @@ function Sidebar({ me, open, onClose }: { me: Me; open: boolean; onClose: () => 
         </>
       )}
       <VerifyNav />
+      <DraftsNav />
       {courses.length > 0 && <div className="nav-group">내 수강 과목</div>}
       {courses.map((c) => (
         <NavLink key={c.id} to={`/courses/${c.id}`} className="nav-link" style={{ '--cc': colorOf(colors, c.id) } as CSSProperties}>
@@ -467,6 +470,7 @@ function Shell({ me }: { me: Me }) {
                 <Route path="/local" element={<LocalFolderPage me={me} />} />
                 <Route path="/experiment" element={<SearchTaskPage />} />
                 <Route path="/verify" element={<VerifyPage />} />
+                <Route path="/drafts" element={<DraftsPage />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>
             </ErrorBoundary>
