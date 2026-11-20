@@ -202,7 +202,7 @@ function ItemChip({ item }: { item: Item }) {
         onClick={(e) => e.stopPropagation()}
       >
         <span className="ev-head">
-          {shortName(a.course_name)}
+          <span className="ev-name">{shortName(a.course_name)}</span>
           <span className={`tag ${STATE_TAG[a.state].cls}`}>
             {STATE_TAG[a.state].check && <Icon name="check" />}
             {STATE_TAG[a.state].label}
@@ -215,7 +215,7 @@ function ItemChip({ item }: { item: Item }) {
   const e = item.event as HomeEvent
   const head = (
     <span className="ev-head">
-      {KIND_LABEL[e.kind]}
+      <span className="ev-name">{KIND_LABEL[e.kind]}</span>
       <span className="tag">{item.time ?? '종일'}</span>
     </span>
   )

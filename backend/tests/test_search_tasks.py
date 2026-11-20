@@ -362,3 +362,14 @@ def test_user_delete_removes_tasks_with_hints(session: Session, user: User, tmp_
     session.delete(user)
     session.commit()
     assert session.scalar(sa.select(sa.func.count()).select_from(SearchTask)) == 0
+
+
+def test_finds_a_hint_file_behind_many_files_without_sentences(session: Session, user: User) -> None:
+    """구절로 쓸 문장이 없는 파일이 수백 개 앞에 있어도 뒤쪽의 쓸 만한 파일을 찾는다(11/20 e2e에서 40·200개 상한으로 실패)."""
+    old = NOW - timedelta(days=5)
+    for i in range(450):
+        _text_file(session, user, f"짧은{i}.txt", "1234567890 1234567890 1234567890 12", created=old)  # 숫자뿐이라 힌트가 안 됨
+    good = _text_file(session, user, "필기.txt", "스택은 마지막에 넣은 자료를 가장 먼저 꺼내는 구조라서 되돌리기 기능에 알맞다.",
+                      created=NOW - timedelta(hours=1))  # 방금 올린 파일이라 순서상 맨 뒤
+    tasks = svc.start_batch(session, user, now=NOW, rng=random.Random(3))
+    assert [t.file_id for t in tasks] == [good.id]

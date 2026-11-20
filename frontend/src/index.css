@@ -151,11 +151,16 @@ select {
 }
 
 input:focus,
-select:focus,
-button:focus-visible {
+select:focus {
   outline: 2px solid var(--accent-line);
   outline-offset: 0;
   border-color: var(--accent);
+}
+
+/* 버튼은 테두리가 없거나(탭·링크 버튼) 원래 주 색(주 버튼)일 수 있어 주 색 고리를 띄워 보인다(7번 묶음 검토) */
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* ---- 앱 틀: 왼쪽 사이드바 + 위쪽 막대 + 본문 ---- */
@@ -648,7 +653,7 @@ button:focus-visible {
 .ev {
   display: block;
   margin-top: 4px;
-  padding: 2px 8px;
+  padding: 2px 4px;
   border-left: 3px solid var(--cc, var(--past));
   border-radius: var(--radius-sm);
   background: var(--surface-2);
@@ -667,6 +672,13 @@ button:focus-visible {
   color: var(--cc, var(--past));
   font-weight: 700;
   font-size: var(--fs-1);
+}
+
+/* 칸이 좁으면 과목 이름이 먼저 줄고 상태 태그(미제출·기한 지남·제출)는 다 보인다(7번 묶음 검토) */
+.ev-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ev-title {
@@ -722,6 +734,10 @@ button:focus-visible {
   padding: 12px;
   border-radius: var(--radius-sm);
   background: var(--surface-2);
+}
+
+.progress-box .bar {
+  background: var(--border-strong); /* 상자 바탕이 surface-2라 막대 바탕을 한 단계 진하게(7번 묶음 검토) */
 }
 
 .progress-box .row {
@@ -1002,6 +1018,7 @@ button:focus-visible {
 
 .badge-muted {
   background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border); /* 안쪽 칸 위에서도 상자가 보이게 */
   color: var(--text-muted);
   font-weight: 400;
 }
@@ -1528,6 +1545,7 @@ button:focus-visible {
   display: flex;
   gap: 8px;
   align-items: center;
+  min-height: 22px; /* '최신' 배지(22px)가 한쪽에만 있어도 좌우 줄이 맞게 */
   margin-bottom: 8px;
 }
 
@@ -1792,6 +1810,7 @@ a.button:hover {
 .src-eclass {
   background: var(--surface-2);
   color: var(--text-muted);
+  box-shadow: inset 0 0 0 1px var(--border); /* 안쪽 칸(surface-2) 위에서도 상자가 보이게 */
 }
 
 .src-damoa {
@@ -5004,7 +5023,7 @@ button.danger {
   margin: 12px 0 8px;
   padding: 8px 12px;
   border-left: 3px solid var(--accent);
-  background: var(--surface-2);
+  background: var(--surface); /* 과제 칸(surface-2) 안의 인용 상자 */
   overflow-wrap: anywhere;
 }
 
@@ -5129,8 +5148,8 @@ button.danger {
 
 /* 판단 창의 AI로 과목 찾기(11/20 6번 묶음, components/AiClassifySuggest.tsx) */
 .ai-suggest {
-  margin: 0 0 10px;
-  padding: 8px 10px;
+  margin: 0 0 12px;
+  padding: 8px 12px;
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
@@ -5140,16 +5159,16 @@ button.danger {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
+  gap: 8px 12px;
 }
 
 .ai-suggest-note {
-  font-size: 12px;
+  font-size: var(--fs-1);
 }
 
 .ai-suggest-result,
 .ai-suggest-evidence {
-  margin: 0 0 6px;
+  margin: 0 0 8px;
   overflow-wrap: anywhere;
 }
 
@@ -5197,14 +5216,25 @@ button.danger {
 }
 
 .search input {
-  padding-left: 34px;
+  padding-left: 36px;
+}
+
+@media (max-width: 760px) {
+  /* 좁은 화면은 검색칸이 짧아 안내 글 자리를 먼저 둔다(7번 묶음 검토) */
+  .search-icon {
+    display: none;
+  }
+
+  .search input {
+    padding-left: 12px;
+  }
 }
 
 .fb-open,
 .settings-link {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 /* 사이드바 자료 연결 카드, 올리기 막대 */
@@ -5213,7 +5243,7 @@ button.danger {
 }
 
 .upload-icon {
-  margin-right: 6px;
+  margin-right: 8px;
   color: var(--accent);
 }
 
@@ -5224,5 +5254,5 @@ button.danger {
 }
 
 .due-meta a .icon {
-  margin-left: 1px;
+  margin-left: 2px;
 }

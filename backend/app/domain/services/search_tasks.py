@@ -54,7 +54,8 @@ FRESH_FOR = timedelta(days=1)  # 이보다 최근에 올린 파일은 뒤로 미
 HINT_MIN = 30
 HINT_MAX = 80
 WRAP_MIN = 20  # 이보다 짧고 문장 부호로 끝나지 않는 줄은 제목·목록으로 보고 다음 줄과 잇지 않는다
-MAX_TEXT_TRIES = 200  # 힌트를 만들려고 본문을 읽어 볼 파일 수 상한(11/20 e2e: 40이면 구절 없는 파일이 많은 계정에서 과제를 못 만듦)
+MAX_TEXT_TRIES = 2000  # 힌트를 만들려고 본문을 읽어 볼 파일 수 상한(정한 값, 11/20 e2e: 40·200이면 구절 없는 파일이 많은 계정에서 과제를 못 만듦)
+TEXT_BATCH = 100  # 본문을 한 번에 읽는 파일 수
 TEXT_READ_CHARS = 20_000  # 파일 하나에서 구절을 찾을 때 읽는 앞부분 길이
 GDRIVE_MAX_TASKS = 20  # 한 번에 넣는 과제 수 상한
 GDRIVE_MAX_SECONDS = 3600
@@ -181,16 +182,25 @@ def _pick_files(session: Session, user: User, count: int, now: datetime, rng: ra
     # 예전 과제에 쓰지 않은 것, 올린 지 하루 이상 지난 것 먼저. 같은 무리 안에서는 무작위
     order = sorted(rows, key=lambda r: (r[0] in used, r[1] > now - FRESH_FOR, rng.random()))
     picks: list[_Pick] = []
-    for file_id, _ in order[:MAX_TEXT_TRIES]:
-        file = session.get(File, file_id)
-        text = session.scalar(sa.select(sa.func.substr(FileText.text, 1, TEXT_READ_CHARS)).where(FileText.file_id == file_id))
-        if file is None or not text:
-            continue
-        options = hint_candidates(text, file.filename)
-        if options:
-            picks.append(_Pick(file, rng.choice(options)))
-            if len(picks) >= count:
-                break
+    # 본문은 100개씩 한 번에 읽는다. 구절 없는 짧은 파일이 많은 계정에서도 뒤쪽 파일까지 보게(11/20 e2e: 200개 상한으로도 못 찾음)
+    ids = [r[0] for r in order[:MAX_TEXT_TRIES]]
+    for start in range(0, len(ids), TEXT_BATCH):
+        chunk = ids[start:start + TEXT_BATCH]
+        texts = dict(session.execute(
+            sa.select(FileText.file_id, sa.func.substr(FileText.text, 1, TEXT_READ_CHARS)).where(FileText.file_id.in_(chunk))
+        ).all())
+        for file_id in chunk:
+            text = texts.get(file_id)
+            if not text:
+                continue
+            file = session.get(File, file_id)
+            if file is None:
+                continue
+            options = hint_candidates(text, file.filename)
+            if options:
+                picks.append(_Pick(file, rng.choice(options)))
+                if len(picks) >= count:
+                    return picks
     return picks
 
 
