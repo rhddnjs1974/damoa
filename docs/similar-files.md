@@ -141,6 +141,10 @@ backend/.venv/Scripts/python.exe scripts/eval_similar.py --folder 내_폴더 --l
 
 시험은 합성 폴더로만 했다(`backend/tests/test_similar_feedback.py`). 실제 정답 쌍으로 잰 표는 아직 없다.
 
+### 사람이 표시한 정답 쌍(11/20, 결정 9)
+
+팀원이 '검증' 화면(`/verify`, 팀원만)에서 자기 파일 쌍을 보고 '같은 내용 / 판만 다름 / 다름'을 고른다. 시스템이 찾은 쌍(`similar_pairs`)과 시스템이 찾지 않은 같은 과목 파일 쌍을 한 묶음 20쌍에 반반 섞고, 어느 쪽인지는 보이지 않는다. 표시는 `similar_labels`에 쌓이고, 관리자 지표 화면에 정밀도(표시한 쌍 수와 함께), 놓친 쌍 비율, 어림 재현율(두 표본의 뽑힌 비율이 달라 사람마다 모집단 크기로 늘려 셈)이 보인다. 기준별 표는 `scripts/eval_similar.py --from-db`(DB에서 읽기만, 폴더·정답 파일 필요 없음). 표본, 계산, 분담은 `docs/verification.md`.
+
 ## 데이터
 
 `docs/data-model.md`의 files, file_texts, similar_pairs. 마이그레이션 `d4e8f1a2b3c5_similar_files.py`.

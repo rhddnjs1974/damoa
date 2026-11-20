@@ -666,6 +666,20 @@ erDiagram
 
 11/16 자료 재사용률(`docs/metrics.md`): `reuse.open`에 자료 번호 `ref_id`를 더하고, `reuse.artifact_open`(AI 결과물을 만든 다음 날 이후 다시 엶), `reuse.quiz_retry`(같은 결과물 두 번째 이상 채점), `reuse.portfolio_import`(과목 파일을 프로젝트에 넣음), `app.active`(로그인한 사용자의 그날 첫 요청, 하루 한 번), `privacy.analytics_consent`(사용 통계 동의·철회)를 쓴다. `users`에는 `analytics_consent`(NULL = 아직 묻지 않음)와 `analytics_consent_at`이 있다(마이그레이션 `f6a7b8c9d0e1`).
 
+### 4.8 사람 검증(11/20, 마이그레이션 `d5e6f7a8b9c0`)
+
+팀원이 '검증' 화면에서 표시·채점한 기록(`docs/verification.md`). 지표용이라 사람·파일·산출물이 지워져도 번호만 비우고(SET NULL) 행은 남긴다. 열거형은 `app/domain/models/verification.py`.
+
+| 테이블 | 컬럼 | 의미 |
+|---|---|---|
+| `similar_labels` | `user_id`(→ users, SET NULL), `file_a_id`·`file_b_id`(→ files, SET NULL, 문자열 순서로 작은 쪽이 a) | 표시한 팀원과 두 파일. (user_id, file_a_id, file_b_id) 유니크 |
+| | `label` | same(같은 내용) / version(판만 다름) / different(다름) |
+| | `system`, `system_kind`, `system_score`, `same_course` | 표시한 때 시스템이 찾은 쌍인지와 종류·점수, 같은 과목인지 |
+| | `system_pool`, `other_pool` | 표시한 때 그 사람의 시스템 쌍 수, 시스템이 찾지 않은 같은 과목 쌍 수(어림 재현율용) |
+| `ai_item_grades` | `user_id`(→ users, SET NULL), `artifact_id`(→ artifacts, SET NULL), `tool`, `item_key` | 채점한 팀원, 산출물, 도구, 처음 결과의 항목 키. (artifact_id, item_key) 유니크 |
+| | `grade`, `grounded` | correct / partial / wrong, 그때의 1층 근거 확인 결과(지금 규칙으로 확인한 것만) |
+| | `judge_grade`, `judge_model`, `judged_at` | `scripts/judge_ai_quality.py`의 Claude 채점 |
+
 ## 5. Canvas 응답 → 공통 모델
 
 인수인계 4.2에서 실제로 응답을 확인한 엔드포인트 기준입니다. 가운데 열은 어댑터가 돌려주는 LMS 중립 DTO(`app/integrations/lms/base.py`)이고, 동기화 서비스(`app/domain/services/`)가 DTO를 이 표대로 공통 모델에 넣습니다. "(문서 기준)"은 인수인계에 적히지 않았고 Canvas API 문서만 보고 적은 필드라 실측 확인이 필요합니다.

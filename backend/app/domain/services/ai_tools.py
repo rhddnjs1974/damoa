@@ -127,6 +127,7 @@ def quota_state(session: Session, user: User, *, daily_limit: int, monthly_budge
     month_rows = session.execute(
         sa.select(AiUsageLog.cost_usd, AiUsageLog.input_tokens, AiUsageLog.output_tokens)
         .where(AiUsageLog.created_at >= _kst_month_start(now))
+        .where(~AiUsageLog.feature.like("judge.%"))  # 사람 검증 Claude 채점은 따로 $5(결정 9, scripts/judge_ai_quality.py)
     ).all()
     worst_in, worst_out = _worst_prices()
     # 사용량을 모르는 실패(연결 끊김 등)는 한 번에 쓸 수 있는 최대치로 어림한다(상한을 넘지 않는 쪽으로)

@@ -124,3 +124,6 @@ __all__ += ["Feedback", "FeedbackKind", "FeedbackStatus"]
 from app.domain.models.search_tasks import SearchTask, SearchTaskStatus  # noqa: E402
 
 __all__ += ["SearchTask", "SearchTaskStatus"]
+from app.domain.models.verification import AiItemGrade, ItemGrade, PairLabel, SimilarLabel  # noqa: E402  (11/20 사람 검증)
+
+__all__ += ["SimilarLabel", "AiItemGrade", "PairLabel", "ItemGrade"]

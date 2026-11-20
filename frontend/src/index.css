@@ -4998,3 +4998,79 @@ button.danger {
     display: none;
   }
 }
+
+/* 사람 검증(11/20 6번 묶음, pages/VerifyPage.tsx) */
+.verify-defs {
+  margin: 8px 0;
+  padding-left: 18px;
+}
+
+.verify-pair {
+  margin-top: 8px;
+}
+
+.verify-preview {
+  max-height: 220px;
+  margin: 8px 0 0;
+  padding: 8px;
+  overflow: auto;
+  font: inherit;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.verify-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.verify-nav {
+  margin-top: 4px;
+}
+
+.verify-items {
+  margin: 12px 0 0;
+  padding-left: 20px;
+}
+
+.verify-item {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.verify-item-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.verify-excerpt {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface-2);
+  border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.verify-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.verify-list li {
+  padding: 4px 0;
+}
+
+@media (max-width: 760px) {
+  .verify-pair .similar-sides {
+    grid-template-columns: 1fr;
+  }
+}

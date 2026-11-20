@@ -96,6 +96,7 @@ EXPECTED_TABLES = {
     "feedback",  # 11/20 추가: 앱 안 의견 보내기
     "search_tasks",  # 11/20 추가: 파일럿 탐색 실험 과제
 }
+EXPECTED_TABLES |= {"similar_labels", "ai_item_grades"}  # 11/20 추가: 사람 검증(유사 파일 정답 쌍, AI 결과 채점)
 
 
 # ---------- 합성 데이터 도우미 ----------
