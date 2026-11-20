@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { getUnclassifiedFiles } from '../api/client.ts'
 import { useUpload } from '../upload/state.ts'
+import Icon from './Icon.tsx'
 
 function UploadDrop() {
   const { busy, progress, decisions, setPanelOpen, dropFrom, pick } = useUpload()
@@ -38,6 +39,7 @@ function UploadDrop() {
         onDrop={onDrop}
       >
         <p>
+          <Icon name="upload" size={20} className="upload-icon" />
           <strong>자료 올리기</strong> 필기·과제·강의 자료를 파일이나 폴더째 화면 어디에나 놓으면 과목과 주차를 찾아 넣습니다.
         </p>
         <div className="dropzone-buttons">

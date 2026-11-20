@@ -17,6 +17,7 @@ import {
   type LabelProgress,
   type PairLabelValue,
 } from '../api/verification.ts'
+import Icon from '../components/Icon.tsx'
 
 const BATCH = 20 // 한 번에 보이는 쌍 수(정한 값, 서버 기본값과 같음)
 
@@ -213,7 +214,7 @@ function GradeArtifact({ id, onBack }: { id: string; onBack: () => void }) {
   return (
     <section className="card">
       <button type="button" className="link-button" onClick={onBack}>
-        ← 산출물 목록
+        <Icon name="arrow-left" /> 산출물 목록
       </button>
       <h2>
         {v.title} <span className="muted">({TOOL_LABEL[v.tool] ?? v.tool})</span>

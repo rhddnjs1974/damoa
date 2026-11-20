@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { getPreview, type FileItem, type Preview } from '../api/client.ts'
 import SourceBadge from './SourceBadge.tsx'
+import Icon from './Icon.tsx'
 
 function size(bytes: number | null): string {
   if (bytes === null) return '-'
@@ -117,7 +118,7 @@ function FilePreview({ file, onClose }: { file: FileItem; onClose: () => void })
       <div className="pv-head">
         <h2 title={file.filename}>{file.filename}</h2>
         <button ref={closeRef} type="button" className="pv-close" aria-label="미리보기 닫기" onClick={onClose}>
-          ×
+          <Icon name="close" size={16} />
         </button>
       </div>
       <dl className="pv-meta">

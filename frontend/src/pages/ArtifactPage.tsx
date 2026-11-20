@@ -24,6 +24,7 @@ import {
 import { track } from '../analytics.ts'
 import { ExportMenu, PrintSheet } from '../components/ExportMenu.tsx'
 import type { QuizPart } from '../export/blocks.ts'
+import Icon from '../components/Icon.tsx'
 
 const TOOL_LABEL: Record<string, string> = {
   vocab: '플래시 단어장',
@@ -275,7 +276,8 @@ function FlowView({ data, editing, save }: { data: FlowData; editing: boolean; s
           {s.kind === 'decision' && s.no?.trim() && <span className="flow-no">아니오 → {s.no}</span>}
           {i < data.steps.length - 1 && (
             <span className="flow-arrow" aria-hidden="true">
-              {s.kind === 'decision' ? '↓ 예' : '↓'}
+              <Icon name="arrow-down" />
+              {s.kind === 'decision' && ' 예'}
             </span>
           )}
         </li>

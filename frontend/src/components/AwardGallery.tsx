@@ -14,6 +14,7 @@ import {
   type ProfileItem,
 } from '../api/client.ts'
 import { PHOTO_ACCEPT, photoProblem, sendPhoto } from '../portfolio/photo.ts'
+import Icon from './Icon.tsx'
 import { usePending } from '../ui/pending.ts'
 
 const EVIDENCE_MAX = 20 * 1024 * 1024
@@ -82,10 +83,10 @@ function PhotoViewer({ items, index, onIndex, onClose }: { items: ProfileItem[];
       {many && (
         <div className="pf-viewer-nav">
           <button type="button" aria-label="이전 사진" onClick={() => go(-1)}>
-            ← 이전
+            <Icon name="arrow-left" size={16} /> 이전
           </button>
           <button type="button" aria-label="다음 사진" onClick={() => go(1)}>
-            다음 →
+            다음 <Icon name="arrow-right" size={16} />
           </button>
         </div>
       )}
@@ -153,7 +154,7 @@ function AwardCard({ item, me, onOpen }: { item: ProfileItem; me: Me; onOpen: ()
       ) : (
         <label className="pf-photo pf-photo-empty">
           <span className="pf-photo-plus" aria-hidden="true">
-            +
+            <Icon name="plus" size={20} />
           </span>
           <strong>{photo.isPending ? '올리는 중…' : '사진 올리기'}</strong>
           <span className="muted">상장·트로피 사진을 올려 주세요</span>

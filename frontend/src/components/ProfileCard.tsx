@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type KeyboardEvent } from 'react'
 import { getProfileCard, getProfileItems, getProjects, saveProfileCard, type ProfileCard as Card } from '../api/client.ts'
 import SourceBadge from './SourceBadge.tsx'
+import Icon from './Icon.tsx'
 
 const MAX_TAGS = 20
 const MAX_TAG_CHARS = 30
@@ -148,7 +149,7 @@ function ProfileCard() {
                       aria-label={`${t} 태그 빼기`}
                       onClick={() => edit({ skill_tags: view.skill_tags.filter((x) => x !== t) })}
                     >
-                      ×
+                      <Icon name="close" />
                     </button>
                   </li>
                 ))}
@@ -200,7 +201,7 @@ function ProfileCard() {
                       disabled={view.skill_tags.length >= MAX_TAGS}
                       onClick={() => edit({ skill_tags: addTag(view.skill_tags, s) })}
                     >
-                      + {s}
+                      <Icon name="plus" /> {s}
                     </button>
                   ))}
                 </div>

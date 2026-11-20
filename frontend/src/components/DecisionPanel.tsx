@@ -14,6 +14,7 @@ import { makeWithFileUrl, placement } from '../upload/place.ts'
 import { refreshAfterDecision, useUpload, type Decision, type Place } from '../upload/state.ts'
 import AiClassifySuggest from './AiClassifySuggest.tsx'
 import { CourseSelect, WeekInput } from './CourseSelect.tsx'
+import Icon from './Icon.tsx'
 
 const METHOD_LABEL: Record<string, string> = {
   pdf: 'PDF 본문',
@@ -156,7 +157,7 @@ function DecisionCard({ item, onDecided }: { item: Item; onDecided: (key: string
           {file.filename}
         </span>
         <span className="result-arrow" aria-hidden="true">
-          →
+          <Icon name="arrow-right" />
         </span>
         {file.course_id ? (
           <Link to={`/courses/${file.course_id}`} className="result-place">
@@ -258,7 +259,9 @@ function DecidedRow({ decision }: { decision: Decision }) {
   return (
     <li className="decided-row">
       <span className="decided-name">{decision.file.filename}</span>
-      <span className="muted">→ {placement(decision.file)}</span>
+      <span className="muted">
+        <Icon name="arrow-right" /> {placement(decision.file)}
+      </span>
       <span className={`badge ${decision.outcome === 'confirmed' ? 'badge-ok' : 'badge-warn'}`}>
         {decision.outcome === 'confirmed' ? '확정' : '고침'}
       </span>
@@ -437,18 +440,18 @@ function DecisionPanel() {
         {queue.length > 0 && (
           <span className="decision-nav">
             <button type="button" onClick={() => go(-1)} aria-label="이전 파일" disabled={queue.length < 2}>
-              ‹
+              <Icon name="chevron-left" size={16} />
             </button>
             <span aria-hidden="true">
               {index + 1} / {queue.length}
             </span>
             <button type="button" onClick={() => go(1)} aria-label="다음 파일" disabled={queue.length < 2}>
-              ›
+              <Icon name="chevron-right" size={16} />
             </button>
           </span>
         )}
         <button type="button" className="decision-close" onClick={close} aria-label="판단 창 닫기">
-          ×
+          <Icon name="close" size={16} />
         </button>
       </div>
       {/* 화면 낭독기: 몇 번째 어느 파일인지 */}

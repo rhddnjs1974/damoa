@@ -20,6 +20,7 @@ import {
 } from '../api/client.ts'
 import ExpiryAlerts from '../components/ExpiryAlerts.tsx'
 import UploadDrop from '../components/UploadDrop.tsx'
+import Icon from '../components/Icon.tsx'
 import { colorOf, courseColors, dday, isoDate, kstDate, monthRange, pad, shortDate, shortName } from '../ui/format.ts'
 import { useUpload } from '../upload/state.ts'
 import { placeHint, useDropZone } from '../upload/zone.ts'
@@ -29,8 +30,9 @@ import { placeHint, useDropZone } from '../upload/zone.ts'
 // eClass에서 사라진 과목·과제는 서버가 홈 응답에서 뺀다(행은 지우지 않음).
 // 날짜 칸(월 보기)과 주 보기 종일 칸에 파일을 놓으면 그 날짜의 주차로 넣는다(DayDrop, upload/zone.ts).
 
-const STATE_TAG: Record<DueState, { label: string; cls: string }> = {
-  done: { label: '✓ 제출', cls: 'tag-done' },
+// check: 글 앞에 체크 아이콘을 붙인다(예전 '✓' 글자 대신, 11/20 7번 묶음)
+const STATE_TAG: Record<DueState, { label: string; cls: string; check?: boolean }> = {
+  done: { label: '제출', cls: 'tag-done', check: true },
   todo: { label: '미제출', cls: 'tag-todo' },
   missed: { label: '기한 지남', cls: 'tag-missed' },
   none: { label: '', cls: '' },
@@ -200,7 +202,10 @@ function ItemChip({ item }: { item: Item }) {
       >
         <span className="ev-head">
           {shortName(a.course_name)}
-          <span className={`tag ${STATE_TAG[a.state].cls}`}>{STATE_TAG[a.state].label}</span>
+          <span className={`tag ${STATE_TAG[a.state].cls}`}>
+            {STATE_TAG[a.state].check && <Icon name="check" />}
+            {STATE_TAG[a.state].label}
+          </span>
         </span>
         <span className="ev-title">{a.title}</span>
       </a>
@@ -495,11 +500,11 @@ function Calendar({
     <div className="cal" aria-busy={loading}>
       <div className="cal-toolbar">
         <button type="button" onClick={() => onMove(-1)} aria-label={`이전 ${unit}`}>
-          ‹
+          <Icon name="chevron-left" size={16} />
         </button>
         <span className="cal-title">{title}</span>
         <button type="button" onClick={() => onMove(1)} aria-label={`다음 ${unit}`}>
-          ›
+          <Icon name="chevron-right" size={16} />
         </button>
         <button type="button" onClick={() => onMove(null)}>
           오늘
@@ -559,13 +564,18 @@ function DueItem({ a, today, colors }: { a: DashboardAssignment; today: string; 
       <div className="due-course">{a.course_name} · 과제</div>
       <div className="due-title">{a.title}</div>
       <div className="due-meta">
-        {tag.label && <span className={`tag ${tag.cls}`}>{tag.label}</span>}
+        {tag.label && (
+          <span className={`tag ${tag.cls}`}>
+            {tag.check && <Icon name="check" />}
+            {tag.label}
+          </span>
+        )}
         <span>
           {shortDate(a.due_at)} {kstTime(a.due_at)} · {dday(a.due_at, today)}
         </span>
         {a.html_url && (
           <a href={a.html_url} target="_blank" rel="noreferrer">
-            eClass ↗
+            eClass <Icon name="external" />
           </a>
         )}
       </div>
@@ -595,7 +605,7 @@ function EventItem({
         {e.editable && <span className="tag tag-manual">직접 입력</span>}
         {e.html_url && (
           <a href={e.html_url} target="_blank" rel="noreferrer">
-            eClass ↗
+            eClass <Icon name="external" />
           </a>
         )}
         {e.editable && (
