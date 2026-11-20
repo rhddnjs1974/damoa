@@ -8,6 +8,10 @@
 - PUT    /api/lms/token     내 eClass 액세스 토큰 저장(eClass에 한 번 물어 확인한 뒤 암호문으로)
 - DELETE /api/lms/token     저장한 토큰 지우기
 
+11/20 6번 묶음: 가입은 개인정보 처리 안내 동의(privacy_agreed)가 있어야 받는다. SIGNUP_CODE면 팀원, PILOT_SIGNUP_CODE면
+파일럿 참가자(cohort=pilot). 파일럿 참가자는 eClass 토큰을 넣지 않는다(외부 참가자는 eClass 연결 없이 참여, Instructure 정책).
+/api/auth/me는 privacy_required(지금 판 안내에 아직 동의하지 않음)를 준다. 비밀번호·탈퇴 등은 app/api/account.py.
+
 토큰 원문은 응답·로그에 넣지 않는다. 쿠키는 HttpOnly, SameSite=Lax, 배포 서버에서는 Secure.
 """
 
@@ -45,6 +49,8 @@ from app.domain.services.auth import (
 )
 from app.domain.services.lms_sync import connection_problem
 from app.domain.services.metrics import log_event
+from app.domain.services.privacy import PRIVACY_VERSION, privacy_contact
+from app.domain.models import UserCohort
 from app.domain.services.token_box import encrypt_token
 from app.integrations.lms.base import LmsAuthError, LmsError
 
@@ -61,6 +67,7 @@ class SignupIn(BaseModel):
     password: str = Field(max_length=200)
     display_name: str = Field(max_length=100)
     signup_code: str = Field(max_length=200)
+    privacy_agreed: bool = False  # 가입 화면의 개인정보 처리 안내 동의 체크(필수)
 
 
 class LoginIn(BaseModel):
@@ -92,6 +99,11 @@ class MeOut(BaseModel):
     lms: LmsOut
     is_admin: bool  # 지표 화면(ADMIN_EMAILS)
     analytics: AnalyticsOut
+    # 11/20 6번 묶음. cohort: team / pilot / demo / test. privacy_required: 지금 판의 개인정보 처리 안내에 아직 동의하지 않음
+    # (화면이 동의 화면으로 막는다). privacy_version: 지금 판 번호
+    cohort: str = UserCohort.TEAM.value
+    privacy_required: bool = False
+    privacy_version: str = PRIVACY_VERSION
 
 
 class AnalyticsIn(BaseModel):
@@ -146,6 +158,7 @@ def _me(user: User, connection: LmsConnection) -> MeOut:
         id=user.id, email=user.email, display_name=user.display_name, lms=_lms_out(connection),
         is_admin=is_admin(user),
         analytics=AnalyticsOut(consent=user.analytics_consent, api_key=settings.AMPLITUDE_API_KEY),
+        cohort=str(user.cohort or UserCohort.TEAM), privacy_required=user.privacy_version != PRIVACY_VERSION,
     )
 
 
@@ -168,6 +181,8 @@ def signup_route(
         # 관리자 이메일은 가입으로 차지할 수 없다(이메일 확인이 없어 누가 먼저 가입하면 지표 화면을 보게 됨, 11/16 검토).
         # 관리자는 먼저 가입한 뒤 ADMIN_EMAILS에 넣는다
         raise _bad("이 이메일로는 가입할 수 없습니다")
+    if not body.privacy_agreed:
+        raise _bad("개인정보 처리 안내를 읽고 동의해야 가입할 수 있습니다")
     try:
         user = signup(
             session,
@@ -177,6 +192,10 @@ def signup_route(
             code=body.signup_code,
             expected_code=settings.SIGNUP_CODE,
             min_code_chars=MIN_SIGNUP_CODE if settings.is_production else 1,
+            pilot_code=settings.PILOT_SIGNUP_CODE,
+            pilot_limit=settings.PILOT_SIGNUP_LIMIT,
+            pilot_open=privacy_contact() is not None,
+            privacy_version=PRIVACY_VERSION,
         )
         session.commit()
     except AuthError as exc:
@@ -265,6 +284,8 @@ def save_token(
 ) -> LmsOut:
     """토큰이 실제로 되는지 eClass에 한 번 물어본 뒤 저장한다(틀린 토큰을 저장하지 않게)."""
     _, connection = lms
+    if lms[0].cohort == UserCohort.PILOT:  # 11/20 6번 묶음: 외부 참가자는 eClass 연결 없이 참여(Instructure 정책)
+        raise _bad("파일럿 참가자는 eClass를 연결하지 않고 씁니다", status.HTTP_403_FORBIDDEN)
     token = body.token.strip()
     if not token or any(c.isspace() for c in token):
         raise _bad("토큰에 공백이 들어 있습니다. eClass에서 복사한 값을 그대로 넣어 주세요")

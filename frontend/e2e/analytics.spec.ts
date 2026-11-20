@@ -24,6 +24,7 @@ async function signUpFresh(page: Page): Promise<string> {
   await page.getByLabel('이메일').fill(email)
   await page.getByLabel('비밀번호').fill(`pw-${Date.now()}-x`)
   await page.getByLabel('가입 코드').fill(process.env.E2E_SIGNUP_CODE ?? '')
+  await page.getByRole('checkbox', { name: /개인정보 처리 안내/ }).check() // 11/20: 가입할 때 동의(필수)
   await page.getByRole('button', { name: '가입하고 시작하기' }).click()
   await expect(page.getByRole('region', { name: '자료 올리기' })).toBeVisible()
   return email

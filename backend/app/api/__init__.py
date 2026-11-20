@@ -39,3 +39,8 @@ api_router.include_router(local_folder.router)
 from app.api import calendar  # noqa: E402
 
 api_router.include_router(calendar.router)
+
+# 11/20 6번 묶음: 계정 관리(개인정보 안내·동의, 비밀번호, 탈퇴, eClass 데이터 지우기). 끝에 덧붙인다
+from app.api import account  # noqa: E402
+
+api_router.include_router(account.router)

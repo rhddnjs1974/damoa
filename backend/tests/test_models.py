@@ -713,7 +713,8 @@ def test_deleting_user_keeps_anonymous_cost_logs(session: Session) -> None:
     session.expire_all()
 
     assert session.scalar(sa.select(sa.func.count()).select_from(Course)) == 0
-    assert session.scalar(sa.select(sa.func.count()).select_from(SearchEvent)) == 0
+    # 11/20 6번 묶음: 검색 기록도 사람 번호만 비워 남는다(검색어는 탈퇴 함수가 지우기 전에 비운다, tests/test_account.py)
+    assert session.scalars(sa.select(SearchEvent)).one().user_id is None
     cost_log = session.scalars(sa.select(AiUsageLog)).one()
     assert cost_log.user_id is None
     assert session.scalars(sa.select(EventLog)).one().user_id is None

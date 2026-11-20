@@ -36,8 +36,9 @@ class SyncRun(IdMixin, CreatedAtMixin, Base):
     __tablename__ = "sync_runs"
     __table_args__ = (sa.Index("ix_sync_runs_connection_started", "connection_id", "started_at"),)
 
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        sa.ForeignKey("users.id", ondelete="CASCADE"), index=True
+    # 탈퇴해도 측정 기록은 사람 번호만 비워 남도록 SET NULL(11/20 6번 묶음, 마이그레이션 d2e3f4a5b6c7)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("users.id", ondelete="SET NULL"), index=True
     )
     # 연동을 지워도 측정 기록은 남도록 SET NULL
     connection_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -81,8 +82,9 @@ class ClassificationEvent(IdMixin, CreatedAtMixin, Base):
         ),
     )
 
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        sa.ForeignKey("users.id", ondelete="CASCADE"), index=True
+    # 탈퇴해도 측정 기록은 사람 번호만 비워 남도록 SET NULL(11/20 6번 묶음)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("users.id", ondelete="SET NULL"), index=True
     )
     # 파일을 지워도 측정 기록은 남도록 SET NULL
     file_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -114,7 +116,8 @@ class SearchEvent(IdMixin, CreatedAtMixin, Base):
     __tablename__ = "search_events"
     __table_args__ = (sa.Index("ix_search_events_user_started", "user_id", "started_at"),)
 
-    user_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id", ondelete="CASCADE"))
+    # 탈퇴해도 측정 기록은 사람 번호만 비워 남도록 SET NULL(11/20 6번 묶음). 탈퇴 함수(services/account.py)는 검색어도 비운다
+    user_id: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id", ondelete="SET NULL"))
     session_key: Mapped[str | None] = mapped_column(sa.String(64), index=True)
     query: Mapped[str] = mapped_column(sa.String(500))
     filters: Mapped[dict[str, Any]] = mapped_column(JSONDict, default=dict)  # 학기·과목 필터 등

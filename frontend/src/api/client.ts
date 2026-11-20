@@ -1434,3 +1434,85 @@ async function checkStorageRoom(sizes: number[]): Promise<void> {
     throw new ApiError(413, storageFullMessage(usage.used_bytes, usage.limit_bytes), '/api/storage')
   }
 }
+
+// ---- 계정 관리(11/20 6번 묶음): 개인정보 안내·동의, 비밀번호, 탈퇴, eClass 데이터 지우기 ----------------------
+// 서버: backend/app/api/account.py. Me의 새 칸(cohort, privacy_required, privacy_version)은 아래 도우미로 읽는다
+// (옛 서버 응답에는 없어서 없으면 동의 화면을 띄우지 않는다)
+
+type MeAccount = Me & { cohort?: string; privacy_required?: boolean; privacy_version?: string }
+
+export function privacyRequired(me: Me): boolean {
+  return (me as MeAccount).privacy_required === true
+}
+
+export function isPilot(me: Me): boolean {
+  return (me as MeAccount).cohort === 'pilot'
+}
+
+export type PrivacyInfo = {
+  version: string // 안내 판 번호
+  operator: string // 운영 주체
+  contact: string | null // 문의 연락처. null이면 아직 정하지 않음
+  pilot_delete_date: string // 파일럿 데이터를 지우는 날(YYYY-MM-DD)
+  analytics_enabled: boolean // 이 서버에 사용 통계 받을 곳이 설정돼 있는지
+}
+
+export function getPrivacyInfo(): Promise<PrivacyInfo> {
+  return fetchJson('/api/privacy')
+}
+
+export function agreePrivacy(version: string): Promise<Me> {
+  return fetchJson('/api/auth/privacy', jsonInit('PUT', { version }))
+}
+
+export function signupWithConsent(input: {
+  email: string
+  password: string
+  display_name: string
+  signup_code: string
+  privacy_agreed: boolean
+}): Promise<Me> {
+  return fetchJson('/api/auth/signup', jsonInit('POST', input))
+}
+
+export function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  return fetchJson('/api/auth/password', jsonInit('POST', { current_password: currentPassword, new_password: newPassword }))
+}
+
+export function resetPassword(email: string, code: string, newPassword: string): Promise<void> {
+  return fetchJson('/api/auth/password-reset', jsonInit('POST', { email, code, new_password: newPassword }))
+}
+
+export type ResetCode = { code: string; expires_at: string }
+
+// 관리자만. 코드는 이 응답에서 한 번만 보인다
+export function issueResetCode(email: string): Promise<ResetCode> {
+  return fetchJson('/api/admin/password-reset-codes', jsonInit('POST', { email }))
+}
+
+export type EclassData = {
+  connected: boolean
+  terms: number
+  courses: number
+  assignments: number
+  files: number // eClass 제출물 첨부
+  calendar_events: number
+  artifacts: number // 과목과 함께 지워지는 내 AI 결과물
+  my_files_unlinked: number // 남지만 과목 연결이 풀리는 내가 올린 파일
+}
+
+export function getEclassData(): Promise<EclassData> {
+  return fetchJson('/api/account/eclass-data')
+}
+
+export function deleteEclassData(): Promise<EclassData> {
+  return fetchJson('/api/account/eclass-data', { method: 'DELETE' })
+}
+
+export type AccountDeleted = { files: number; blob_failed: boolean; local_failed: number }
+
+export const DELETE_CONFIRM_TEXT = '탈퇴' // 서버 account.DELETE_CONFIRM_TEXT와 같아야 한다
+
+export function deleteAccount(password: string, confirm: string): Promise<AccountDeleted> {
+  return fetchJson('/api/account/delete', jsonInit('POST', { password, confirm }))
+}

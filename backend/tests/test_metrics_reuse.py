@@ -227,10 +227,12 @@ def test_admin_email_cannot_be_claimed_by_signup(anon_client: TestClient, monkey
     monkeypatch.setattr(settings, "ADMIN_EMAILS", "boss@example.com")
     monkeypatch.setattr(settings, "SIGNUP_CODE", "code-1234")
     res = anon_client.post("/api/auth/signup", json={"email": "Boss@Example.com", "password": "pw-123456789",
-                                                     "display_name": "가짜", "signup_code": "code-1234"})
+                                                     "display_name": "가짜", "signup_code": "code-1234",
+                                                     "privacy_agreed": True})
     assert res.status_code == 400 and "가입할 수 없습니다" in res.json()["detail"]["message"]
     ok = anon_client.post("/api/auth/signup", json={"email": "member@example.com", "password": "pw-123456789",
-                                                    "display_name": "팀원", "signup_code": "code-1234"})
+                                                    "display_name": "팀원", "signup_code": "code-1234",
+                                                    "privacy_agreed": True})
     assert ok.status_code == 201 and ok.json()["is_admin"] is False
 
 

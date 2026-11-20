@@ -31,6 +31,15 @@ class User(IdMixin, TimestampMixin, Base):
     cohort: Mapped[UserCohort] = mapped_column(
         enum_type(UserCohort), default=UserCohort.TEAM, server_default=UserCohort.TEAM.value
     )
+    # 개인정보 처리 안내 동의(11/20 6번 묶음, 마이그레이션 d2e3f4a5b6c7). privacy_version이 지금 안내 판
+    # (app/domain/services/privacy.py PRIVACY_VERSION)과 다르면 로그인 뒤 동의 화면이 다른 화면을 막는다
+    privacy_agreed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    privacy_version: Mapped[str | None] = mapped_column(sa.String(32))
+    # 비밀번호 재설정 코드(관리자가 발급, 1시간짜리 한 번 쓰는 코드). 코드 원문은 저장하지 않고 scrypt 해시만 둔다.
+    # reset_attempts: 이 코드로 틀린 횟수. 상한에 닿으면 코드를 버린다(app/domain/services/auth.py)
+    reset_code_hash: Mapped[str | None] = mapped_column(sa.String(255))
+    reset_code_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    reset_attempts: Mapped[int] = mapped_column(sa.Integer, default=0, server_default="0")
 
     connections: Mapped[list["LmsConnection"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True

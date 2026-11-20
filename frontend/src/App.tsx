@@ -26,6 +26,8 @@ import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import { colorOf, courseColors, useThisMonthDashboard } from './ui/format.ts'
 import { isFileDrag, useUpload } from './upload/state.ts'
 import { UploadProvider } from './upload/UploadContext.tsx'
+import PrivacyPage, { PrivacyGate } from './pages/PrivacyPage.tsx' // 11/20 6번 묶음: 개인정보 안내(/privacy)와 동의 화면
+import { privacyRequired } from './api/client.ts'
 
 // 왼쪽 메뉴(11/15 팀원 목업). 데이터가 아직 없는 메뉴는 '준비 중' 화면으로 간다.
 const MAIN_NAV = [
@@ -455,6 +457,7 @@ function SignedInApp() {
     )
   }
   if (!me.data) return <AuthPage />
+  if (privacyRequired(me.data)) return <PrivacyGate me={me.data} /> // 동의 전에는 다른 화면을 막는다(11/20)
   return <Shell me={me.data} />
 }
 
@@ -468,6 +471,7 @@ function App() {
       </Routes>
     )
   }
+  if (location.pathname === '/privacy') return <PrivacyPage /> // 로그인 없이 연다(11/20)
   return <SignedInApp />
 }
 

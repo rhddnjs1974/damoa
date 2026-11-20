@@ -34,7 +34,7 @@ def signup_code(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 def _signup(client: TestClient, name: str, email: str = "new@example.com"):  # noqa: ANN202
     return client.post("/api/auth/signup", json={"email": email, "password": "password-1234", "display_name": name,
-                                                 "signup_code": CODE})
+                                                 "signup_code": CODE, "privacy_agreed": True})
 
 
 def test_signup_refuses_the_demo_display_name_and_lookalikes(anon_client: TestClient) -> None:

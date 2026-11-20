@@ -74,7 +74,7 @@ PowerShell에서 `npm`이 "이 시스템에서 스크립트를 실행할 수 없
 
 <http://localhost:5173> 접속 → 홈 화면에 "서버: ok · DB: ok"가 보이면 프론트·백엔드·DB가 모두 연결된 것입니다.
 
-**배포된 사이트(11/15)**: https://damoa-bice.vercel.app (가입 코드는 팀장에게 받는다. 배포 방법은 `docs/deployment.md`)
+**배포된 사이트(11/15)**: https://damoa-bice.vercel.app (가입 코드는 다모아 팀에게 받는다. 팀원 코드와 파일럿 참가자 코드가 따로 있다. 배포 방법은 `docs/deployment.md`, 개인정보 안내·탈퇴는 `docs/privacy.md`)
 
 **로그인(11/15)**: 팀원별 계정으로 로그인합니다. `backend/.env`의 `SIGNUP_CODE`에 가입 코드를 정해 두면 그 코드를 아는 사람만 가입할 수 있습니다. 11/15 이전에 쓰던 내 PC의 데이터(예전 "시연 사용자")는 `backend\.venv\Scripts\python.exe scripts\adopt_demo_user.py --email 내메일 --name 내이름`으로 내 계정에 넘깁니다(비밀번호는 직접 입력).
 

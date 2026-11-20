@@ -40,7 +40,8 @@ def signup_code(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 def signup(client: TestClient, email: str = "new@example.com", **over: str) -> object:
-    body = {"email": email, "password": "password-1234", "display_name": "새 팀원", "signup_code": CODE, **over}
+    body = {"email": email, "password": "password-1234", "display_name": "새 팀원", "signup_code": CODE,
+            "privacy_agreed": True, **over}
     return client.post("/api/auth/signup", json=body)
 
 

@@ -35,6 +35,8 @@
 4. 환경변수(Production)
    - `SECRET_KEY`: `.\backend\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48), end='')" | vercel.cmd env add SECRET_KEY production`
    - `SIGNUP_CODE`: `vercel.cmd env add SIGNUP_CODE production` 후 12자 이상의 가입 코드를 직접 입력. 팀원에게만 알린다
+   - 파일럿(11/20 6번 묶음, `docs/privacy.md`): `PILOT_SIGNUP_CODE`(12자 이상, 파일럿 참가자에게만 알림. 이 코드로 가입하면 `cohort=pilot`),
+     `PRIVACY_CONTACT`(개인정보 안내의 문의 연락처. 비어 있으면 파일럿 가입을 받지 않음), `PILOT_SIGNUP_LIMIT`(기본 30). 파일럿을 끝내면 `PILOT_SIGNUP_CODE`를 지운다
    - `APP_ENV`: `vercel.cmd env add APP_ENV production` 후 `production`
    - `CRON_SECRET`(하루 1회 자동 동기화): `.\backend\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32), end='')" | vercel.cmd env add CRON_SECRET production`. 넣은 뒤 한 번 더 배포해야 들어간다. 없으면 매일 일정이 와도 503으로 아무것도 하지 않고, 화면에도 자동 동기화 안내가 나오지 않는다
    - 운영 환경변수는 Vercel이 sensitive로 두어 `vercel env pull`로도 값을 받을 수 없다. 제대로 들어갔는지는 아래 "11/15 첫 배포 확인"처럼 서버 반응으로 본다
@@ -44,6 +46,8 @@
 ## 지켜야 할 것
 
 - 가입 코드는 팀원에게만. 인수인계 4.5: 사용자에게 토큰 발급을 요구하는 방식은 Instructure API 정책 위반이고 프로토타입은 팀원 본인 계정 한정이다. 팀 밖으로 가입을 열면 이 정책에 걸린다.
+  11/19 결정 13: 외부 파일럿 참가자는 eClass 연결 없이 참여한다. 파일럿 가입 코드(`PILOT_SIGNUP_CODE`)로 가입한 계정은 eClass 토큰을 넣을 수 없다(`PUT /api/lms/token`이 403).
+- 파일럿 데이터는 12/31에 `scripts/delete_pilot_data.py`로 지운다(순서는 `docs/privacy.md` 5절).
 - `SECRET_KEY`를 바꾸면 모두 로그아웃되고, 저장된 eClass 토큰을 풀 수 없어 각자 다시 넣어야 한다.
 - 내 PC에서 `vercel deploy`로 올릴 때는 `.vercelignore`가 `backend/.env`, `*.db`, `backend/storage/`를 뺀다. 새 비밀 파일을 만들면 여기에도 넣는다.
 - 무료 요금제 한도(11/15 문서 기준, 실측 아님): Neon 저장 0.5GB, Blob 저장 1GB.

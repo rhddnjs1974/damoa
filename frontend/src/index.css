@@ -4609,3 +4609,89 @@ button.danger {
     margin-top: 10pt;
   }
 }
+
+/* ---- 계정 관리(11/20 6번 묶음): 개인정보 안내·동의 화면, 비밀번호, 탈퇴 ---- */
+.privacy-page {
+  min-height: 100vh;
+  padding: 24px 16px;
+}
+
+.privacy-card {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 24px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+
+.privacy-card h1 {
+  margin: 12px 0 8px;
+  font-size: 20px;
+}
+
+.privacy-notice h2 {
+  margin: 20px 0 4px;
+  font-size: 15px;
+}
+
+.privacy-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.privacy-meta dt {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.privacy-meta dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.account-form {
+  max-width: 360px;
+}
+
+.danger-zone {
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid #f3c2c2;
+  border-radius: var(--radius);
+  background: var(--error-soft);
+}
+
+.reset-code {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+
+.reset-code-value {
+  display: block;
+  margin: 4px 0;
+  font-family: ui-monospace, 'Consolas', monospace;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.auth-help h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.auth-foot {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  text-align: center;
+}

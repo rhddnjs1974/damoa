@@ -166,12 +166,12 @@ erDiagram
 
 ```mermaid
 erDiagram
-  users ||--o{ sync_runs : "M1"
+  users |o--o{ sync_runs : "M1"
   lms_connections |o--o{ sync_runs : "M1"
-  users ||--o{ classification_events : "M2"
+  users |o--o{ classification_events : "M2"
   files |o--o{ classification_events : "M2"
   courses |o--o{ classification_events : "제안/확정 과목"
-  users ||--o{ search_events : "M3"
+  users |o--o{ search_events : "M3"
   users |o--o{ ai_usage_logs : "M4"
   users |o--o{ event_logs : "일반"
 
@@ -228,12 +228,24 @@ erDiagram
 
 ### 4.1 사용자·연동
 
-**users** — 다모아 사용자. 로그인 방식이 미정이라 최소 정보만 둡니다.
+**users**: 다모아 사용자. 11/15부터 이메일 + 비밀번호로 로그인한다(`app/domain/services/auth.py`).
 
 | 컬럼 | 타입 | 의미 |
 |---|---|---|
 | `display_name` | VARCHAR(100) | 화면 표시 이름 |
-| `email` | VARCHAR(255)?, 유니크 | 연락·로그인용(미정) |
+| `email` | VARCHAR(255)?, 유니크 | 로그인 아이디(소문자로 맞춤) |
+| `password_hash` | VARCHAR(255)? | scrypt 해시. 비면 로그인할 수 없음 |
+| `session_epoch` | INTEGER (기본 0) | 세션 세대. 로그아웃·비밀번호 바꾸기·재설정 때 1 올려 그 전 로그인 쿠키를 모두 무효로 |
+| `analytics_consent`, `analytics_consent_at` | BOOLEAN?, TIMESTAMPTZ? | 사용 통계(Amplitude) 동의. NULL = 아직 묻지 않음 |
+| `cohort` | enum `UserCohort` (기본 `team`) | 사용자 구분 `team`/`pilot`/`demo`/`test`. 가입 코드로 정함(SIGNUP_CODE는 team, PILOT_SIGNUP_CODE는 pilot). 마이그레이션 `d1e2f3a4b5c6` |
+| `privacy_agreed_at`, `privacy_version` | TIMESTAMPTZ?, VARCHAR(32)? | 개인정보 처리 안내에 동의한 시각과 그 판(11/20, 마이그레이션 `d2e3f4a5b6c7`). 판이 지금 판(`PRIVACY_VERSION`)과 다르면 로그인 뒤 동의 화면이 막는다 |
+| `reset_code_hash`, `reset_code_expires_at`, `reset_attempts` | VARCHAR(255)?, TIMESTAMPTZ?, INTEGER (기본 0) | 관리자가 발급한 비밀번호 재설정 코드(scrypt 해시만, 1시간, 한 번 쓰면 비움). 틀린 횟수가 5에 닿으면 비움(11/20) |
+
+**탈퇴와 지우기**(11/20 6번 묶음, `docs/privacy.md`): 탈퇴는 `users` 행을 지운다. 사용자에 딸린 표는 모두 `→ users (CASCADE)`라 함께
+지워지고, 지표 로그(`sync_runs`, `classification_events`, `search_events`, `ai_usage_logs`, `event_logs`)는 `SET NULL`이라 사람 번호만 비고
+남는다(앞의 셋은 11/20에 CASCADE에서 바꿈). 탈퇴 함수(`app/domain/services/account.py`)는 외래키와 상관없이 지우기 전에 사람 번호를 직접
+비우고, 검색어(`search_events.query`·`filters`)도 비운다. 새 표에 `user_id`를 둘 때는 CASCADE(본인 데이터) 또는 SET NULL(지표 기록)을 꼭 붙인다
+(외래키에 ON DELETE가 없으면 탈퇴가 실패한다, `tests/test_models.py`가 모든 외래키에 ON DELETE가 있는지 본다).
 
 **시연 계정 판정**(11/19 검토 3번, 마이그레이션 없음): 시연 합성 데이터 계정(`scripts/seed_demo.py`가 만듦)은 AI 예산의 시연 몫을 쓰고
 (`app/api/ai_tools.py`의 `demo_reserve_for`) 지표의 AI 결과 품질에서 빠진다(`app/api/metrics.py`의 `seed_demo_user_ids`). 전에는 표시 이름
@@ -564,7 +576,7 @@ erDiagram
 
 | 컬럼 | 타입 | 의미 |
 |---|---|---|
-| `user_id` | → users (CASCADE) | |
+| `user_id` | → users (SET NULL)? | 탈퇴해도 측정 기록은 사람 번호만 비워 남김(11/20, 전에는 CASCADE) |
 | `connection_id` | → lms_connections (SET NULL)? | 연동을 지워도 측정 기록은 남김 |
 | `started_at` | TIMESTAMPTZ | 시작(기본 현재) |
 | `finished_at` | TIMESTAMPTZ? | 종료 |
@@ -581,7 +593,7 @@ erDiagram
 
 | 컬럼 | 타입 | 의미 |
 |---|---|---|
-| `user_id` | → users (CASCADE) | |
+| `user_id` | → users (SET NULL)? | 탈퇴해도 측정 기록은 사람 번호만 비워 남김(11/20, 전에는 CASCADE) |
 | `file_id` | → files (SET NULL)? | 파일을 지워도 측정 기록은 남김 |
 | `suggested_course_id` | → courses (SET NULL)? | 시스템이 제안한 과목 |
 | `suggested_week` | INTEGER? | 제안한 주차(시점) |
@@ -597,7 +609,7 @@ erDiagram
 
 | 컬럼 | 타입 | 의미 |
 |---|---|---|
-| `user_id` | → users (CASCADE) | 검색어는 개인 정보이므로 탈퇴 시 함께 삭제 |
+| `user_id` | → users (SET NULL)? | 탈퇴하면 사람 번호를 비워 남김(11/20, 전에는 CASCADE로 행째 지움). 검색어는 개인 정보라 탈퇴 함수가 `query`를 빈 글자로, `filters`를 빈 값으로 바꾼다 |
 | `session_key` | VARCHAR(64)? | 같은 과제(찾기 시도) 안에서 검색어를 여러 번 바꾼 경우 묶는 키(프론트가 생성) |
 | `query` | VARCHAR(500) | 검색어 |
 | `filters` | JSON (dict) | 학기·과목 필터 등 |
@@ -632,6 +644,10 @@ erDiagram
 | `user_id` | → users (SET NULL)? | |
 | `name` | VARCHAR(100) | 예: `artifact.created`, `course.opened` |
 | `props` | JSON (dict) | 부가 정보. 개인정보·비밀값 금지 |
+
+11/20부터 쓰는 이름(계정 관리, `docs/privacy.md`): `privacy.agreed`(개인정보 안내 동의, props `version`), `auth.password_changed`,
+`auth.password_reset`(재설정 코드로 바꿈), `auth.reset_code_issued`(관리자가 코드를 발급. `user_id`도 이메일도 넣지 않음, props `hours`),
+`account.eclass_data_deleted`(eClass 데이터만 지움, props `courses`·`files`), `account.deleted`(탈퇴. `user_id` NULL, props `cohort`·`files`).
 
 11/19부터 쓰는 이름: `blob.token_issued`(Blob 업로드 토큰 발급 한 번. 사용자별 시간당 발급 상한을 센다, 4.3절. 11/20부터 props `max_bytes`(토큰이 올릴 수 있는
 최대 바이트 수)와, 고유 경로 꼴이면 `path_hash`(경로 SHA-256 앞 16자. 경로·파일 이름은 남기지 않음, 경로에 무작위 부분이 있어 되돌릴 수 없음).

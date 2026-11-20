@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test'
 
 // 시험 계정 로그인(없으면 가입 코드로 가입). 필요한 환경변수: E2E_EMAIL, E2E_PASSWORD,
 // E2E_SIGNUP_CODE(계정이 없을 때만 씀). 값은 출력하지 않는다.
+// 11/20 6번 묶음: 가입할 때 개인정보 처리 안내 동의(필수), 아직 동의하지 않은 계정은 로그인 뒤 동의 화면이 막으므로 동의한다.
 
 const email = process.env.E2E_EMAIL ?? ''
 const password = process.env.E2E_PASSWORD ?? ''
@@ -17,7 +18,12 @@ export async function signIn(page: Page) {
 
   const home = page.getByRole('region', { name: '자료 올리기' })
   const failed = page.getByText('이메일이나 비밀번호가 맞지 않습니다')
-  await expect(home.or(failed)).toBeVisible()
+  const gate = page.getByRole('button', { name: '동의하고 계속' })
+  await expect(home.or(failed).or(gate)).toBeVisible()
+  if (await gate.isVisible()) {
+    await gate.click()
+    await expect(home).toBeVisible()
+  }
   if (await home.isVisible()) return
 
   // 계정이 없으면 가입(스테이징 DB를 새로 만든 직후 한 번)
@@ -27,6 +33,7 @@ export async function signIn(page: Page) {
   await page.getByLabel('이메일').fill(email)
   await page.getByLabel('비밀번호').fill(password)
   await page.getByLabel('가입 코드').fill(signupCode)
+  await page.getByRole('checkbox', { name: /개인정보 처리 안내/ }).check()
   await page.getByRole('button', { name: '가입하고 시작하기' }).click()
   await expect(home).toBeVisible()
 }
