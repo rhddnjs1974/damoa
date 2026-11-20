@@ -29,6 +29,7 @@ import DraftSwitch from '../drafts/DraftSwitch.tsx'
 import { useDraft } from '../drafts/drafts.ts'
 import QuizOneByOne from '../drafts/QuizOneByOne.tsx'
 import VocabStudy from '../drafts/VocabStudy.tsx'
+import { CompareSideBySide, FlowDiagram, MindDiagram, SummaryOutline } from '../drafts/ToolViewDrafts.tsx'
 
 const TOOL_LABEL: Record<string, string> = {
   vocab: '플래시 단어장',
@@ -234,7 +235,11 @@ function VocabView({ data, editing, save, onAttempt }: { data: VocabData; editin
 
 const STEP_KIND: Record<FlowData['steps'][number]['kind'], string> = { start: '시작', process: '처리', decision: '판단', end: '끝' }
 
+// 회의 시안(8번 묶음)에서 보기 시안이 항목별 근거·틀림 표시를 그대로 쓰게 넘긴다
+const itemCheck = (k: string) => <ItemCheck k={k} />
+
 function FlowView({ data, editing, save }: { data: FlowData; editing: boolean; save: SaveData }) {
+  const look = useDraft('tool-visual')
   const [rows, setRows] = useState(data.steps)
   if (editing) {
     return (
@@ -266,7 +271,7 @@ function FlowView({ data, editing, save }: { data: FlowData; editing: boolean; s
       </div>
     )
   }
-  return (
+  const list = (
     <ol className="flow" aria-label="순서도">
       {data.steps.map((s, i) => (
         <li key={i} className={`flow-step flow-${s.kind}`}>
@@ -288,6 +293,7 @@ function FlowView({ data, editing, save }: { data: FlowData; editing: boolean; s
       ))}
     </ol>
   )
+  return look === 'diagram' ? <FlowDiagram data={data}>{list}</FlowDiagram> : list
 }
 
 function MindBranch({ nodes, parent, seen }: { nodes: MindData['nodes']; parent: number; seen: Set<number> }) {
@@ -322,6 +328,7 @@ function descendants(rows: MindData['nodes'], id: number): Set<number> {
 }
 
 function MindView({ data, editing, save }: { data: MindData; editing: boolean; save: SaveData }) {
+  const look = useDraft('tool-visual')
   const [rows, setRows] = useState(data.nodes)
   if (editing) {
     return (
@@ -358,17 +365,19 @@ function MindView({ data, editing, save }: { data: MindData; editing: boolean; s
   // 가운데에서 닿지 않는 노드(예전 저장분)는 가운데 아래에 보인다(말없이 사라지지 않게)
   const reach = descendants(data.nodes, 0)
   const shown = data.nodes.map((n) => (reach.has(n.id) ? n : { ...n, parent: 0 }))
-  return (
+  const list = (
     <div className="mind" aria-label="마인드맵">
       <span className="mind-root">{data.title}</span>
       <MindBranch nodes={shown} parent={0} seen={new Set()} />
     </div>
   )
+  return look === 'diagram' ? <MindDiagram data={data}>{list}</MindDiagram> : list
 }
 
 // ---------------- 요약본 ----------------
 
 function SummaryView({ data, editing, save, onPrint }: { data: SummaryData; editing: boolean; save: SaveData; onPrint: () => void }) {
+  const look = useDraft('tool-summary')
   const [rows, setRows] = useState(data.sections.map((s) => ({ heading: s.heading, text: s.points.join('\n') })))
   // 손대지 않은 주제는 처음 그대로 보낸다(앞뒤 공백·빈 줄 정리 때문에 '바뀜'으로 세지 않게)
   const toSection = (r: { heading: string; text: string }, i: number) => {
@@ -398,6 +407,7 @@ function SummaryView({ data, editing, save, onPrint }: { data: SummaryData; edit
       </div>
     )
   }
+  if (look === 'outline') return <SummaryOutline data={data} check={itemCheck} onPrint={onPrint} />
   return (
     <article className="summary">
       {data.sections.map((s, i) => (
@@ -537,7 +547,9 @@ function QuizView({ data, editing, save, onAttempt }: { data: QuizData; editing:
 
 // ---------------- 교차분석 ----------------
 
-function CompareView({ data }: { data: CompareData }) {
+function CompareView({ data, lectures, notes }: { data: CompareData; lectures: string[]; notes: string[] }) {
+  const look = useDraft('tool-compare')
+  if (look === 'sidebyside') return <CompareSideBySide data={data} check={itemCheck} lectures={lectures} notes={notes} />
   return (
     <div className="compare-ai">
       <section>
@@ -644,6 +656,9 @@ function ArtifactView({ a }: { a: ArtifactItem }) {
     <div className="page artifact-page">
       {tool === 'vocab' && <DraftSwitch draftKey="tool-vocab" />}
       {tool === 'quiz' && <DraftSwitch draftKey="tool-quiz" />}
+      {(tool === 'flowchart' || tool === 'mindmap') && <DraftSwitch draftKey="tool-visual" />}
+      {tool === 'summary' && <DraftSwitch draftKey="tool-summary" />}
+      {tool === 'compare' && <DraftSwitch draftKey="tool-compare" />}
       <nav className="crumbs no-print" aria-label="위치">
         <Link to={`/tools/${MENU_OF[tool] ?? 'vocab'}`}>{TOOL_LABEL[tool] ?? tool}</Link>
         {a.course_id && (
@@ -746,7 +761,13 @@ function ArtifactView({ a }: { a: ArtifactItem }) {
           {tool === 'summary' && <SummaryView key={version} data={data as SummaryData} editing={editing} save={saveData} onPrint={() => startPrint('all')} />}
           {tool === 'quiz' && quizOneByOne && <QuizOneByOne key={version} data={data as QuizData} check={(k) => <ItemCheck k={k} />} onAttempt={onAttempt} />}
           {tool === 'quiz' && !quizOneByOne && <QuizView key={version} data={data as QuizData} editing={editing} save={saveData} onAttempt={onAttempt} />}
-          {tool === 'compare' && <CompareView data={data as CompareData} />}
+          {tool === 'compare' && (
+            <CompareView
+              data={data as CompareData}
+              lectures={a.content.sources?.map((s) => s.title) ?? []}
+              notes={a.content.note_sources?.map((s) => s.title) ?? []}
+            />
+          )}
         </section>
       </ReviewContext.Provider>
       {a.attempts.length > 0 && (
