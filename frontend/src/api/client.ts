@@ -637,30 +637,52 @@ export function getConfig(): Promise<ClientConfig> {
 // 배포 서버: Vercel 함수는 요청 하나에 4.5MB까지만 받으므로, 파일을 Vercel Blob(비공개)에 바로 올리고
 // 서버에는 올라간 경로만 알린다. 경로는 u/<내 id>/ 아래(업로드 토큰 /api/blob-upload와 등록이 같은 규칙으로 확인)
 // Vercel Blob 직접 올리기. 라이브러리 오류는 영어라('Vercel Blob: ...') 한국어 안내로 바꾸고 원래 오류는 cause에 둔다
+// Blob 경로: u/<내 id>/<파일마다 새 32자리 16진수>/<이름>(11/20 재검토 4번). 서버는 이 꼴만 토큰을 준다. 경로가 파일마다
+// 고유하고 무작위 꼬리·덮어쓰기가 없어 토큰 하나에 실물 하나이고, 서버가 그 경로가 등록됐는지로 '아직 등록 안 된 양'을 센다
+export function blobPath(userId: string, name: string): string {
+  const id = crypto.randomUUID().replace(/-/g, '')
+  return `u/${userId}/${id}/${name}`
+}
+
 async function putBlob(pathname: string, file: File, multipart: boolean): Promise<{ pathname: string }> {
   try {
-    const { upload } = await import('@vercel/blob/client')
-    return await upload(pathname, file, {
+    const { put } = await import('@vercel/blob/client')
+    // 업로드 토큰은 라이브러리의 upload() 대신 여기서 직접 받는다(11/20 재검토 5번). upload()는 토큰 요청이
+    // 실패하면 응답 본문을 읽지 않고 상태도 버린 채 영어 BlobError('Failed to retrieve the client token')만 던진다
+    // (@vercel/blob 2.8.2 dist/client.js retrieveClientToken). 그래서 서버의 429(한 시간 상한)·413(저장 공간)·401 안내가
+    // 화면에 닿지 않았다. fetchJson으로 받으면 서버가 준 상태와 한국어 문구가 ApiError에 그대로 남는다.
+    // 요청 본문과 응답은 upload()가 보내던 것과 같다(type, payload{pathname, clientPayload, multipart} → clientToken)
+    const { clientToken } = await fetchJson<{ clientToken: string }>(
+      '/api/blob-upload',
+      jsonInit('POST', {
+        type: 'blob.generate-client-token',
+        payload: { pathname, clientPayload: JSON.stringify({ size: file.size }), multipart }, // 크기는 토큰 최대 크기와 남은 칸 계산에 쓴다
+      }),
+    )
+    // 토큰을 넣은 put()은 upload()와 같은 함수(createPutMethod)이고 토큰을 얻는 단계만 없다
+    return await put(pathname, file, {
       access: 'private',
-      handleUploadUrl: '/api/blob-upload',
+      token: clientToken,
       multipart,
       contentType: file.type || undefined,
     })
   } catch (error) {
+    // 토큰 단계의 서버 거절과 연결 실패는 fetchJson이 이미 한국어 ApiError로 바꿔 두었으므로 그대로 올린다
     if (isAbort(error) || error instanceof ApiError) throw error
     // 라이브러리는 연결 문제를 fetch의 TypeError 그대로 던진다(onLine은 와이파이가 흔들려도 true로 남는 일이 많음)
     const offline = (typeof navigator !== 'undefined' && navigator.onLine === false) || error instanceof TypeError
     if (!offline && !isStaleBundle(error)) {
-      // 업로드 토큰 거절(저장 공간 다 참)이나 남은 칸보다 큰 파일도 라이브러리는 영어 오류로 바꾼다(11/19 검토 4번).
+      // 토큰을 받은 뒤 남은 칸보다 큰 파일(토큰에 적힌 최대 크기 초과)도 라이브러리는 영어 오류로 바꾼다(11/19 검토 4번).
       // 용량을 다시 읽어 넘쳤으면 서버와 같은 한국어 안내를 낸다(미리 확인을 같이 통과한 동시 올리기도 여기서 걸린다)
       const full = await storageFullAfterFailure(file.size)
       if (full) throw new ApiError(413, full, '/api/blob-upload', { cause: error })
     }
+    // 여기까지 오면 토큰은 받았으므로(로그인은 살아 있음) 로그인 확인을 권하지 않는다(11/20 재검토 5번)
     const message = isStaleBundle(error)
       ? STALE_BUNDLE_MESSAGE
       : offline
         ? OFFLINE_MESSAGE
-        : `'${file.name}'을(를) 파일 저장소에 올리지 못했습니다. 로그인 상태를 확인하고 잠시 뒤에 다시 시도해 주세요`
+        : `'${file.name}'을(를) 파일 저장소에 올리지 못했습니다. 잠시 뒤에 다시 시도해 주세요`
     throw new ApiError(0, message, '/api/blob-upload', { cause: error })
   }
 }
@@ -681,10 +703,13 @@ export async function uploadViaBlob(
   target?: string | UploadTarget,
 ): Promise<{ results: UploadResult[] }> {
   await checkStorageRoom(files.map(({ file }) => file.size)) // 1인 저장 상한(11/19 결정 11)
+  // 묶음(최대 30개)을 다 올린 뒤에 한 번에 등록한다. 도중에 한 파일이 실패하면(토큰 429·413, 연결 끊김) 그 오류를
+  // 그대로 올리고 등록은 부르지 않는다. 이 묶음에서 앞서 올라간 실물은 등록되지 않은 채 남지만 용량에 잡히지 않고,
+  // 서버의 고아 실물 정리(sweep_orphan_blobs)가 지운다(11/20 재검토 5번)
   const items = []
   for (const { file, path, placement } of files) {
     const safe = file.name.replace(/[^\w.\-가-힣]/g, '_').slice(-120) || 'file'
-    const blob = await putBlob(`u/${userId}/${safe}`, file, file.size > 8 * 1024 * 1024)
+    const blob = await putBlob(blobPath(userId, safe), file, file.size > 8 * 1024 * 1024)
     items.push({
       pathname: blob.pathname,
       filename: file.name,
@@ -843,7 +868,7 @@ export async function uploadEvidence(itemId: string, file: File, mode: 'blob' | 
   if (mode === 'blob') {
     await checkStorageRoom([file.size]) // 1인 저장 상한(11/19 결정 11, 검토 4번: 증빙도 내 용량에 든다)
     const safe = file.name.replace(/[^\w.\-가-힣]/g, '_').slice(-120) || 'file'
-    const blob = await putBlob(`u/${userId}/evidence-${safe}`, file, false)
+    const blob = await putBlob(blobPath(userId, `evidence-${safe}`), file, false)
     return fetchJson(
       `/api/profile-items/${itemId}/evidence/register`,
       jsonInit('POST', { pathname: blob.pathname, filename: file.name, content_type: file.type || null }),
@@ -1300,7 +1325,7 @@ export async function uploadProfilePhoto(file: File, mode: 'blob' | 'direct', us
   if (mode === 'blob') {
     await checkStorageRoom([file.size]) // 1인 저장 상한(11/19 결정 11, 검토 4번: 수상 사진도 내 용량에 든다)
     const safe = file.name.replace(/[^\w.\-가-힣]/g, '_').slice(-120) || 'photo.jpg'
-    const blob = await putBlob(`u/${userId}/photo-${safe}`, file, false)
+    const blob = await putBlob(blobPath(userId, `photo-${safe}`), file, false)
     return fetchJson('/api/profile-photos/register', jsonInit('POST', { pathname: blob.pathname, filename: file.name }))
   }
   const form = new FormData()

@@ -2,7 +2,7 @@
 
 - POST   /api/auth/signup   가입(가입 코드 필요) 후 바로 로그인
 - POST   /api/auth/login    로그인. 쿠키(damoa_session)를 심는다
-- POST   /api/auth/logout   쿠키를 지운다
+- POST   /api/auth/logout   쿠키를 지우고 이 출처의 브라우저 캐시도 지운다(Clear-Site-Data, 11/20 재검토 2번)
 - GET    /api/auth/me       로그인한 사용자와 eClass 연결 상태(활동 기록은 로그인한 요청마다 하루 한 번, deps.get_current_user)
 - PUT    /api/auth/analytics 사용 통계(Amplitude) 보내기 동의·철회(11/16 결정: 기본 꺼짐)
 - PUT    /api/lms/token     내 eClass 액세스 토큰 저장(eClass에 한 번 물어 확인한 뒤 암호문으로)
@@ -216,7 +216,13 @@ def login_route(
 def logout_route(
     request: Request, response: Response, session: Session = Depends(get_session), secret: str = Depends(get_secret)
 ) -> Response:
-    """쿠키를 지우고, 로그인돼 있었으면 세션 세대를 올려 이 사용자의 다른 쿠키(복사된 것 포함)도 무효로 한다."""
+    """쿠키를 지우고, 로그인돼 있었으면 세션 세대를 올려 이 사용자의 다른 쿠키(복사된 것 포함)도 무효로 한다.
+
+    Clear-Site-Data: "cache"로 이 출처의 브라우저 HTTP 캐시도 지운다(11/20 재검토 2번). 원본 열기 응답은 no-cache라 일반
+    이동에서는 매번 서버에 묻지만, 뒤로·앞으로 이동과 닫은 탭 다시 열기는 브라우저가 묻지 않고 캐시를 그대로 쓴다. 공용 PC에서
+    로그아웃한 뒤 다음 사람이 닫은 탭을 다시 열어 앞사람의 원본을 보지 못하게 한다. 화면 번들도 같은 출처라 함께 지워져
+    로그아웃 뒤 첫 화면은 번들을 다시 받는다(로그아웃 한 번에 한 번).
+    """
     try:
         user = get_current_user(request, session, secret)
     except HTTPException:
@@ -225,6 +231,7 @@ def logout_route(
         user.session_epoch = (user.session_epoch or 0) + 1
         session.commit()
     response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="lax", secure=settings.is_production)
+    response.headers["Clear-Site-Data"] = '"cache"'
     response.status_code = status.HTTP_204_NO_CONTENT
     return response
 

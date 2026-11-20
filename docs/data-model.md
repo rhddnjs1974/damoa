@@ -392,7 +392,11 @@ erDiagram
   실패해도 행은 지운 채로 두고 `event_logs`에 `file.deleted`(`files`, `old_versions`, `bytes`, `blob_failed`, `local_failed`)를 남긴다.
   내 PC 저장은 실물 키에 사용자 구분이 없어, 지우는 사이 다른 요청이 같은 내용을 올리면 그 요청은 실물이 있다고 보고 쓰지 않는다
   (11/19 검토 6번). 그래서 실물을 지우기 직전에 `files` 쓰기 잠금을 잡고(SQLite는 쓰기 문장, PostgreSQL은 `LOCK TABLE files IN SHARE MODE`)
-  같은 키를 쓰는 행이 생겼는지 다시 본 뒤 지운다. 운영(Blob)은 올릴 때마다 경로에 무작위 꼬리가 붙어 실물을 나눠 쓰지 않으므로 해당 없다.
+  같은 키를 쓰는 행이 생겼는지 다시 본 뒤 지운다. 올리는 쪽은 실물을 쓴 뒤 행을 넣는데, 쓴 뒤 행을 넣기 전에 지우는 쪽이 잠금을 먼저
+  잡으면 실물이 지워지고 행만 남았다(11/20 재검토 1번). 그래서 올리는 쪽(내 자료·증빙·수상 사진)은 행을 넣은 뒤(flush) 실물이 있는지
+  다시 보고 없으면 다시 쓴다(`uploads.ensure_local_blob`). 행 INSERT는 지우는 쪽 잠금과 부딪히므로(SQLite는 RESERVED 잠금을 한 연결만
+  가짐, PostgreSQL은 INSERT의 ROW EXCLUSIVE와 SHARE가 서로 막음) flush가 끝난 때는 지우는 쪽이 이미 끝났거나(그러면 다시 씀) 올리는 쪽이
+  commit할 때까지 기다린 뒤 그 행을 보고 지우지 않는다. 운영(Blob)은 올릴 때마다 경로가 달라 실물을 나눠 쓰지 않으므로 해당 없다.
 - `GET /api/storage`: 내가 쓴 용량, 상한, 실물 있는 내 파일 큰 순 20개(과목, 올린 날, 옛 판인지, 함께 지워질 옛 판 수, 쓰임). 설정 화면 '내가 쓴 용량'이 쓴다.
   쓰임(`uses`, 11/19 검토 1번)은 수상 사진·증빙 파일(`origin=PROFILE_EVIDENCE`)에만 붙는다: `award_photo`(그 파일을 `photo_file_id`로 가리키는
   수상의 이름), `evidence`(`evidence_file_id`로 가리키는 항목의 이름), 어디에도 붙지 않은 사진(사진 바꾸기로 밀려난 옛 사진 등)은
@@ -402,9 +406,14 @@ erDiagram
 - Blob 고아 실물(11/19 검토 2번): 배포 서버는 브라우저가 Blob에 먼저 올리고 등록하므로, 등록하지 않은 실물은 `files` 행이 없어 용량에도
   안 잡히고 지울 길도 없다. 그래서 (1) 등록을 거절하는 모든 경로(`/api/files/register`, `/api/profile-photos/register`,
   `/api/profile-items/{id}/evidence/register`의 상한·크기·형식·촬영 정보·읽기 실패·과목/날짜 오류·없는 항목)가 받은 내 경로의 실물을 지운다.
-  남의 경로(`u/<내 id>/` 밖)는 거절만 하고 지우지 않는다. (2) 업로드 토큰(`/api/blob-upload`)은 사용자마다 한 시간에 300개까지
-  (`BLOB_TOKENS_PER_HOUR`). 발급마다 `event_logs`에 `blob.token_issued`(props 없음)를 남겨 센다(여러 함수 인스턴스가 함께 보도록 DB에 둠).
-  (3) 하루 1회 작업이 `u/` 아래 Blob 목록을 읽어, 올린 지 하루가 지났고 어느 `files.storage_key`(`blob:<경로>`)도 가리키지 않는 실물을 지운다
+  남의 경로(`u/<내 id>/` 밖)는 거절만 하고 지우지 않는다. 내 경로라도 이미 어느 `files.storage_key`가 쓰면 지우지 않는다(11/20 재검토 6번:
+  등록한 수상 사진 경로를 없는 항목의 증빙으로 보내면 404와 함께 사진 실물이 사라졌다). (2) 업로드 토큰(`/api/blob-upload`)은 사용자마다
+  한 시간에 300개까지(`BLOB_TOKENS_PER_HOUR`). 발급마다 `event_logs`에 `blob.token_issued`를 남겨 센다(여러 함수 인스턴스가 함께 보도록
+  DB에 둠). 토큰은 15분만 유효하고 고유 경로 꼴(`u/<내 id>/<32자리 16진수>/<이름>`)에만 준다(토큰 하나에 실물 하나). 받았지만 아직
+  등록되지 않은 양을 쓴 양에 더해 남은 칸을 셈한다. 끝난 토큰의 경로가 등록됐거나, 실물이 없거나, 2시간 지난 고아로 지웠으면 기록 props에
+  `settled`를 단다(11/20 재검토 4번, 셈하는 규칙은 `docs/deployment.md` 설정 절). props에는 경로·이름이 없다(`max_bytes`, `path_hash`
+  16자, `settled`).
+  (3) 하루 1회 작업이 `u/` 아래 Blob 목록을 읽어, 올린 지 2시간이 지났고(11/20 재검토 4번에서 하루에서 줄임) 어느 `files.storage_key`(`blob:<경로>`)도 가리키지 않는 실물을 지운다
   (`app/api/files.py`의 `sweep_orphan_blobs`). 탈퇴한 사용자 경로에 남은 실물도 함께 걸린다.
 
 **file_texts** (11/14 추가): 파일에서 뽑은 본문 글자. 파일당 한 행(`file_id` 유니크, 파일을 지우면 같이 지움). `method`(pdf, pptx, docx, hwpx, hwp, text, none. hwp는 11/19부터), `text`(최대 20만 자), `char_count`, `truncated`, `error`(예외 종류만). files 목록을 읽을 때 큰 본문이 함께 읽히지 않도록 files와 나눴다. 자동 분류의 내용 유사도가 쓰고, 나중에 검색(M3)과 산출물 도구가 쓴다. 11/15부터 eClass 제출물(`origin=LMS_SUBMISSION`) 중 글자를 뽑을 수 있는 파일도 동기화가 본문만 받아 여기에 둔다(실물은 저장하지 않으므로 `storage_key`는 비어 있다). 11/16 `sketch`(JSON, 정수 목록): 유사 파일 찾기용 bottom-k 스케치. NULL은 아직 비교하지 않음, 빈 목록은 본문이 짧아 쓰지 않음(`docs/similar-files.md`).
@@ -624,7 +633,9 @@ erDiagram
 | `name` | VARCHAR(100) | 예: `artifact.created`, `course.opened` |
 | `props` | JSON (dict) | 부가 정보. 개인정보·비밀값 금지 |
 
-11/19부터 쓰는 이름: `blob.token_issued`(Blob 업로드 토큰 발급 한 번. props 없음. 사용자별 시간당 발급 상한을 센다, 4.3절).
+11/19부터 쓰는 이름: `blob.token_issued`(Blob 업로드 토큰 발급 한 번. 사용자별 시간당 발급 상한을 센다, 4.3절. 11/20부터 props `max_bytes`(토큰이 올릴 수 있는
+최대 바이트 수)와, 고유 경로 꼴이면 `path_hash`(경로 SHA-256 앞 16자. 경로·파일 이름은 남기지 않음, 경로에 무작위 부분이 있어 되돌릴 수 없음).
+아직 등록되지 않은 양을 셀 때 쓴다).
 
 11/16부터 쓰는 이름: `reuse.open`(지난 학기 과목·파일을 엶. 자료 재사용률의 바탕, `docs/timeline.md`), `portfolio.project_created`·`portfolio.profile_item_created`·`portfolio.public_enabled`·`portfolio.public_view`(`docs/portfolio.md`). `portfolio.public_view`는 방문자가 연 것이라 `user_id`가 NULL이다(M4 활동 사용자에 세지 않음).
 

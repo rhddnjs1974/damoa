@@ -27,7 +27,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_storage_dir
-from app.api.files import FileOut, _own_blob_path, file_out
+from app.api.files import FileOut, _own_blob_path, file_out, remove_unused_blobs
 from app.db import get_session
 from app.domain.models import (
     Assignment,
@@ -68,9 +68,9 @@ from app.domain.services.portfolio import (
 )
 from app.domain.services.profile_photos import MAX_PHOTO_BYTES, PhotoError, clean_photo
 from app.domain.services.timeline import term_label
-from app.domain.services.uploads import MAX_UPLOAD_BYTES, _storage_key, _write_blob, clean_filename
+from app.domain.services.uploads import MAX_UPLOAD_BYTES, _storage_key, _write_blob, clean_filename, ensure_local_blob
 from app.config import settings
-from app.domain.services.my_files import MyFileError, check_room
+from app.domain.services.my_files import MyFileError, check_room, unreferenced_keys
 from app.integrations.blob_store import BLOB_KEY_PREFIX, BlobReadError, blob_enabled, delete_blob, read_blob
 
 router = APIRouter(tags=["portfolio"])
@@ -642,16 +642,16 @@ def delete_item(item_id: uuid.UUID, session: Session = Depends(get_session), use
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-def _room_for(session: Session, user: User, incoming: int, blob_key: str | None = None) -> None:
-    """1인 저장 상한(결정 11). 증빙·수상 사진도 내 파일 용량에 든다. 넘으면 이미 올라간 Blob 실물은 지우고 413."""
+def _room_for(session: Session, user: User, incoming: int) -> None:
+    """1인 저장 상한(결정 11). 증빙·수상 사진도 내 파일 용량에 든다. 넘으면 413.
+
+    Blob 실물은 여기서 지우지 않는다(11/20 재검토 6번). 예전에는 413을 낼 때 확인 없이 지워, 이미 등록한 내 파일의 경로로
+    다시 등록하면 그 파일의 실물이 사라졌다. Blob 등록 경로(register_evidence, register_photo)는 모두 거절을 받아
+    _drop_rejected_blob으로 어느 행도 쓰지 않는 실물만 지운다.
+    """
     try:
         check_room(session, user.id, incoming, int(settings.STORAGE_LIMIT_BYTES))
     except MyFileError as exc:
-        if blob_key and blob_key.startswith(BLOB_KEY_PREFIX):
-            try:
-                delete_blob([blob_key[len(BLOB_KEY_PREFIX):]])
-            except BlobReadError:
-                pass  # 실물 정리는 실패해도 거절은 그대로
         raise HTTPException(status_code=exc.status, detail={"message": exc.message}) from None
 
 
@@ -660,9 +660,10 @@ def _save_evidence(session: Session, user: User, item: ProfileItem, filename: st
     if len(data) > MAX_EVIDENCE_BYTES:
         raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                             detail={"message": f"증빙 파일은 {MAX_EVIDENCE_BYTES // (1024 * 1024)}MB까지 올릴 수 있습니다"})
-    _room_for(session, user, len(data), key)
+    _room_for(session, user, len(data))
     name = clean_filename(filename)
     sha = hashlib.sha256(data).hexdigest()
+    local = key is None
     if key is None:
         key = _storage_key(sha, name)
         _write_blob(storage_dir, key, data)
@@ -672,6 +673,9 @@ def _save_evidence(session: Session, user: User, item: ProfileItem, filename: st
     )
     session.add(file)
     session.flush()
+    if local:
+        # 행을 넣어 files 쓰기 잠금과 순서가 정해진 뒤 실물을 다시 본다(11/20 재검토 1번, uploads.ensure_local_blob 설명)
+        ensure_local_blob(storage_dir, key, data)
     item.evidence_file_id = file.id
     session.commit()
     return _item_out(session, item)
@@ -715,17 +719,18 @@ def register_evidence(
         return _save_evidence(session, user, item, body.filename, body.content_type, data, BLOB_KEY_PREFIX + body.pathname,
                               storage_dir)
     except HTTPException:
-        _drop_rejected_blob(body.pathname)
+        _drop_rejected_blob(session, body.pathname)
         raise
 
 
-def _drop_rejected_blob(pathname: str) -> None:
+def _drop_rejected_blob(session: Session, pathname: str) -> None:
     """등록을 거절하면 받은 Blob 실물을 지운다(11/19 검토 2번: 등록되지 않은 실물은 용량에도 안 잡히고 지울 길도 없음).
-    경로가 u/<내 id>/ 아래인지 확인한 뒤에만 부른다. 지우기에 실패해도 거절은 그대로 내고, 남은 것은 하루 1회 정리가 지운다."""
-    try:
-        delete_blob([pathname])
-    except BlobReadError:
-        pass
+
+    경로가 u/<내 id>/ 아래인지 확인한 뒤에만 부른다. 그 경로를 이미 어느 files 행이 쓰면 지우지 않는다(11/20 재검토 6번:
+    등록한 수상 사진 경로를 없는 항목의 증빙으로 다시 보내면 404와 함께 사진 실물이 사라졌다). 확인하지 못하면 지우지 않고
+    정리 작업에 맡긴다. 지우기에 실패해도 거절은 그대로 내고, 남은 것은 하루 1회 정리가 지운다."""
+    session.rollback()  # 거절 도중 남은 바뀐 내용은 버리고 DB를 새로 본다
+    remove_unused_blobs(session, [pathname], reason="register_rejected")  # 잠금 아래에서 확인(11/20 재검토 4번 검증 3)
 
 
 @router.delete("/profile-items/{item_id}/evidence", response_model=ProfileItemOut)
@@ -766,15 +771,19 @@ def _photo_name(filename: str, ext: str) -> str:
     return f"{stem[:200]}{ext}"
 
 
-def _new_photo(session: Session, user: User, name: str, content_type: str, data: bytes, key: str) -> PhotoOut:
+def _new_photo(session: Session, user: User, name: str, content_type: str, data: bytes, key: str,
+               storage_dir: Any = None) -> PhotoOut:
     """증빙 파일과 같은 방식으로 files에 넣는다(origin=PROFILE_EVIDENCE, 과목 없음). 그래서 내 자료 목록·과목·검색·
-    유사 파일 정리함·자동 분류에 나오지 않는다(그 목록들은 USER_UPLOAD·eClass 제출물·과목으로 고른다)."""
+    유사 파일 정리함·자동 분류에 나오지 않는다(그 목록들은 USER_UPLOAD·eClass 제출물·과목으로 고른다).
+    storage_dir: 내 PC 저장일 때만. 행을 넣은 뒤 실물을 다시 본다(11/20 재검토 1번, uploads.ensure_local_blob 설명)."""
     file = File(
         user_id=user.id, origin=FileOrigin.PROFILE_EVIDENCE, source=Source.MANUAL, filename=name,
         content_type=content_type, size_bytes=len(data), storage_key=key, sha256=hashlib.sha256(data).hexdigest(),
     )
     session.add(file)
     session.flush()
+    if storage_dir is not None:
+        ensure_local_blob(storage_dir, key, data)
     log_event(session, "portfolio.photo_uploaded", user_id=user.id, props={"type": content_type, "bytes": len(data)})
     session.commit()
     return _photo_out(file)
@@ -800,7 +809,7 @@ def upload_photo(
     _room_for(session, user, len(clean))
     key = _storage_key(hashlib.sha256(clean).hexdigest(), name)
     _write_blob(storage_dir, key, clean)
-    return _new_photo(session, user, name, kind.content_type, clean, key)
+    return _new_photo(session, user, name, kind.content_type, clean, key, storage_dir)
 
 
 class PhotoRegister(BaseModel):
@@ -831,11 +840,11 @@ def register_photo(
             raise _photo_error(exc) from None
         if clean != data:
             raise _bad("사진에 위치 등 촬영 정보가 남아 있습니다. 화면을 새로고침한 뒤 다시 올려 주세요")
-        _room_for(session, user, len(data), BLOB_KEY_PREFIX + body.pathname)
+        _room_for(session, user, len(data))
         return _new_photo(session, user, _photo_name(body.filename, kind.ext), kind.content_type, data,
                           BLOB_KEY_PREFIX + body.pathname)
     except HTTPException:
-        _drop_rejected_blob(body.pathname)  # 촬영 정보·크기·형식·상한 거절 모두(상한은 _room_for가 이미 지웠어도 다시 지워도 됨)
+        _drop_rejected_blob(session, body.pathname)  # 촬영 정보·크기·형식·상한 거절 모두(이미 등록된 경로면 남김)
         raise
 
 

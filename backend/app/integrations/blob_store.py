@@ -9,6 +9,11 @@
   (그 SDK는 Node 전용이라 백엔드에서 직접 만든다. 11/15 검토에서 Services 구성은 frontend/api 함수를 빌드하지
   않는다는 것을 찾음). 형식: "vercel_blob_client_<저장소 id>_" + base64("<서명 hex>.<설정 base64>"),
   서명 = HMAC-SHA256(키=BLOB_READ_WRITE_TOKEN, 내용=설정 base64).
+  토큰의 pathname과 브라우저가 실제로 올리는 경로가 다르면 Blob 서버가 거절한다(@vercel/blob 2.8.2 dist
+  chunk-XKVPKJPO.js의 client_token_pathname_mismatch, "does not match the token payload"). 그래서 경로는 브라우저가
+  정하고 서버는 확인만 한다. random_suffix=False(무작위 꼬리 없음)와 allowOverwrite=False를 함께 주면 같은 경로에 실물이
+  이미 있을 때 두 번째 올리기가 거절되므로(같은 라이브러리 index.d.ts의 allowOverwrite 설명) 토큰 하나로 실물 하나만
+  만들 수 있다(11/20 재검토 4번).
 - delete_blob: 사용자가 내 파일을 지울 때, 등록을 거절할 때 실물을 지운다(11/19 결정 11). 실패하면 BlobReadError(호출하는
   쪽이 기록만 하고 넘어감).
 - list_blobs: 고아 실물 정리(하루 1회 작업)가 저장소에 있는 실물 목록을 읽는다(경로, 크기, 올린 시각).
@@ -40,7 +45,10 @@ __all__ = [
 ]
 
 BLOB_KEY_PREFIX = "blob:"  # files.storage_key가 이것으로 시작하면 실물은 Vercel Blob에 있다
-CLIENT_TOKEN_SECONDS = 60 * 60
+# 업로드 토큰 유효 시간(11/20 재검토 4번: 1시간 → 15분, 정한 값). 무작위 꼬리를 붙이는 토큰은 유효한 동안 몇 번이고 다시 쓸 수
+# 있어 이 시간이 곧 한 토큰으로 실물을 늘릴 수 있는 시간이다. 50MB 파일을 느린 망(어림 1Mbps)에서 올려도 7분 남짓이라
+# 두 배쯤 여유를 두었다. 고아 정리의 최소 나이(my_files.ORPHAN_MIN_AGE)는 이것보다 길어야 한다
+CLIENT_TOKEN_SECONDS = 15 * 60
 
 
 class BlobReadError(Exception):
@@ -58,8 +66,12 @@ def blob_enabled() -> bool:
     return token.startswith("vercel_blob_rw_") and len(token.split("_")) >= 4
 
 
-def make_client_token(pathname: str, *, max_bytes: int, now: float | None = None) -> str:
-    """pathname 하나만 올릴 수 있는 1시간짜리 업로드 토큰(무작위 꼬리 붙임, 덮어쓰기 금지)."""
+def make_client_token(pathname: str, *, max_bytes: int, now: float | None = None, random_suffix: bool = True) -> str:
+    """pathname 하나만 올릴 수 있는 CLIENT_TOKEN_SECONDS짜리 업로드 토큰(덮어쓰기 금지).
+
+    random_suffix=True면 올릴 때마다 무작위 꼬리가 붙어 같은 토큰으로 실물을 여러 개 만들 수 있다(지금 화면의 경로 꼴).
+    False면 그 경로 그대로 올라가고 덮어쓰기 금지와 겹쳐 토큰 하나에 실물 하나다(11/20 재검토 4번, 고유 경로 꼴에만 씀).
+    """
     token = _rw_token()
     store_id = token.split("_")[3] if blob_enabled() else ""
     if not store_id:
@@ -67,7 +79,7 @@ def make_client_token(pathname: str, *, max_bytes: int, now: float | None = None
     valid_until = int(((now if now is not None else time.time()) + CLIENT_TOKEN_SECONDS) * 1000)
     options = {
         "maximumSizeInBytes": max_bytes,
-        "addRandomSuffix": True,
+        "addRandomSuffix": random_suffix,
         "allowOverwrite": False,
         "pathname": pathname,
         "validUntil": valid_until,

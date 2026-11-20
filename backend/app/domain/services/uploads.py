@@ -69,6 +69,7 @@ __all__ = [
     "UploadResult",
     "confirm_file",
     "correct_file",
+    "ensure_local_blob",
     "latest_event",
     "release_item_if_moved",
     "store_uploads",
@@ -144,8 +145,9 @@ def _storage_key(sha256: str, filename: str) -> str:
 
 
 def _write_blob(storage_dir: Path, key: str, data: bytes) -> None:
-    # 같은 키(같은 내용)가 이미 있어도 다시 쓴다. 파일 지우기(app/api/files.py _remove_local)가 '쓰는 행 없음'을 본 뒤
-    # 지우는 사이에 이 요청이 '있음'만 보고 넘어가면 새 행이 실물 없이 남기 때문이다(11/19 검토 6번)
+    # 같은 키(같은 내용)가 이미 있어도 다시 쓴다(11/19 검토 6번). 다만 이것만으로는 지우기와 겹칠 때를 다 막지 못한다:
+    # 여기서 쓴 뒤 행을 넣기 전에 파일 지우기(app/api/files.py _remove_local)가 잠금을 잡고 지울 수 있다. 그래서 행을 넣은 뒤
+    # ensure_local_blob으로 한 번 더 본다(11/20 재검토 1번)
     path = storage_dir / key
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + f".{uuid.uuid4().hex}.tmp")
@@ -157,6 +159,23 @@ def _write_blob(storage_dir: Path, key: str, data: bytes) -> None:
         tmp.unlink(missing_ok=True)
         if not path.exists():
             raise
+
+
+def ensure_local_blob(storage_dir: Path, key: str, data: bytes) -> None:
+    """내 PC 저장: 이 키를 쓰는 files 행을 flush한 뒤에 부른다. 실물이 없으면 다시 쓴다(11/20 재검토 1번).
+
+    내 PC 저장은 같은 내용을 사용자 구분 없이 실물 하나로 두므로, 지우는 요청 A(app/api/files.py _remove_local)와 올리는
+    요청 B가 같은 키를 두고 겹칠 수 있다. A는 files 쓰기 잠금을 잡은 채 '이 키를 쓰는 행이 없음'을 보고 지운 뒤 commit한다.
+    B의 행 INSERT(flush)는 그 잠금과 부딪혀 순서가 정해진다.
+    - SQLite: A의 쓰기 문장과 B의 INSERT는 둘 다 RESERVED 잠금이 있어야 하고, 한 번에 한 연결만 가진다.
+    - PostgreSQL: A의 LOCK TABLE files IN SHARE MODE와 B의 INSERT가 잡는 ROW EXCLUSIVE는 서로 막는다.
+    그래서 B의 flush가 끝난 때는 (가) A가 이미 지우고 commit했거나(실물이 없을 수 있음) (나) A가 아직 잠금을 못 잡아 B가
+    commit할 때까지 기다리고, 그 뒤 B의 행을 보고 지우지 않는다. 이 둘뿐이다. (가)이면 여기서 다시 쓰고, (나)이면 실물이 있다.
+    B가 flush 전에 _write_blob만으로 끝내면 (가)에서 행만 남고 실물이 없었다
+    (시험: tests/test_my_files.py test_local_blob_comes_back_when_delete_slips_between_write_and_row).
+    """
+    if not (storage_dir / key).is_file():
+        _write_blob(storage_dir, key, data)
 
 
 MAX_FOLDER_DEPTH = 10
@@ -314,6 +333,9 @@ def store_uploads(
         )
         session.add(file)
         session.flush()
+        if stored_keys is None:
+            # 행을 넣어 files 쓰기 잠금과 순서가 정해진 뒤 실물을 다시 본다(11/20 재검토 1번, ensure_local_blob 설명)
+            ensure_local_blob(storage_dir, key, item.data)
         session.add(
             FileText(
                 file_id=file.id,

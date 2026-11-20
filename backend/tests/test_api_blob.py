@@ -106,7 +106,7 @@ def test_upload_token_only_for_my_folder(api: TestClient, user: User, monkeypatc
 
     secret = "vercel_blob_rw_STORE123_fakesecret"
     monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", secret)
-    mine = f"u/{user.id}/week3..final.pdf"  # 이름 속 '..'은 괜찮다
+    mine = f"u/{user.id}/{uuid.uuid4().hex}/week3..final.pdf"  # 이름 속 '..'은 괜찮다
     res = api.post("/api/blob-upload", json=token_body(mine))
     assert res.status_code == 200, res.text
     token = res.json()["clientToken"]
@@ -115,7 +115,24 @@ def test_upload_token_only_for_my_folder(api: TestClient, user: User, monkeypatc
     assert signature == hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
     options = json.loads(base64.b64decode(payload))
     assert options["pathname"] == mine and options["maximumSizeInBytes"] == 50 * 1024 * 1024
-    assert options["addRandomSuffix"] is True and options["allowOverwrite"] is False
+    assert options["addRandomSuffix"] is False and options["allowOverwrite"] is False
+    # 11/20 재검토 4번: 옛 꼴(u/<내 id>/<이름>, 무작위 꼬리)은 토큰 하나로 실물을 여러 개 만들 수 있어 받지 않는다
+    old = api.post("/api/blob-upload", json=token_body(f"u/{user.id}/a.pdf"))
+    assert old.status_code == 400 and "새로 고친" in old.json()["detail"]["message"]
+    # 11/20 재검토 4번: 토큰은 15분만 유효
+    import time
+
+    assert 0 < options["validUntil"] - time.time() * 1000 <= 15 * 60 * 1000
+    # 고유 경로 꼴(u/<내 id>/<32자리 16진수>/<이름>)은 무작위 꼬리 없이 덮어쓰기 금지라 토큰 하나에 실물 하나
+    unique = f"u/{user.id}/{uuid.uuid4().hex}/a.pdf"
+    body = token_body(unique)
+    body["payload"]["clientPayload"] = json.dumps({"size": 1234})  # type: ignore[index]
+    res = api.post("/api/blob-upload", json=body)
+    assert res.status_code == 200, res.text
+    _, payload = base64.b64decode(res.json()["clientToken"].split("_", 4)[4]).decode().split(".", 1)
+    options = json.loads(base64.b64decode(payload))
+    assert options["pathname"] == unique and options["maximumSizeInBytes"] == 1234
+    assert options["addRandomSuffix"] is False and options["allowOverwrite"] is False
 
     for bad in ["u/other-user/a.pdf", f"u/{user.id}/../other/a.pdf", f"u/{user.id}//a.pdf", f"u/{user.id}/a\\b.pdf",
                 f"u/{user.id}/a\x08.pdf"]:

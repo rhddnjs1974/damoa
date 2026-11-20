@@ -28,6 +28,7 @@
 - 배포 서버는 브라우저가 Blob에 먼저 올린 뒤 등록한다. 올리고 등록하지 않은 실물(탭 닫기, 등록 요청 끊김 등)은 files 행이
   없어 용량에도 안 잡히고 지울 길도 없다. unreferenced_keys는 저장소 목록에서 받은 키 가운데 어느 행도 쓰지 않는 키를 고른다.
   목록을 읽고 실물을 지우는 일은 API(app/api/files.py sweep_orphan_blobs)가 한다.
+- 등록을 거절하며 실물을 지울 때도(11/20 재검토 6번) unreferenced_keys로 걸러, 이미 등록된 행이 쓰는 경로는 지우지 않는다.
 """
 
 from __future__ import annotations
@@ -74,8 +75,10 @@ __all__ = [
 
 MB = 1024 * 1024
 PHOTO_TYPES = ("image/jpeg", "image/png", "image/webp")  # 수상 사진으로 받는 형식(app/api/portfolio.py _PHOTO_TYPES와 같음)
-# 고아 실물은 올린 지 이만큼 지난 것만 지운다(올리고 등록하기 전인 실물을 지우지 않게. 업로드 토큰은 1시간만 유효)
-ORPHAN_MIN_AGE = timedelta(days=1)
+# 고아 실물은 올린 지 이만큼 지난 것만 지운다(올리고 등록하기 전인 실물을 지우지 않게). 11/20 재검토 4번: 하루 → 2시간(정한 값).
+# 업로드 토큰이 15분만 유효하고(blob_store.CLIENT_TOKEN_SECONDS), 화면은 한 묶음(30개, 200MB까지)을 다 올린 뒤 등록하므로
+# 느린 망에서도 묶음 하나가 이 안에 끝난다고 보았다(어림). 정리 작업 자체는 하루 1회라 고아는 길면 하루 남짓 남는다
+ORPHAN_MIN_AGE = timedelta(hours=2)
 DELETED_SOURCE_PREFIX = "deleted:"  # 산출물 '넣은 자료'에서 지운 파일의 key(화면 목록 key가 겹치지 않게 무작위 꼬리)
 
 

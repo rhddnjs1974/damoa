@@ -136,8 +136,9 @@ def blob(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
             store.pop(p, None)
         state["deleted"].extend(pathnames)  # type: ignore[attr-defined]
 
-    def fake_token(pathname: str, *, max_bytes: int, now: float | None = None) -> str:
+    def fake_token(pathname: str, *, max_bytes: int, now: float | None = None, random_suffix: bool = True) -> str:
         state["tokens"].append(max_bytes)  # type: ignore[attr-defined]
+        state.setdefault("suffix", []).append(random_suffix)  # type: ignore[union-attr]
         return "vercel_blob_client_test_token"
 
     monkeypatch.setattr(files_api, "blob_enabled", lambda: True)
@@ -150,7 +151,7 @@ def blob(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
 
 def _token(api: TestClient, user: User):  # noqa: ANN202
     return api.post("/api/blob-upload", json={"type": "blob.generate-client-token",
-                                               "payload": {"pathname": f"u/{user.id}/a.txt"}})
+                                               "payload": {"pathname": f"u/{user.id}/{uuid.uuid4().hex}/a.txt"}})
 
 
 def test_blob_token_is_refused_when_full_and_shrinks_to_room_left(
@@ -382,7 +383,7 @@ def test_photo_and_evidence_register_rejections_remove_the_blob(
     blobs = {f"u/{user.id}/photo-a.jpg": jpeg(exif=True), f"u/{user.id}/evidence-a.pdf": b"%PDF-1.4 x"}
     monkeypatch.setattr(portfolio_api, "blob_enabled", lambda: True)
     monkeypatch.setattr(portfolio_api, "read_blob", lambda path, limit: blobs[path])
-    monkeypatch.setattr(portfolio_api, "delete_blob", lambda paths: deleted.extend(paths))
+    monkeypatch.setattr(files_api, "delete_blob", lambda paths: deleted.extend(paths))  # 거절 때 지우기는 files.remove_unused_blobs가 한다
     meta = api.post("/api/profile-photos/register", json={"pathname": f"u/{user.id}/photo-a.jpg", "filename": "상장.jpg"})
     assert meta.status_code == 400 and deleted == [f"u/{user.id}/photo-a.jpg"]
     # 없는 항목에 증빙 등록(404)도 받은 실물을 지운다
@@ -415,13 +416,16 @@ def test_upload_tokens_are_capped_per_user_per_hour(
     assert _token(api, user).status_code == 200
     logged = session.scalars(sa.select(EventLog).where(EventLog.name == files_api.BLOB_TOKEN_EVENT,
                                                        EventLog.user_id == user.id)).all()
-    assert len(logged) == 4 and all(e.props == {} for e in logged)  # 경로·파일 이름은 남기지 않음
+    # 경로·파일 이름은 남기지 않는다. 바이트 수와 경로의 짧은 해시만(11/20 재검토 4번)
+    assert len(logged) == 4 and all(set(e.props) == {"max_bytes", "path_hash"} for e in logged)
+    assert all(e.props["max_bytes"] == 50 * MB and "a.txt" not in str(e.props) for e in logged)
 
 
 def test_orphan_sweep_removes_only_old_unregistered_blobs(session: Session, user: User) -> None:
     now = datetime(2026, 11, 20, 20, 0, tzinfo=UTC)
-    day_old = now - timedelta(days=1, minutes=1)
-    fresh = now - timedelta(hours=2)
+    day_old = now - timedelta(hours=2, minutes=1)  # ORPHAN_MIN_AGE(11/20 재검토 4번: 2시간)보다 오래됨
+    fresh = now - timedelta(hours=1, minutes=50)
+    assert files_api.ORPHAN_MIN_AGE == timedelta(hours=2)
     registered = f"u/{user.id}/kept-1.txt"
     _row(session, user, "kept.txt", 10, key=f"blob:{registered}")
     session.commit()
@@ -488,7 +492,7 @@ def test_content_is_revalidated_every_time_with_an_etag(
     first = api.get(f"/api/files/{fid}/content")
     assert first.status_code == 200 and first.headers["cache-control"] == "private, no-cache"
     etag = first.headers["etag"]
-    assert etag == f'"{uuid.UUID(fid).hex}"'
+    assert etag.startswith(f'"{uuid.UUID(fid).hex}-') and len(etag) == 2 + 32 + 1 + 12
     again = api.get(f"/api/files/{fid}/content", headers={"If-None-Match": etag})
     assert again.status_code == 304 and again.content == b"" and again.headers["etag"] == etag
     assert again.headers["cache-control"] == "private, no-cache"

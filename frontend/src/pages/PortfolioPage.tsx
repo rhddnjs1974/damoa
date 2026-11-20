@@ -583,6 +583,16 @@ function AwardsTab({ me }: { me: Me }) {
 
 // ---------------- 공개 프로필 ----------------
 
+// 저장에 성공한 뒤 초안에서 보낸 값과 지금 값이 같은 칸만 뺀다. 남는 칸이 없으면 null(11/20 재검토 7번)
+function dropSentFields<T extends object>(draft: Partial<T> | null, sent: Partial<T>): Partial<T> | null {
+  if (!draft) return draft
+  const next: Partial<T> = { ...draft }
+  for (const key of Object.keys(sent) as (keyof T)[]) {
+    if (key in next && next[key] === sent[key]) delete next[key]
+  }
+  return Object.keys(next).length > 0 ? next : null
+}
+
 function ProfileTab() {
   const queryClient = useQueryClient()
   const settings = useQuery({ queryKey: ['public-settings'], queryFn: getPublicSettings })
@@ -615,7 +625,9 @@ function ProfileTab() {
     onSuccess: (data, p) => {
       queryClient.setQueryData(['public-settings'], data)
       void queryClient.invalidateQueries({ queryKey: ['profile-card'] }) // 이름·한 줄 소개·공개 여부가 카드에도 보인다
-      if (p.fromForm) setDraft(null)
+      // 초안을 통째로 지우지 않고, 보낸 칸 중 요청이 오가는 사이 더 고치지 않은 칸만 뺀다(11/20 재검토 7번).
+      // 저장 중에도 입력 칸은 열려 있어 그사이 적은 값이 사라지지 않게 한다. 실패하면 초안은 그대로 둔다
+      if (p.fromForm) setDraft((d) => dropSentFields(d, p.changed))
     },
     onSettled: () => pending.settle('enabled'),
   })
@@ -663,7 +675,7 @@ function ProfileTab() {
               onChange={(e) => {
                 const on = e.target.checked
                 pending.set('enabled', on)
-                // 켤 때 고치던 칸이 있으면 그 값으로 저장하고 초안을 지운다. 카드 저장이 무작위 주소로 설정을 먼저 만들었어도
+                // 켤 때 고치던 칸이 있으면 그 값으로 저장하고, 성공하면 보낸 칸을 초안에서 뺀다(11/20 재검토 7번). 카드 저장이 무작위 주소로 설정을 먼저 만들었어도
                 // 입력한 주소·공개 이름이 쓰인다(11/19 검토 8). 끌 때는 고치던 칸을 저장하지 않는다(서버도 끄기만 한다)
                 if (on && draft) save.mutate({ enabled: true, slug: form.slug, changed: draft, fromForm: true })
                 else save.mutate({ enabled: on, slug: saved.slug, changed: {}, fromForm: false })

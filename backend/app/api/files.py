@@ -19,12 +19,16 @@ duplicate_of.pair_id. 판단 창이 '비슷한 파일 있음' 한 줄과 정리�
 등록 때 넘으면 이미 올라간 실물을 지우고 거절한다.
 
 Blob 실물이 상한 밖에 쌓이지 않게(11/19 검토 2번): 등록을 거절하는 모든 경로(상한, 크기, 읽기 실패, 과목·날짜 오류)에서
-이번에 받은 실물을 지운다. 업로드 토큰은 사용자마다 한 시간에 BLOB_TOKENS_PER_HOUR개까지만 준다. 올리고 등록하지 않은
-실물(탭 닫기, 요청 끊김)은 하루 1회 작업(app/api/cron.py)이 sweep_orphan_blobs로 지운다.
+이번에 받은 실물을 지운다. 다만 이미 어느 files 행이 쓰는 경로는 지우지 않는다(11/20 재검토 6번). 업로드 토큰은 사용자마다
+한 시간에 BLOB_TOKENS_PER_HOUR개까지만 주고, 고유 경로 꼴로 받은 토큰은 아직 등록되지 않은 양을 1인 상한에 넣는다(11/20 재검토
+4번, blob_upload_token 설명). 올리고 등록하지 않은 실물(탭 닫기, 요청 끊김)은 하루 1회 작업(app/api/cron.py)이
+sweep_orphan_blobs로 지운다.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import os
 import re
@@ -49,6 +53,7 @@ from app.domain.models import Course, EventLog, File, FileOrigin, LmsConnection,
 from app.domain.services.metrics import classification_summary, log_event
 from app.integrations.blob_store import (
     BLOB_KEY_PREFIX,
+    CLIENT_TOKEN_SECONDS,
     BlobReadError,
     blob_enabled,
     blob_size,
@@ -66,6 +71,7 @@ from app.domain.services.my_files import (
     file_uses,
     files_to_delete,
     full_message,
+    mb_text,
     storage_used,
     unreferenced_keys,
 )
@@ -279,18 +285,157 @@ def _own_blob_path(user: User, pathname: str) -> bool:
     return all(p not in ("", ".", "..") for p in parts)
 
 
-# 업로드 토큰은 사용자마다 한 시간에 이만큼만 준다(11/19 검토 2번). 토큰 하나로 실물 하나를 올리고, 등록하지 않은 실물은
-# 용량에 잡히지 않으므로 끝없이 받지 못하게 막는다. 내 PC 폴더를 한 번에 올리는 경우(200MB씩 나눠 등록)를 생각해 넉넉히 잡았다
+# 업로드 토큰은 사용자마다 한 시간에 이만큼만 준다(11/19 검토 2번, 정한 값). 내 PC 폴더를 한 번에 올리는 경우(화면이 500개까지
+# 고르고 30개·200MB씩 나눠 등록)를 생각해 넉넉히 잡았다. 개수만으로는 올린 양을 묶지 못하므로(11/20 재검토 4번) 아래 '아직
+# 등록되지 않은 양'도 함께 본다
 BLOB_TOKENS_PER_HOUR = 300
 BLOB_TOKEN_EVENT = "blob.token_issued"
+_TOKEN_LOCK = 72_017_118  # 같은 사용자의 토큰 발급(상한 확인과 기록)을 하나씩(PostgreSQL advisory lock 번호)
 
 
-def _tokens_last_hour(session: Session, user: User, now: datetime) -> int:
-    return int(session.scalar(
-        sa.select(sa.func.count(EventLog.id)).where(
-            EventLog.name == BLOB_TOKEN_EVENT, EventLog.user_id == user.id, EventLog.created_at >= now - timedelta(hours=1)
-        )
-    ) or 0)
+def _unique_blob_path(user: User, pathname: str) -> bool:
+    """u/<내 id>/<32자리 16진수>/<이름> 꼴인지(11/20 재검토 4번). 브라우저가 파일마다 새로 만든 고유 경로라는 약속이다.
+
+    이 꼴이면 무작위 꼬리 없이 그 경로 그대로 올리게 하고 덮어쓰기를 막아 토큰 하나에 실물 하나만 생긴다. 그래서 그 경로의
+    files 행이 생겼는지로 '등록됐는지'를 정확히 알 수 있다. 토큰은 이 꼴에만 준다(화면 client.ts blobPath).
+    """
+    return re.fullmatch(rf"u/{re.escape(str(user.id))}/[0-9a-f]{{32}}/[^/]+", pathname) is not None
+
+
+def _path_hash(pathname: str) -> str:
+    """토큰 기록에 남기는 경로의 짧은 해시(경로·파일 이름은 남기지 않는다). 고유 경로는 무작위 부분이 있어 되돌릴 수 없다."""
+    return hashlib.sha256(pathname.encode("utf-8")).hexdigest()[:16]
+
+
+def _declared_size(client_payload: str | None) -> int | None:
+    """토큰 요청의 clientPayload에 화면이 적은 파일 크기({"size": 바이트}). 없거나 꼴이 틀리면 None."""
+    if not client_payload:
+        return None
+    try:
+        value = json.loads(client_payload)
+    except ValueError:
+        return None
+    size = value.get("size") if isinstance(value, dict) else None
+    return size if isinstance(size, int) and not isinstance(size, bool) and size >= 0 else None
+
+
+def _lock_token_issue(session: Session, user: User) -> None:
+    """같은 사용자의 토큰 요청이 동시에 와도 상한 확인과 발급 기록을 하나씩 하게 잠근다(11/20 재검토 4번).
+
+    PostgreSQL: 사용자별 advisory lock(트랜잭션이 끝나면 풀림, ai_tools._reserve와 같은 방식).
+    SQLite(내 PC·시험): 쓰기 문장 하나로 쓰기 잠금을 잡는다(한 번에 한 연결만 씀).
+    """
+    dialect = session.get_bind().dialect.name
+    if dialect == "postgresql":
+        # 두 칸짜리(int4, int4) 꼴이라 번호를 integer로 맞춘다(pg8000은 파이썬 int를 bigint로 보낼 수 있음)
+        session.execute(sa.text("SELECT pg_advisory_xact_lock(CAST(:k AS integer), hashtext(CAST(:u AS text)))"),
+                        {"k": _TOKEN_LOCK, "u": str(user.id)})
+    elif dialect == "sqlite":
+        session.execute(sa.text("UPDATE event_logs SET id = id WHERE 1 = 0"))
+
+
+def _aware(when: datetime) -> datetime:
+    return when if when.tzinfo is not None else when.replace(tzinfo=UTC)
+
+
+# 아직 등록되지 않은 양을 셀 때(11/20 재검토 4번, 검증에서 나온 두 경우까지 고침)
+# 토큰 하나는 그 고유 경로에 실물 하나만 만들 수 있다(덮어쓰기 금지). 그래서 토큰마다 이렇게 본다.
+# - 아직 유효함(받은 지 15분 안): 그 경로에 files 행이 없으면 최대 크기를 센다. 등록했다가 지웠거나 등록이 거절돼 실물을 지운 경우도
+#   경로가 비었으니 같은 토큰으로 다시 올릴 수 있어 센다(검증 1: 등록, 지우기, 다시 올리기를 되풀이해 쌓던 것).
+# - 끝남: 그 경로에 files 행이 있으면 그 실물은 쓴 양에 잡히므로 settled. 없으면 사용자 경로 목록(u/<내 id>/)을 한 번 읽어
+#   실물이 없으면 settled(검증 2: 거절된 등록 뒤 2시간 넘게 막히던 것), 고아 최소 나이(2시간)가 지난 실물이면 지우고 settled,
+#   그보다 어린 실물(다른 파일을 올리는 중인 묶음일 수 있음)은 계속 센다. 목록·지우기에 실패하면 계속 센다(상한 쪽으로).
+# PENDING_LOOKBACK: 하루 1회 정리 주기에 여유를 더한 값(정한 값). 이보다 오래된 발급은 하루 1회 정리가 이미 지났다고 본다.
+PENDING_LOOKBACK = timedelta(hours=26)
+# 끝난 토큰의 경로에 실물이 없다고 빼는 것은 발급 뒤 이만큼 지나서부터다(정한 값: 유효 15분 + 여유 15분). Blob 서버가 토큰을 올리기
+# 시작할 때만 확인한다면, 끝나기 직전에 시작한 느린 올리기가 목록을 읽은 뒤에 끝나 고아가 될 수 있다(확인하지 못한 동작이라 여유를 둠).
+# 50MB를 어림 1Mbps 망에서 올리면 7분 남짓이다.
+ABSENT_AFTER = timedelta(seconds=CLIENT_TOKEN_SECONDS) + timedelta(minutes=15)
+
+
+def _token_events(session: Session, user: User, since: datetime) -> list[EventLog]:
+    return list(session.scalars(
+        sa.select(EventLog).where(EventLog.name == BLOB_TOKEN_EVENT, EventLog.user_id == user.id, EventLog.created_at >= since)
+    ).all())
+
+
+def _settle(event: EventLog) -> None:
+    event.props = {**event.props, "settled": True}  # JSON 칸은 새 dict를 넣어야 바뀐 것으로 잡힌다
+
+
+def _check_expired_tokens(session: Session, user: User, expired: list[EventLog], now: datetime) -> list[EventLog]:
+    """끝난 토큰 중 아직 셀 것만 돌려준다. 실물이 없거나 고아로 지운 토큰은 settled를 단다."""
+    try:
+        listed = {_path_hash(path): (path, _aware(when)) for path, _size, when in list_blobs(f"u/{user.id}/")}
+    except Exception as exc:  # noqa: BLE001  목록을 못 읽으면 모두 계속 센다
+        logger.warning("사용자 경로 목록을 읽지 못함(%s)", type(exc).__name__)
+        return expired
+    keep: list[EventLog] = []
+    old: dict[str, EventLog] = {}
+    for event in expired:
+        found = listed.get(event.props["path_hash"])
+        if found is None:
+            _settle(event)  # 올리지 않았거나, 올렸다가 지운 경로
+        elif found[1] <= now - ORPHAN_MIN_AGE:
+            old[found[0]] = event
+        else:
+            keep.append(event)
+    if old:
+        _hold_files_write_lock(session)  # 같은 경로를 막 등록하는 요청을 기다린다(remove_unused_blobs와 같은 이유)
+        free = {k[len(BLOB_KEY_PREFIX):] for k in unreferenced_keys(session, [BLOB_KEY_PREFIX + p for p in old])}
+        try:
+            if free:
+                delete_blob(sorted(free))
+        except Exception as exc:  # noqa: BLE001  지우지 못하면 계속 센다. 하루 1회 정리가 다시 지운다
+            logger.warning("고아 실물 %d개를 지우지 못함(%s)", len(free), type(exc).__name__)
+            return keep + list(old.values())
+        for path, event in old.items():
+            if path in free:
+                _settle(event)
+            else:
+                keep.append(event)
+    return keep
+
+
+def _recent_tokens(session: Session, user: User, now: datetime) -> tuple[int, int]:
+    """(한 시간 안에 받은 토큰 수, 아직 등록되지 않은 양 바이트). 셈하는 규칙은 위 주석.
+
+    토큰은 고유 경로 꼴에만 주므로 새 발급에는 모두 path_hash가 있다(이 판 전에 받은 토큰은 path_hash가 없어 세지 않는다).
+    목록은 끝났지만 아직 정해지지 않은 토큰이 있을 때만 읽는다.
+    """
+    events = _token_events(session, user, now - PENDING_LOOKBACK)
+    count = sum(1 for e in events if _aware(e.created_at) >= now - timedelta(hours=1))
+    open_ = [e for e in events if (e.props or {}).get("path_hash") and not e.props.get("settled")]
+    if not open_:
+        return count, 0
+    keys = session.scalars(
+        sa.select(File.storage_key).where(File.user_id == user.id, File.storage_key.like(f"{BLOB_KEY_PREFIX}u/{user.id}/%"))
+    ).all()
+    in_rows = {_path_hash(k[len(BLOB_KEY_PREFIX):]) for k in keys if k}
+    valid_since = now - timedelta(seconds=CLIENT_TOKEN_SECONDS)
+    counted = [e for e in open_ if _aware(e.created_at) >= valid_since and e.props["path_hash"] not in in_rows]
+    expired = []
+    for event in open_:
+        if _aware(event.created_at) >= valid_since:
+            continue
+        if event.props["path_hash"] in in_rows:
+            _settle(event)  # 끝난 토큰의 등록된 실물은 쓴 양에 잡힌다. 나중에 지워도 이 토큰으로는 다시 올릴 수 없다
+        elif _aware(event.created_at) >= now - ABSENT_AFTER:
+            counted.append(event)  # 끝났지만 막 시작한 올리기가 아직 끝나지 않았을 수 있다
+        else:
+            expired.append(event)
+    if expired:
+        counted += _check_expired_tokens(session, user, expired, now)
+    return count, sum(int(e.props.get("max_bytes") or 0) for e in counted)
+
+
+def _pending_message(used: int, pending: int, limit: int) -> str:
+    return (
+        f"저장 공간 {mb_text(limit)}MB 중 {mb_text(used)} MB를 쓰고 있고, 올리는 중이거나 아직 등록되지 않은 파일 "
+        f"{mb_text(pending)} MB가 있어 이 파일을 올릴 수 없습니다. 올리기가 끝나 등록되면 빠집니다. 올리다 멈췄거나 등록되지 "
+        f"않은 파일은 늦어도 {int(ABSENT_AFTER.total_seconds() // 60)}분 뒤(올라간 실물이 있으면 "
+        f"{int(ORPHAN_MIN_AGE.total_seconds() // 3600)}시간 뒤) 빠집니다. 그 뒤 다시 올리거나 설정에서 안 쓰는 파일을 지워 주세요"
+    )
 
 
 class BlobTokenPayload(BaseModel):
@@ -311,29 +456,62 @@ def blob_upload_token(
     session: Session = Depends(get_session),
     limit: int = Depends(get_storage_limit),
 ) -> dict[str, str]:
-    """배포 서버: 브라우저의 @vercel/blob upload()가 부르는 업로드 토큰 발급(handleUpload와 같은 요청·응답 형식).
+    """배포 서버: 브라우저가 Blob에 바로 올리기 전에 부르는 업로드 토큰 발급(handleUpload와 같은 요청·응답 형식).
 
-    로그인한 사용자만, 자기 경로(u/<내 id>/) 아래 파일 하나만, 50MB와 남은 저장 칸 중 작은 크기까지.
-    저장 칸이 다 찼으면 토큰을 주지 않는다(결정 11). 한 시간에 BLOB_TOKENS_PER_HOUR개를 넘으면 429.
+    로그인한 사용자만, 자기 경로(u/<내 id>/) 아래 파일 하나만. 저장 칸이 다 찼으면 토큰을 주지 않는다(결정 11).
+    한 시간에 BLOB_TOKENS_PER_HOUR개를 넘으면 429. 상한 확인과 발급 기록은 사용자별 잠금 안에서 한다(11/20 재검토 4번).
+
+    경로는 고유 경로(u/<내 id>/<32자리 16진수>/<이름>)만 받는다(11/20 재검토 4번). 무작위 꼬리 없이 덮어쓰기 금지라 토큰 하나에
+    실물 하나다. 아직 등록되지 않은 양(_recent_tokens)을 쓴 양에 더해 남은 칸을 셈한다. clientPayload에 {"size": 바이트}가 있으면
+    토큰 최대 크기를 그 크기로 두고(Blob 서버가 넘는 올리기를 거절함) 남은 칸이 그만큼 없으면 413, 없으면 50MB와 남은 칸 중 작은
+    크기. 옛 꼴(u/<내 id>/<이름>, 무작위 꼬리)은 토큰 하나로 실물을 여러 개 만들 수 있고 올라간 경로를 토큰과 이어 볼 수 없어
+    상한을 지키지 못하므로 400으로 거절한다(옛 화면 번들이면 새로 고치라고 안내).
+    발급마다 event_logs에 blob.token_issued를 남긴다. props는 max_bytes(바이트 수)와, 고유 경로면 경로의 짧은 해시뿐이다.
     """
     user, _ = lms
     if not blob_enabled():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "이 서버는 Blob 올리기를 쓰지 않습니다"})
     if body.type != "blob.generate-client-token":
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "지원하지 않는 요청입니다"})
-    if not _own_blob_path(user, body.payload.pathname):
+    pathname = body.payload.pathname
+    if not _own_blob_path(user, pathname):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"message": "내 폴더에만 올릴 수 있습니다"})
-    used = storage_used(session, user.id)
-    if used >= limit:
-        raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail={"message": full_message(used, limit)})
-    if _tokens_last_hour(session, user, datetime.now(UTC)) >= BLOB_TOKENS_PER_HOUR:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail={"message": f"한 시간에 파일 {BLOB_TOKENS_PER_HOUR}개까지 올릴 수 있습니다. 잠시 뒤에 다시 올려 주세요"},
-        )
-    token = make_client_token(body.payload.pathname, max_bytes=min(MAX_UPLOAD_BYTES, limit - used))
-    log_event(session, BLOB_TOKEN_EVENT, user_id=user.id)  # 경로·파일 이름은 남기지 않는다
-    session.commit()
+    _lock_token_issue(session, user)
+    try:
+        used = storage_used(session, user.id)
+        if used >= limit:
+            raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail={"message": full_message(used, limit)})
+        count, pending = _recent_tokens(session, user, datetime.now(UTC))
+        if count >= BLOB_TOKENS_PER_HOUR:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail={"message": f"한 시간에 파일 {BLOB_TOKENS_PER_HOUR}개까지 올릴 수 있는데 이번 한 시간에 다 써서 지금은 더 "
+                                   "올릴 수 없습니다. 한 시간쯤 뒤에 다시 올려 주세요"},
+            )
+        if not _unique_blob_path(user, pathname):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"message": "화면이 옛 판입니다. 새로 고친 뒤 다시 올려 주세요"},
+            )
+        room = limit - used - pending
+        declared = _declared_size(body.payload.clientPayload)
+        if declared is not None and declared > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail={"message": f"파일 하나는 {MAX_UPLOAD_BYTES // (1024 * 1024)}MB까지 올릴 수 있습니다"},
+            )
+        if room < max(declared or 0, 1):
+            message = _pending_message(used, pending, limit) if pending > 0 else full_message(used, limit)
+            raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail={"message": message})
+        max_bytes = max(declared, 1) if declared is not None else min(MAX_UPLOAD_BYTES, room)
+        props: dict[str, object] = {"path_hash": _path_hash(pathname)}
+        props["max_bytes"] = max_bytes
+        token = make_client_token(pathname, max_bytes=max_bytes, random_suffix=False)
+        log_event(session, BLOB_TOKEN_EVENT, user_id=user.id, props=props)  # 경로·파일 이름은 남기지 않는다
+        session.commit()
+    except HTTPException:
+        session.rollback()  # 잠금을 바로 푼다
+        raise
     return {"type": body.type, "clientToken": token}
 
 
@@ -359,7 +537,7 @@ def register_blob_files(
         if not _own_blob_path(user, item.pathname):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"message": "내가 올린 파일이 아닙니다"})
     # 여기부터 거절하면 이번에 받은 실물은 등록되지 않으므로 지운다(남의 경로가 섞인 요청은 위에서 걸러 아무것도 지우지 않는다)
-    with discard_blobs_on_reject([item.pathname for item in body.items], reason="register_rejected"):
+    with discard_blobs_on_reject(session, [item.pathname for item in body.items], reason="register_rejected"):
         if len(body.items) > MAX_FILES_PER_REQUEST:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -539,14 +717,19 @@ def list_files(
 
 
 # 원본 열기 응답(11/19 검토 5번): 내 브라우저에만 두되(private: 공용 캐시·CDN에는 남기지 않음) 쓸 때마다 서버에 묻는다
-# (no-cache). 그래서 로그아웃했거나 지운 파일은 캐시에 남아 있어도 다시 열리지 않는다(서버가 401·404로 답함).
-# 같은 id의 실물은 바뀌지 않으므로(새 판·새 사진은 새 id) ETag를 id로 주고, 브라우저가 If-None-Match로 물으면 로그인·소유만
+# (no-cache). 그래서 주소 입력·링크 클릭 같은 일반 이동에서는 로그아웃했거나 지운 파일이 캐시에 남아 있어도 다시 열리지 않는다
+# (서버가 401·404로 답함). 다만 뒤로·앞으로 이동과 닫은 탭 다시 열기는 브라우저가 묻지 않고 캐시를 그대로 쓴다(no-cache로는
+# 못 막음). 그래서 로그아웃 응답이 Clear-Site-Data: "cache"로 이 출처의 HTTP 캐시를 지운다(app/api/auth.py, 11/20 재검토 2번).
+# ETag는 파일 id에 이름·형식·내용 해시로 만든 짧은 해시를 붙인다(_content_etag). 브라우저가 If-None-Match로 물으면 로그인·소유만
 # 확인하고 304로 답한다. 수상 사진 갤러리가 탭을 오갈 때 실물을 다시 받지 않는다
 CONTENT_CACHE = "private, no-cache"
 
 
 def _content_etag(file: File) -> str:
-    return f'"{file.id.hex}"'
+    """원본 열기의 ETag. 304에는 Content-Disposition이 없어 브라우저가 저장해 둔 옛 머리말(파일 이름)을 계속 쓰므로,
+    같은 id라도 이름이 바뀌면(유사 파일 정리의 '둘 다 남기기') ETag가 달라져 200과 새 이름을 받게 한다(11/20 재검토 3번)."""
+    version = "\0".join([file.filename or "", file.content_type or "", file.sha256 or ""])
+    return f'"{file.id.hex}-{hashlib.sha256(version.encode("utf-8")).hexdigest()[:12]}"'
 
 
 def _etag_matches(header: str | None, etag: str) -> bool:
@@ -618,17 +801,44 @@ def _remove_blobs(pathnames: list[str], *, reason: str) -> bool:
     return True
 
 
+def remove_unused_blobs(session: Session, pathnames: list[str], *, reason: str, commit: bool = True) -> bool:
+    """files 쓰기 잠금을 잡고, 어느 files 행도 쓰지 않는 Blob 실물만 지운다(11/20 재검토 4번 검증 3).
+
+    잠금 없이 '쓰는 행 없음'을 보고 지우면, 같은 경로를 등록하던 다른 요청의 행(flush만 하고 commit 전)을 보지 못해 행은 있고 실물은
+    없는 경로가 생긴다. 그 경로에 아직 유효한 토큰으로 다시 올린 실물은 행이 가리켜 고아도, 아직 등록되지 않은 양도 아니게 되어
+    상한에서 영영 빠졌다. 잠금은 그 요청의 commit을 기다리게 한다(_hold_files_write_lock). commit=True면 끝에 commit해 잠금을 푼다.
+    확인하지 못하면 지우지 않는다(하루 1회 정리에 맡김). 다 지웠거나 지울 것이 없으면 True.
+    """
+    if not pathnames:
+        return True
+    try:
+        _hold_files_write_lock(session)
+        free = unreferenced_keys(session, [BLOB_KEY_PREFIX + p for p in pathnames])
+    except Exception:  # noqa: BLE001  확인 실패로 응답을 망치지 않는다
+        logger.warning("Blob 실물의 쓰임을 확인하지 못함(%s)", reason)
+        session.rollback()
+        return False
+    try:
+        return _remove_blobs([k[len(BLOB_KEY_PREFIX):] for k in free], reason=reason)
+    finally:
+        if commit:
+            session.commit()
+
+
 @contextmanager
-def discard_blobs_on_reject(pathnames: list[str], *, reason: str) -> Iterator[None]:
+def discard_blobs_on_reject(session: Session, pathnames: list[str], *, reason: str) -> Iterator[None]:
     """이 안에서 등록을 거절하면(HTTPException) 이번에 받은 Blob 실물을 지우고 거절을 그대로 낸다(11/19 검토 2번).
 
     등록되지 않은 실물은 files 행이 없어 용량에도 안 잡히고 '내 파일 지우기'로도 지울 수 없기 때문이다.
-    부르는 쪽은 경로가 u/<내 id>/ 아래인지 먼저 확인한 뒤에 쓴다(남의 실물을 지우지 않게).
+    부르는 쪽은 경로가 u/<내 id>/ 아래인지 먼저 확인한 뒤에 쓴다(남의 실물을 지우지 않게). 그 경로를 이미 어느 files 행이 쓰면
+    지우지 않는다(11/20 재검토 6번: 이미 등록한 내 경로를 다시 보내 거절되면 그 파일의 실물까지 지웠다). 확인하지 못하면 지우지
+    않고 하루 1회 정리에 맡긴다.
     """
     try:
         yield
     except HTTPException:
-        _remove_blobs(pathnames, reason=reason)
+        session.rollback()  # 거절 도중 남은 바뀐 내용은 버리고 DB를 새로 본다
+        remove_unused_blobs(session, pathnames, reason=reason)
         raise
 
 
@@ -650,8 +860,10 @@ def _remove_local(session: Session, storage_dir: Path, keys: list[str]) -> int:
     """내 PC 저장 실물을 지운다. 지우지 못한 개수를 돌려준다. 이미 지우는 쪽 DB는 저장한 뒤에 부른다.
 
     내 PC 저장은 같은 내용을 사용자 구분 없이 한 실물(uploads/<sha 앞 2자>/<sha>)로 둔다. 지우는 사이에 다른 요청이 같은
-    내용을 올릴 수 있어, 잠금을 잡고 그 키를 쓰는 행이 생겼는지 다시 본 뒤 지운다. 올리는 쪽(uploads._write_blob)도 실물이
-    있어도 다시 쓰므로, 행을 넣기 전에 지워진 실물은 그 요청이 다시 만든다.
+    내용을 올릴 수 있어, files 쓰기 잠금을 잡고 그 키를 쓰는 행이 생겼는지 다시 본 뒤 지운다. 올리는 쪽은 실물을 쓴 뒤 행을
+    넣고(flush, 이때 이 잠금과 부딪혀 순서가 정해진다) uploads.ensure_local_blob으로 실물이 있는지 다시 보고 없으면 다시 쓴다.
+    그래서 올리는 쪽이 행을 넣기 전에 여기서 지운 실물도 되살아난다(11/20 재검토 1번. 실물을 쓴 것만으로는 이 순서를 막지
+    못했다: 쓴 뒤 행을 넣기 전에 이 잠금이 먼저 잡힐 수 있다).
     """
     if not keys:
         return 0
@@ -683,12 +895,14 @@ def sweep_orphan_blobs(
     now: datetime | None = None,
     lister: Callable[[str], Iterable[tuple[str, int, datetime]]] | None = None,
     deleter: Callable[[list[str]], None] | None = None,
+    prefix: str = "u/",
 ) -> dict[str, int]:
     """올리고 등록하지 않은 Blob 실물(고아)을 지운다(11/19 검토 2번). 하루 1회 작업(app/api/cron.py)이 부른다.
 
-    사용자 경로(u/<id>/) 아래 실물 목록을 읽어, 올린 지 ORPHAN_MIN_AGE(하루)가 지났고 어느 files 행도 storage_key로
+    사용자 경로(u/<id>/) 아래 실물 목록을 읽어, 올린 지 ORPHAN_MIN_AGE(2시간, 11/20 재검토 4번)가 지났고 어느 files 행도 storage_key로
     쓰지 않는 것만 지운다(막 올리고 등록하기 전인 실물은 건드리지 않음). 탈퇴한 사용자 경로에 남은 실물도 함께 걸린다.
     목록·지우기는 Vercel Blob을 부르므로 시험은 lister·deleter를 가짜로 넣는다. 돌려주는 값은 수만(경로·이름 없음).
+    prefix: 읽을 경로 머리(기본 u/ 전체).
     """
     now = now or datetime.now(UTC)
     list_fn = lister or list_blobs
@@ -696,7 +910,7 @@ def sweep_orphan_blobs(
     cutoff = now - ORPHAN_MIN_AGE
     old: list[str] = []
     seen = 0
-    for pathname, _size, uploaded_at in list_fn("u/"):
+    for pathname, _size, uploaded_at in list_fn(prefix):
         seen += 1
         if not _USER_BLOB_PATH.match(pathname):
             continue
@@ -795,7 +1009,7 @@ def delete_file(
     session.commit()
     blob_keys = [k[len(BLOB_KEY_PREFIX):] for k in result.storage_keys if k.startswith(BLOB_KEY_PREFIX)]
     local_keys = [k for k in result.storage_keys if not k.startswith(BLOB_KEY_PREFIX)]
-    blob_ok = _remove_blobs(blob_keys, reason="user_delete")
+    blob_ok = remove_unused_blobs(session, blob_keys, reason="user_delete")  # 같은 경로를 다시 등록하는 요청과 겹쳐도 안전하게
     local_failed = _remove_local(session, storage_dir, local_keys)
     try:
         log_event(session, "file.deleted", user_id=user.id, props={
