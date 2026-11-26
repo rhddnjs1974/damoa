@@ -16,8 +16,8 @@ export function isAudio(file: File): boolean {
 
 // 고르는 모델(11/26: 기본은 small. 정확도가 모자라면 large-v3-turbo로 바꿔 재 보기로)
 export const MODELS = {
-  small: { id: 'onnx-community/whisper-small', label: '보통(약 250MB 받기)' },
-  turbo: { id: 'onnx-community/whisper-large-v3-turbo', label: '정확하게(약 760MB 받기, 그래픽 가속이 있는 컴퓨터 권장)' },
+  small: { id: 'onnx-community/whisper-small', label: '보통(처음 한 번 약 400MB 받기)' },
+  turbo: { id: 'onnx-community/whisper-large-v3-turbo', label: '정확하게(처음 한 번 약 1.6GB 받기, 그래픽 가속이 있는 컴퓨터 권장)' },
 } as const
 export type ModelKey = keyof typeof MODELS
 

@@ -1125,7 +1125,7 @@ function ProjectFilesShelf({ c, onOpen, selectedId }: { c: CourseDetail; onOpen:
   )
 }
 
-type ProjectTab = 'files' | 'portfolio'
+type ProjectTab = 'files' | 'portfolio' | 'highlights'
 
 function ProjectCourseView({
   c,
@@ -1143,6 +1143,7 @@ function ProjectCourseView({
   const tabs: { key: ProjectTab; label: string }[] = [
     { key: 'files', label: `자료 ${c.unweeked_files.length}` },
     { key: 'portfolio', label: '포트폴리오 칸' },
+    { key: 'highlights', label: '출제 암시' }, // 11/26 스테이징 확인에서 찾음: 프로젝트에 놓은 녹음 전사본의 카드도 보이게
   ]
   return (
     <div className={`page course-page${selected ? ' with-preview' : ''}`}>
@@ -1187,6 +1188,7 @@ function ProjectCourseView({
                 <ProjectPanel projectId={c.project_id} />
               </div>
             )}
+            {tab === 'highlights' && <CourseHighlights courseId={c.id} />}
           </div>
         </section>
       </div>
