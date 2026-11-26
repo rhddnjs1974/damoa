@@ -291,14 +291,17 @@ erDiagram
 | `sort_key` | INTEGER | `연도×10 + 학기 순서`(1학기 1, 여름 2, 2학기 3, 겨울 4, 기타 9). 연도를 모르면 99999 → **오름차순이면 오래된 학기부터, 해석 못 한 학기는 맨 뒤** |
 
 **courses** — 과목(수강 단위). 비교과(예: 생활관 오리엔테이션)도 LMS에 있으면 과목으로 들어옵니다. 유니크 `(user_id, source, external_id)`.
+11/26부터 사용자가 직접 만든 프로젝트도 이 표의 행입니다(`kind = PROJECT`, 아래 4.5 '프로젝트 = 과목'). CHECK `project_scope_only_project`: 프로젝트 과목만 `project_scope`가 있고, 프로젝트 과목에는 반드시 있다.
 
 | 컬럼 | 타입 | 의미 |
 |---|---|---|
 | `user_id` | → users (CASCADE) | |
 | `term_id` | → terms (SET NULL)? | |
 | `connection_id` | → lms_connections (SET NULL)? | 어느 연동에서 왔는지 |
-| `source`, `external_id` | enum, VARCHAR(64)? | |
-| `name` | VARCHAR(255) | LMS 원문. 예: "캡스톤디자인(1) 07분반" |
+| `source`, `external_id` | enum, VARCHAR(64)? | 프로젝트 과목은 `manual`, id 없음 |
+| `kind` | enum `CourseKind` | 11/26. `LECTURE`(수업 과목, 기존 행과 eClass 과목 전부, DB 기본값) / `PROJECT`(직접 만든 프로젝트 과목) |
+| `project_scope` | enum `ProjectScope`? | 11/26. 프로젝트 과목만. `SCHOOL`(학교 프로젝트) / `EXTERNAL`(학교 밖 활동). 화면에서 나눠 보일 뿐 처리 방식은 같다 |
+| `name` | VARCHAR(255) | LMS 원문. 예: "캡스톤디자인(1) 07분반". 프로젝트 과목은 프로젝트 제목(`projects.title`과 같게 맞춤) |
 | `course_code` | VARCHAR(100)? | LMS 과목 코드 원문 |
 | `section` | VARCHAR(20)? | 분반. `split_section(name)`으로 추출, 두 자리로 맞춤("07분반") |
 | `is_credit` | BOOLEAN? | 학점 과목 여부를 **사용자가 고친 값**. NULL이면 화면이 규칙(과목 이름·코드의 "NN분반")으로 판단한다(11/16, `docs/timeline.md`) |
@@ -525,9 +528,32 @@ erDiagram
 | `role` | VARCHAR(255)? | 내 역할 |
 | `start_date`, `end_date` | DATE? | |
 | `status` | enum `ProjectStatus` | `PLANNED` / `IN_PROGRESS`(기본) / `COMPLETED` / `ARCHIVED`(대시보드에서 숨김) |
-| `related_course_id` | → courses (SET NULL)? | 수업 프로젝트면 그 과목 |
+| `course_id` | → courses (CASCADE), 유일 | 11/26. 이 프로젝트의 과목(`kind = PROJECT`). 1:1 |
+| `related_course_id` | → courses (SET NULL)? | 수업 프로젝트면 그 수업 과목(산출물 후보로 그 과목 제출 파일을 보인다). 프로젝트 과목은 고를 수 없다(API 400) |
 | `sections` | JSON (list) | 템플릿 본문. 예: `[{"key": "goal", "title": "목표", "body": "..."}]` |
 | `is_public` | BOOLEAN | 공개 프로필에 표시 여부(기본 false) |
+
+**프로젝트 = 과목** (11/26 최재원 결정, 마이그레이션 `e6f7a8b9c0d1_project_courses.py`)
+
+프로젝트(팀플·개인 프로젝트·대외활동·공모전)를 포트폴리오 탭 안에서만 다루지 않고 과목처럼 다룬다. 저장 방식은 `courses`에 '직접 만든 과목'으로 합치고, 포트폴리오 내용(템플릿 칸 `sections`, 역할, 기간, 상태, 링크, 공개 여부)은 `projects`가 그 과목을 가리키는 확장으로 남긴다. 고르지 않은 안: 프로젝트 표를 유지하고 분류·화면만 과목처럼 맞추기.
+
+| 정한 것 | 이유 |
+| --- | --- |
+| 과목 종류 칸 `courses.kind`(LECTURE / PROJECT) | 파일·분류 기록·검색·일정이 모두 `course_id`로 과목을 가리킨다. 같은 표에 두면 이 경로를 그대로 쓰고, 수업 과목만 봐야 하는 곳(학기 타임라인, 학기별 과목 목록, 학점 표시)만 `kind`로 거른다 |
+| 학교 안·밖 `courses.project_scope` | 사이드바·모아 보기에서 나눠 보이는 값이라 과목 행에 둔다. 기본값은 수업 과목을 연결했거나 팀 프로젝트면 `SCHOOL`, 그 밖에는 `EXTERNAL`(`app/domain/models/projects.py` `default_scope`). 화면에서 바꾼다 |
+| `projects.course_id`(유일, NOT NULL, CASCADE) | 프로젝트 하나에 과목 하나. 과목을 지우면 프로젝트도 지운다. 프로젝트를 지우는 API는 과목도 함께 지운다(파일은 남고 과목 칸만 빈다) |
+| 제목은 두 곳(`courses.name`, `projects.title`)에 두고 맞춘다 | 과목 화면·분류·검색은 `courses.name`을, 공개 프로필·포트폴리오는 `projects.title`을 읽는다. 한쪽만 두면 기존 공개 프로필 코드와 되돌리기가 복잡해진다. `projects.title`을 고치면 `before_flush`가 과목 이름을 고친다 |
+| 기간·상태는 `projects`에만 | 과목 행의 `start_at`·`end_at`은 eClass 값 칸이라 비워 둔다. 분류기는 `projects.start_date`·`end_date`를 읽는다 |
+| 학기에 묶지 않는다(`term_id` 없음) | 프로젝트는 학기를 넘나든다. 기간이 있으면 분류의 날짜 근거로만 쓴다 |
+| 주차를 두지 않는다 | 프로젝트 과목에 넣는 파일은 주차가 비고(올리기·옮기기·날짜 칸 모두), 과목 화면은 주차 칸 없이 자료 목록만 그린다 |
+| 어디서 만들든 과목이 생긴다 | `Project`를 ORM으로 넣으면 과목이 없을 때 `before_flush`가 만든다(API, 시연 데이터 `scripts/seed_demo.py`, 시험) |
+| 동기화와 섞이지 않음 | 동기화는 `(user_id, source, external_id)`로 과목을 찾으므로 `manual`·id 없는 프로젝트 과목을 고르지 않는다. 홈의 '사라진 과목 거르기'(`visible_course`)는 `manual` 과목을 늘 보이므로 대상이 아니다. 'eClass 데이터 지우기'는 `canvas` 과목만 지운다 |
+
+마이그레이션 동작
+- 올리기: `courses.kind`(기존 행 `LECTURE`), `project_scope`, CHECK를 더하고, 기존 프로젝트마다(만든 순서로) 과목 행을 하나 만들어 `projects.course_id`를 채운 뒤 NOT NULL·유일·외래키를 건다. 학교 안·밖은 위 기본값 규칙.
+- 파일 옮기기: 그 프로젝트의 파일(`files.project_id`)과 산출물(`project_files`) 가운데 **아직 과목이 없는 파일만** 그 프로젝트 과목으로 옮기고 주차를 비운다. 이미 수업 과목에 있는 파일(eClass 제출 파일, 수업 과목에 올린 자료)은 옮기지 않는다. 옮기면 그 수업 과목 화면과 과제 아래에서 사라지고, 제출 파일은 과제 연결과 어긋나기 때문이다. 이런 파일은 `project_files` 연결이 그대로 있어 프로젝트 화면의 산출물 칸에 보인다. 파일 하나가 여러 프로젝트의 산출물이면 먼저 만든 프로젝트로 옮긴다. (`files.project_id`는 지금 앱이 쓰지 않는 칸이라 운영 데이터에서는 대개 비어 있다.)
+- 되돌리기: 프로젝트 과목을 가리키던 파일·일정·분류 기록·탐색 과제·연결 과목 칸을 비우고, 프로젝트 과목에 귀속된 AI 산출물은 그 프로젝트(`artifacts.project_id`)에 귀속시킨 뒤 과목 칸을 비운다(CHECK `course_or_project`). 그다음 프로젝트 과목 행과 새 칸을 지운다. 프로젝트 행·글·링크·산출물 연결은 남는다. 올린 뒤 프로젝트 과목에 넣은 파일은 '분류 안 된 파일'이 된다.
+- 확인: `backend/tests/test_project_courses.py`의 마이그레이션 시험(SQLite 파일, 바로 앞 리비전에 합성 프로젝트 3개·파일 5개를 넣고 올리기·되돌리기), `test_models.py`의 모델 일치 검사. 내 PC SQLite 사본 세 개에서 올리기·되돌리기·다시 올리기와 `alembic check`(모델과 일치): 실제 데이터 사본(11/19, 프로젝트 0개), 화면 시험용 합성 DB(프로젝트 6개, 산출물 0개), 시연 합성 DB(프로젝트 2개, 산출물 3개). 두 합성 DB 모두 프로젝트마다 과목 행이 생겼고(6개, 2개), 시연 DB의 산출물 3개는 수업 과목의 eClass 제출 파일이라 옮겨지지 않았다(프로젝트 과목에 든 파일 0개). PostgreSQL에서는 아직 돌리지 않았다.
 
 **project_links** — 외부 링크(GitHub, 노션, 발표 영상). 주소만 저장하고 크롤링하지 않습니다(인수인계 1절, 5.2).
 
@@ -810,6 +836,8 @@ parse_week_no("Week 03")  # 3
 11. **사용자·로그인 모델**: 로그인 방식이 정해지면 `users`에 컬럼이 추가된다. 정식 LMS 연동(OAuth2)을 쓰게 되면 토큰 암호화 저장 테이블을 따로 설계해야 한다.
 12. **산출물 도구 추가**: "그 외 1~2개 추가 검토 중"(인수인계 5.4)인 도구는 `ArtifactKind`에 값을 추가하면 된다(DB 변경 없음). 본문 형식은 `content`의 `version`으로 구분한다.
 13. **공개 프로필에 과목·제출 파일도 보일지**: 지금 공개할 수 있는 것은 `profile_items`·`projects`·`artifacts`(`is_public`)뿐이다. 과목 목록이나 과제 제출 파일까지 포트폴리오에 넣을지는 C안을 고를 때 팀이 정한다. 넣는다면 `courses`(또는 고른 `files`)에 `is_public`(기본 false)을 마이그레이션으로 추가한다. 제출 파일에는 교수 자료·성적·다른 학생 이름이 섞일 수 있어 기본 비공개가 맞다.
+14. **프로젝트 산출물 파일을 프로젝트 과목으로 옮길지(11/26)**: 마이그레이션은 과목이 없는 파일만 옮겼다(위 4.5). 다른 선택지는 (가) 산출물 파일을 모두 프로젝트 과목으로 옮기기(수업 과목 화면·과제 아래에서 빠짐), (나) 파일 하나가 여러 과목에 속하게 하는 연결 표를 새로 두기. 되돌리기 쉬운 지금 방식으로 두었고, 바꾸려면 최재원이 정한다.
+15. **보관한 프로젝트를 자동 분류 후보에서 뺄지(11/26)**: 지금은 뺀다(과목 화면에 직접 놓기는 됨). 수업 과목은 지난 학기도 후보에 남는 것과 다르다.
 
 ## 10. 동기화와 지표 기록
 
