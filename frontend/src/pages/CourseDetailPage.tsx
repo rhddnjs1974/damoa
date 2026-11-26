@@ -4,6 +4,8 @@
 // AI 산출물·도구 버튼. 아래에 '주차 미정'과 '옛 판' 칸('내 자료' 탭은 없앰). 주차 목록 항목과 주차 칸에 파일을 놓으면
 // 그 과목·주차로 들어간다. 상태는 주소 ?tab=(assignments|artifacts, 없으면 주차)와 ?week=N에 남는다.
 // 머리에 '정리할 유사 쌍 N개'(11/19, 결정 5): 이 과목 파일이 낀 정리함 쌍, 누르면 정리함을 이 과목으로 걸러 연다.
+// 11/26: 직접 만든 프로젝트 과목(kind=PROJECT)은 아래 ProjectCourseView로 그린다. 주차 없이 같은 자료 목록·올리기·옮기기와
+// 포트폴리오 칸(역할·기간·링크·템플릿 항목, pages/ProjectPage.tsx의 ProjectEditor)을 한 화면에.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
@@ -29,6 +31,7 @@ import {
   type FileItem,
   type ReuseVia,
   type SimilarFile,
+  SCOPE_LABEL,
 } from '../api/client.ts'
 import { CourseSelect, WeekInput } from '../components/CourseSelect.tsx'
 import DeleteFileButton from '../components/DeleteFileButton.tsx'
@@ -41,6 +44,7 @@ import { MIME, downloadData } from '../export/download.ts'
 import { safeFileName } from '../export/names.ts'
 import { refreshAfterDecision, useUpload, type DropTarget } from '../upload/state.ts'
 import { placeHint, useDropZone } from '../upload/zone.ts'
+import { ProjectPanel } from './ProjectPage.tsx'
 
 const STATE_LABEL: Record<string, string> = {
   SUBMITTED: '제출 완료',
@@ -994,6 +998,7 @@ function CourseView({ courseId }: { courseId: string }) {
 
   if (course.isPending) return <p className="page placeholder">불러오는 중…</p>
   if (course.error || !c) return <p className="page status status-error">과목을 불러오지 못했습니다. {course.error?.message}</p>
+  if (c.kind === 'PROJECT') return <ProjectCourseView c={c} onOpen={open} selected={selected} onClose={close} />
 
   // ?week=가 없거나 비었으면 Number가 0을 주어 0주차(오리엔테이션)가 골라졌다. 값이 있고 정수일 때만 쓴다
   const rawWeek = params.get('week')
@@ -1076,6 +1081,99 @@ function CourseView({ courseId }: { courseId: string }) {
         </section>
       </div>
       {selected && <FilePreview key={selected.id} file={selected} onClose={close} />}
+    </div>
+  )
+}
+
+// ---------------- 프로젝트 과목(11/26) ----------------
+
+// 프로젝트 자료 칸. 놓거나 고르면 이 프로젝트에 넣는다(주차 없음). 목록은 과목 화면의 '주차 미정' 칸과 같다
+function ProjectFilesShelf({ c, onOpen, selectedId }: { c: CourseDetail; onOpen: Open; selectedId: string | null }) {
+  const { over, zone } = useDropZone({ courseId: c.id }, `놓으면 ${c.name}에 넣습니다`)
+  return (
+    <section className={`cw-block${over ? ' drop-on' : ''}`} aria-label="프로젝트 자료" {...zone}>
+      <div className="pf-head">
+        <h3>자료 {c.unweeked_files.length}</h3>
+        <PickButton target={{ courseId: c.id }} label="파일 올리기" />
+      </div>
+      {c.unweeked_files.length > 0 ? (
+        <MyFiles files={c.unweeked_files} onOpen={onOpen} selectedId={selectedId} />
+      ) : (
+        <p className="muted">
+          아직 자료가 없습니다. 파일이나 폴더를 여기에 놓거나 '파일 올리기'로 넣으세요. 홈에 놓아도 이름·폴더·내용으로 이
+          프로젝트를 찾아 넣습니다.
+        </p>
+      )}
+    </section>
+  )
+}
+
+type ProjectTab = 'files' | 'portfolio'
+
+function ProjectCourseView({
+  c,
+  onOpen,
+  selected,
+  onClose,
+}: {
+  c: CourseDetail
+  onOpen: Open
+  selected: FileItem | null
+  onClose: () => void
+}) {
+  const [tab, setTab] = useState<ProjectTab>('files')
+  const scope = c.project_scope ? SCOPE_LABEL[c.project_scope] : '프로젝트'
+  const tabs: { key: ProjectTab; label: string }[] = [
+    { key: 'files', label: `자료 ${c.unweeked_files.length}` },
+    { key: 'portfolio', label: '포트폴리오 칸' },
+  ]
+  return (
+    <div className={`page course-page${selected ? ' with-preview' : ''}`}>
+      <div className="course-main">
+        <nav className="crumbs" aria-label="위치">
+          <Link to="/projects">프로젝트</Link> / <span>{scope}</span>
+        </nav>
+        <h1>
+          {c.name} <SourceBadge kind="user" />
+        </h1>
+        <div className="course-head-meta">
+          <span className="pill">{scope}</span>
+          <span className="muted">내가 올린 파일 {c.upload_count}개</span>
+          <CourseSimilarLink courseId={c.id} />
+        </div>
+        <section className="card">
+          <div className="tabs" role="tablist" aria-label="프로젝트 내용">
+            {tabs.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                id={`ptab-${t.key}`}
+                aria-selected={tab === t.key}
+                aria-controls={`ppanel-${t.key}`}
+                className={tab === t.key ? 'active' : ''}
+                onClick={() => setTab(t.key)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <div role="tabpanel" id={`ppanel-${tab}`} aria-labelledby={`ptab-${tab}`}>
+            {tab === 'files' && (
+              <>
+                <ProjectFilesShelf c={c} onOpen={onOpen} selectedId={selected?.id ?? null} />
+                <OldVersionsShelf courseId={c.id} />
+              </>
+            )}
+            {tab === 'portfolio' && c.project_id && (
+              <div className="pj-embedded">
+                <ProjectPanel projectId={c.project_id} />
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+      {selected && <FilePreview key={selected.id} file={selected} onClose={onClose} />}
     </div>
   )
 }

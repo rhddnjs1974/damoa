@@ -180,9 +180,23 @@ export type Term = {
   courses: Course[]
 }
 
+// 직접 만든 프로젝트 과목(11/26). 과목 고르기·사이드바가 수업 과목과 따로 보인다
+export type ProjectScope = 'SCHOOL' | 'EXTERNAL'
+
+export type ProjectCourse = {
+  id: string // 과목 id
+  name: string
+  project_id: string
+  scope: ProjectScope
+  status: ProjectStatus
+}
+
+export const SCOPE_LABEL: Record<ProjectScope, string> = { SCHOOL: '학교 프로젝트', EXTERNAL: '학교 밖 활동' }
+
 export type TermsResponse = {
   terms: Term[]
-  course_count: number
+  course_count: number // 수업 과목 수
+  projects: ProjectCourse[]
 }
 
 export function getTerms(): Promise<TermsResponse> {
@@ -497,6 +511,9 @@ export type CourseWeek = {
 export type CourseDetail = {
   id: string
   name: string
+  kind: 'LECTURE' | 'PROJECT' // 11/26 프로젝트 과목이면 주차 없이 자료 목록과 포트폴리오 칸을 보인다
+  project_id: string | null
+  project_scope: ProjectScope | null
   term_name: string | null
   is_current: boolean
   term_id: string | null
@@ -771,6 +788,9 @@ export type ProjectSummary = {
   kind_label: string
   title: string
   status: ProjectStatus
+  course_id: string // 11/26 이 프로젝트의 과목(/courses/:course_id)
+  scope: ProjectScope
+  scope_label: string
   related_course: CourseRef | null
   start_date: string | null
   end_date: string | null
@@ -802,14 +822,28 @@ export type ProjectPatch = Partial<{
   related_course_id: string | null
   is_public: boolean
   sections: { key: string; body: string }[]
+  scope: ProjectScope
 }>
+
+export type ProjectKind = 'TEAM_PROJECT' | 'PERSONAL_PROJECT' | 'EXTRACURRICULAR' | 'CONTEST'
+
+// 11/26: 제목만으로 만들 수 있다. 템플릿을 고르지 않으면 종류의 템플릿
+export type ProjectCreate = {
+  title: string
+  template_key?: string | null
+  kind?: ProjectKind | null
+  scope?: ProjectScope | null
+  related_course_id?: string | null
+  start_date?: string | null
+  end_date?: string | null
+}
 
 export type Candidate = { file: FileItem; assignment_title: string | null; submitted_at: string | null; added: boolean }
 
 export const getTemplates = (): Promise<ProjectTemplate[]> => fetchJson('/api/portfolio/templates')
 export const getProjects = (): Promise<ProjectSummary[]> => fetchJson('/api/projects')
 export const getProject = (id: string): Promise<ProjectDetail> => fetchJson(`/api/projects/${id}`)
-export const createProject = (body: { template_key: string; title: string; related_course_id: string | null }): Promise<ProjectDetail> =>
+export const createProject = (body: ProjectCreate): Promise<ProjectDetail> =>
   fetchJson('/api/projects', jsonInit('POST', body))
 export const patchProject = (id: string, body: ProjectPatch): Promise<ProjectDetail> =>
   fetchJson(`/api/projects/${id}`, jsonInit('PATCH', body))

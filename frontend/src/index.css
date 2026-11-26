@@ -6325,3 +6325,183 @@ p.study-hint {
     justify-content: flex-start;
   }
 }
+
+/* ---- 11/26 프로젝트를 과목과 같은 급으로: 사이드바 묶음, 모아 보기(칸반·기간 타임라인), 프로젝트 과목 화면 ---- */
+.nav-subgroup {
+  display: grid;
+}
+
+.nav-subgroup-head {
+  margin: 8px 12px 2px;
+  font-size: var(--fs-1);
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.nav-subgroup-head:hover {
+  color: var(--text);
+}
+
+.nav-project {
+  overflow-wrap: anywhere;
+}
+
+.nav-project .dot {
+  --cc: var(--accent);
+  border-radius: 2px; /* 수업 과목(동그라미)과 구분되는 네모 점 */
+}
+
+.pjb-create {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+
+.pjb-create-title {
+  flex: 1 1 240px;
+}
+
+.pjb-create-title input {
+  width: 100%;
+}
+
+.pjb-create .status {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.pjb-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+
+.pjb-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pjb-filter button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border-color: var(--accent);
+}
+
+.pjb-board {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.pjb-board .pjd-column {
+  min-height: 120px;
+  border: 2px dashed transparent;
+}
+
+.pjb-board .pjd-column.pjb-over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.pjb-card {
+  cursor: grab;
+}
+
+.pjb-card.pjb-dragging {
+  opacity: 0.5;
+}
+
+.pjb-status-select {
+  justify-self: start;
+  font-size: var(--fs-1);
+}
+
+.pjb-timeline {
+  display: grid;
+  gap: 12px;
+}
+
+.pjb-axis {
+  position: relative;
+  height: 20px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-1);
+  color: var(--text-muted);
+}
+
+.pjb-tick {
+  position: absolute;
+  bottom: 2px;
+  padding-left: 2px;
+  border-left: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.pjb-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pjb-row {
+  display: grid;
+  gap: 4px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.pjb-row:first-child {
+  border-top: none;
+}
+
+.pjb-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.pjb-track {
+  height: 10px;
+}
+
+.pjb-today {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--warn);
+}
+
+.pjb-legend {
+  margin: 0;
+  font-size: var(--fs-1);
+}
+
+.pjb-undated {
+  padding: 12px;
+  background: var(--surface-2);
+  border-radius: var(--radius-lg);
+}
+
+.pj-embedded {
+  padding-top: 12px;
+}
+
+@media (max-width: 960px) {
+  .pjb-board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .pjb-board {
+    grid-template-columns: 1fr;
+  }
+}

@@ -2,12 +2,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { getMe, getSimilar, getSyncState, isPilot, logout, startSync, syncProgressText, type Me } from './api/client.ts'
+import { SCOPE_LABEL, getProjects, type ProjectScope } from './api/client.ts' // 11/26 사이드바 '프로젝트' 묶음
 import AuthPage from './pages/AuthPage.tsx'
 import CourseDetailPage from './pages/CourseDetailPage.tsx'
 import HomePage from './pages/HomePage.tsx'
 import NotFoundPage from './pages/NotFoundPage.tsx'
 import PortfolioPage from './pages/PortfolioPage.tsx'
 import ProjectPage from './pages/ProjectPage.tsx'
+import ProjectsPage from './pages/ProjectsPage.tsx' // 11/26 프로젝트 모아 보기(칸반·기간 타임라인)
 import PublicProfilePage from './pages/PublicProfilePage.tsx'
 import SearchPage from './pages/SearchPage.tsx'
 import SettingsPage from './pages/SettingsPage.tsx'
@@ -230,12 +232,49 @@ function Sidebar({ me, open, onClose }: { me: Me; open: boolean; onClose: () => 
           )}
         </NavLink>
       ))}
+      <ProjectNav />
       <div className="sidebar-bottom">
         <div className="nav-group">자료 연결</div>
         {isPilot(me) ? <PilotEclassCard /> : <EclassCard me={me} />}
         <LocalCard me={me} />
       </div>
     </aside>
+  )
+}
+
+// 11/26 '프로젝트' 묶음: 과목과 같은 급으로 학교 프로젝트 / 학교 밖 활동. 보관한 프로젝트는 모아 보기에서만 보인다
+const PROJECT_SCOPES: ProjectScope[] = ['SCHOOL', 'EXTERNAL']
+
+function ProjectNav() {
+  const projects = useQuery({ queryKey: ['projects'], queryFn: getProjects, staleTime: 60_000 })
+  const live = (projects.data ?? []).filter((p) => p.status !== 'ARCHIVED')
+  return (
+    <>
+      <div className="nav-group">프로젝트</div>
+      <NavLink to="/projects" end className="nav-link">
+        <span className="nav-icon">
+          <Icon name="portfolio" size={16} />
+        </span>
+        모아 보기
+      </NavLink>
+      {PROJECT_SCOPES.map((scope) => {
+        const rows = live.filter((p) => p.scope === scope)
+        if (rows.length === 0) return null
+        return (
+          <div key={scope} className="nav-subgroup" role="group" aria-label={SCOPE_LABEL[scope]}>
+            <Link to={`/projects?scope=${scope}`} className="nav-subgroup-head">
+              {SCOPE_LABEL[scope]}
+            </Link>
+            {rows.map((p) => (
+              <NavLink key={p.id} to={`/courses/${p.course_id}`} className="nav-link nav-project">
+                <span className="dot" />
+                {p.title}
+              </NavLink>
+            ))}
+          </div>
+        )
+      })}
+    </>
   )
 }
 
@@ -461,6 +500,7 @@ function Shell({ me }: { me: Me }) {
                 <Route path="/search" element={<SearchPage />} />
                 <Route path="/portfolio" element={<PortfolioPage me={me} />} />
                 <Route path="/portfolio/projects/:projectId" element={<ProjectPage />} />
+                <Route path="/projects" element={<ProjectsPage />} />
                 <Route path="/tools/:tool" element={<ToolPage />} />
                 <Route path="/artifacts/:artifactId" element={<ArtifactPage />} />
                 <Route path="/metrics" element={<MetricsPage me={me} />} />

@@ -1,5 +1,7 @@
 // 프로젝트 상세(C안 ②, 11/16). 템플릿 항목을 채우고, 연결한 과목의 산출물(제출 파일·올린 자료)을 가져온다.
 // 글 항목은 칸을 벗어날 때 저장한다. 링크는 주소만 저장한다(크롤링하지 않음).
+// 11/26: 프로젝트는 과목이기도 하다. 같은 편집 칸(ProjectEditor)을 프로젝트 과목 화면(/courses/:id)에도 넣고,
+// 이 화면(/portfolio/projects/:id)에는 그 과목 화면으로 가는 링크를 둔다.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -16,7 +18,9 @@ import {
   type ProjectDetail,
   type ProjectLink,
   type ProjectPatch,
+  type ProjectScope,
   type ProjectStatus,
+  SCOPE_LABEL,
 } from '../api/client.ts'
 import SourceBadge from '../components/SourceBadge.tsx'
 import { usePending } from '../ui/pending.ts'
@@ -37,6 +41,9 @@ function useSave(project: ProjectDetail, onSettled?: (patch: ProjectPatch) => vo
       queryClient.setQueryData(['project', project.id], data)
       void queryClient.invalidateQueries({ queryKey: ['projects'] })
       void queryClient.invalidateQueries({ queryKey: ['public-settings'] })
+      // 제목·학교 안팎은 과목 행에도 있다(사이드바·과목 고르기·과목 화면 제목)
+      void queryClient.invalidateQueries({ queryKey: ['terms'] })
+      void queryClient.invalidateQueries({ queryKey: ['course', data.course_id] })
     },
     onSettled: (_d, _e, patch) => onSettled?.(patch),
   })
@@ -144,16 +151,19 @@ function Outputs({ project }: { project: ProjectDetail }) {
       )}
       <div className="pj-candidates">
         <h4>
-          연결한 과목의 산출물 <SourceBadge kind="eclass" />
+          산출물 후보 <SourceBadge kind="eclass" />
         </h4>
-        {!project.related_course ? (
-          <p className="muted">과목을 연결하면 그 과목에 낸 과제 파일과 올린 자료가 여기에 나옵니다.</p>
-        ) : candidates.isPending ? (
+        <p className="muted">이 프로젝트에 올린 자료와, 연결한 수업 과목에 낸 과제 파일·올린 자료가 나옵니다.</p>
+        {candidates.isPending ? (
           <p className="placeholder">불러오는 중…</p>
         ) : candidates.error ? (
           <p className="status status-error">{candidates.error.message}</p>
         ) : candidates.data.length === 0 ? (
-          <p className="muted">{project.related_course.name}에 낸 파일이나 올린 자료가 없습니다.</p>
+          <p className="muted">
+            {project.related_course
+              ? `이 프로젝트와 ${project.related_course.name}에 올리거나 낸 파일이 없습니다.`
+              : '이 프로젝트에 올린 자료가 없습니다. 수업 과목을 연결하면 그 과목에 낸 과제 파일도 나옵니다.'}
+          </p>
         ) : (
           <ul className="pj-cand-list">
             {candidates.data.map((c) => (
@@ -233,7 +243,10 @@ function Links({ project }: { project: ProjectDetail }) {
   )
 }
 
-function ProjectView({ project }: { project: ProjectDetail }) {
+const SCOPES: ProjectScope[] = ['SCHOOL', 'EXTERNAL']
+
+// 포트폴리오 칸 편집(제목, 상태, 학교 안팎, 공개, 연결 과목, 템플릿 항목). embedded: 프로젝트 과목 화면 안에 넣음
+export function ProjectEditor({ project, embedded = false }: { project: ProjectDetail; embedded?: boolean }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const save = useSave(project)
@@ -244,21 +257,31 @@ function ProjectView({ project }: { project: ProjectDetail }) {
   const remove = useMutation({
     mutationFn: () => deleteProject(project.id),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['projects'] })
-      navigate('/portfolio')
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['projects'] }),
+        queryClient.invalidateQueries({ queryKey: ['terms'] }),
+      ])
+      navigate(embedded ? '/projects' : '/portfolio')
     },
   })
   const pct = project.progress_total ? Math.round((project.progress_done / project.progress_total) * 100) : 0
 
   const sectionBody = (key: string) => project.sections.find((s) => s.key === key)?.body ?? ''
   return (
-    <div className="page">
-      <nav className="crumbs" aria-label="위치">
-        <Link to="/portfolio">포트폴리오</Link> / <span>{project.kind_label}</span>
-      </nav>
+    <>
       <TextField key={`t-${project.title}`} label="제목" value={project.title} onSave={(v) => v.trim() && save.mutate({ title: v })} />
       <div className="pj-meta">
         <span className="pill">{project.kind_label}</span>
+        <label>
+          구분{' '}
+          <select value={project.scope} onChange={(e) => save.mutate({ scope: e.target.value as ProjectScope })}>
+            {SCOPES.map((s) => (
+              <option key={s} value={s}>
+                {SCOPE_LABEL[s]}
+              </option>
+            ))}
+          </select>
+        </label>
         <label>
           상태{' '}
           <select value={project.status} onChange={(e) => save.mutate({ status: e.target.value as ProjectStatus })}>
@@ -281,7 +304,7 @@ function ProjectView({ project }: { project: ProjectDetail }) {
           공개 프로필에 보이기
         </label>
         <label>
-          연결 과목{' '}
+          연결 수업 과목{' '}
           <select
             value={project.related_course?.id ?? ''}
             onChange={(e) => save.mutate({ related_course_id: e.target.value || null })}
@@ -362,15 +385,38 @@ function ProjectView({ project }: { project: ProjectDetail }) {
           className="danger"
           disabled={remove.isPending}
           onClick={() => {
-            if (window.confirm(`'${project.title}' 프로젝트를 지울까요? 글과 링크만 지우고, 산출물 파일은 남습니다.`)) remove.mutate()
+            const ask = `'${project.title}' 프로젝트를 지울까요? 글과 링크를 지우고, 이 프로젝트에 넣은 파일은 남아 '분류 안 된 파일'로 돌아갑니다. 이 프로젝트에서 만든 AI 산출물은 함께 지워집니다.`
+            if (window.confirm(ask)) remove.mutate()
           }}
         >
           프로젝트 지우기
         </button>
         {remove.error && <span className="status status-error"> {remove.error.message}</span>}
       </p>
+    </>
+  )
+}
+
+function ProjectView({ project }: { project: ProjectDetail }) {
+  return (
+    <div className="page">
+      <nav className="crumbs" aria-label="위치">
+        <Link to="/portfolio">포트폴리오</Link> / <span>{project.kind_label}</span>
+      </nav>
+      <p className="muted">
+        자료 올리기와 옮기기는 <Link to={`/courses/${project.course_id}`}>프로젝트 화면</Link>에서 합니다.
+      </p>
+      <ProjectEditor project={project} />
     </div>
   )
+}
+
+// 프로젝트 과목 화면에 넣는 편집 칸(프로젝트 id로 읽는다)
+export function ProjectPanel({ projectId }: { projectId: string }) {
+  const project = useQuery({ queryKey: ['project', projectId], queryFn: () => getProject(projectId) })
+  if (project.isPending) return <p className="placeholder">불러오는 중…</p>
+  if (project.error) return <p className="status status-error">프로젝트를 불러오지 못했습니다. {project.error.message}</p>
+  return <ProjectEditor key={project.data.id} project={project.data} embedded />
 }
 
 function ProjectPage() {
