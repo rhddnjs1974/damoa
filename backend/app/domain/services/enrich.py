@@ -755,7 +755,7 @@ def _corpus(session: Session, user_id: uuid.UUID) -> list[tuple[File, FileText]]
     return list(session.execute(
         sa.select(File, FileText).join(FileText, FileText.file_id == File.id)
         .where(File.user_id == user_id, File.superseded_by_id.is_(None))
-    ).tuples().all())
+    ).all())
 
 
 def ensure_concepts(session: Session, user_id: uuid.UUID) -> tuple[dict[uuid.UUID, list[str]], dict[str, int], dict[str, str]]:

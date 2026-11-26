@@ -277,7 +277,7 @@ def course_highlights(course_id: uuid.UUID, session: Session = Depends(get_sessi
     rows = session.execute(
         sa.select(LectureHighlight, File).join(File, File.id == LectureHighlight.file_id)
         .where(File.user_id == user.id, File.course_id == course_id, File.superseded_by_id.is_(None))
-    ).tuples().all()
+    ).all()
     rank = {"high": 0, "mid": 1, "low": 2}
     rows = sorted(rows, key=lambda r: (rank.get(r[0].importance, 3), r[1].week_no or 99, r[1].filename, r[0].position))
     return [CourseHighlightOut(**_hl(h).model_dump(), filename=f.filename, week_no=f.week_no) for h, f in rows]
@@ -357,6 +357,6 @@ def pending(session: Session = Depends(get_session), user: User = Depends(get_cu
         .where(File.user_id == user.id, File.superseded_by_id.is_(None), FileText.enrich_kind == "handwriting",
                FileText.enrich_status.in_(["pending", "running"]))
         .order_by(File.created_at.desc()).limit(50)
-    ).tuples().all()
+    ).all()
     return [PendingOut(file_id=f.id, filename=f.filename, status=ft.enrich_status or "pending",
                        pages_done=ft.enrich_pages_done or 0, pages_total=ft.enrich_pages_total) for f, ft in rows]
