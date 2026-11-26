@@ -8,6 +8,7 @@ import { getReuseMetricScoped } from '../api/client.ts' // 11/20 6번 묶음: �
 import MetricsTop from './MetricsTop.tsx'
 import SyncMetrics from './SyncMetrics.tsx'
 import { useMetricsScope } from './metricsScope.ts'
+import { useAiTools } from '../ai/enabled.ts'
 import FeedbackMetrics from './FeedbackMetrics.tsx' // 11/20 6번 묶음: 받은 의견, 가격 반응
 import SearchExperimentMetrics from './SearchExperimentMetrics.tsx'
 import VerificationMetrics from './VerificationMetrics.tsx'
@@ -58,6 +59,10 @@ function Summary({ w }: { w: ReuseWindow }) {
 function MetricsPage({ me }: { me: Me }) {
   const [days, setDays] = useState<(typeof PERIODS)[number]>(7)
   const scope = useMetricsScope()
+  const ai = useAiTools()
+  // AI 학습 도구를 끄면(11/26 기본) AI 결과 다시 열기·다시 풀기는 새로 쌓이지 않는다. 기록 코드는 그대로이고 이름 뒤에 적는다
+  const label = (b: ReuseBehavior) =>
+    !ai && (b === 'artifact_reopen' || b === 'quiz_retry') ? `${BEHAVIOR_LABEL[b]}(11/26부터 화면 숨김)` : BEHAVIOR_LABEL[b]
   const metric = useQuery({ queryKey: ['metrics', 'reuse', days, scope], queryFn: () => getReuseMetricScoped(days, scope), enabled: me.is_admin })
   if (!me.is_admin) {
     return (
@@ -104,7 +109,7 @@ function MetricsPage({ me }: { me: Me }) {
               <tbody>
                 {m.summary.behaviors.map((b) => (
                   <tr key={b.behavior}>
-                    <th scope="row">{BEHAVIOR_LABEL[b.behavior]}</th>
+                    <th scope="row">{label(b.behavior)}</th>
                     <td>{b.events}</td>
                     <td>{b.users}명</td>
                   </tr>
@@ -144,6 +149,7 @@ function MetricsPage({ me }: { me: Me }) {
               <li>AI 결과물 다시 열기: 만든 날(한국 날짜) 다음 날 이후에 다시 열 때. 학기와 상관없습니다.</li>
               <li>문제 다시 풀기: 같은 단어장 퀴즈나 빈칸·예상문제를 두 번째 이상 채점할 때.</li>
               <li>포트폴리오에 가져오기: 과목에 속한 파일을 프로젝트 산출물로 넣을 때. 학기와 상관없습니다.</li>
+              {!ai && <li>AI 결과물 다시 열기와 문제 다시 풀기는 11/26부터 화면이 숨겨져 새로 쌓이지 않습니다.</li>}
               <li>사용자 기준: 기간 안에 다모아를 쓴 사람(로그인한 화면을 연 날, 검색·올리기·AI 사용 등) 중 위 행동을 한 번이라도 한 사람의 비율.</li>
               <li>
                 자료 기준: 쓴 사람들의 재사용할 수 있는 자료(지난 학기 파일, 기간 끝 전날까지 만든 AI 결과물, 가져온 파일) 중 기간 안에 다시

@@ -26,6 +26,7 @@ import { loadSaved } from './local/folder.ts'
 import { resetAnalytics, track } from './analytics.ts'
 import { AnalyticsBridge, ConsentBanner } from './components/AnalyticsConsent.tsx'
 import AiJobStatus from './components/AiJobStatus.tsx'
+import { aiToolsOn } from './ai/enabled.ts' // 11/26 AI 학습 도구 숨기기(기본 꺼짐)
 import DecisionPanel from './components/DecisionPanel.tsx'
 import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import { colorOf, courseColors, useThisMonthDashboard } from './ui/format.ts'
@@ -194,15 +195,16 @@ function Sidebar({ me, open, onClose }: { me: Me; open: boolean; onClose: () => 
           )}
         </NavLink>
       ))}
-      <div className="nav-group">AI 학습 도구</div>
-      {AI_NAV.map((item) => (
-        <NavLink key={item.to} to={item.to} className="nav-link">
-          <span className="nav-icon">
-            <Icon name={item.icon} size={16} />
-          </span>
-          {item.label}
-        </NavLink>
-      ))}
+      {aiToolsOn(me) && <div className="nav-group">AI 학습 도구</div>}
+      {aiToolsOn(me) &&
+        AI_NAV.map((item) => (
+          <NavLink key={item.to} to={item.to} className="nav-link">
+            <span className="nav-icon">
+              <Icon name={item.icon} size={16} />
+            </span>
+            {item.label}
+          </NavLink>
+        ))}
       {me.is_admin && (
         <>
           <div className="nav-group">관리</div>
@@ -329,7 +331,7 @@ function Topbar({
         </span>
       )}
       <SearchBox />
-      <AiJobStatus />
+      {aiToolsOn(me) && <AiJobStatus />}
       <FeedbackButton icon />
       <div className="user-menu">
         <span className="avatar">{initials(me.display_name)}</span>
@@ -461,8 +463,9 @@ function Shell({ me }: { me: Me }) {
                 <Route path="/search" element={<SearchPage />} />
                 <Route path="/portfolio" element={<PortfolioPage me={me} />} />
                 <Route path="/portfolio/projects/:projectId" element={<ProjectPage />} />
-                <Route path="/tools/:tool" element={<ToolPage />} />
-                <Route path="/artifacts/:artifactId" element={<ArtifactPage />} />
+                {/* AI 학습 도구를 끄면(11/26 기본) 없는 화면 */}
+                <Route path="/tools/:tool" element={aiToolsOn(me) ? <ToolPage /> : <NotFoundPage />} />
+                <Route path="/artifacts/:artifactId" element={aiToolsOn(me) ? <ArtifactPage /> : <NotFoundPage />} />
                 <Route path="/metrics" element={<MetricsPage me={me} />} />
                 <Route path="/local" element={<LocalFolderPage me={me} />} />
                 <Route path="/experiment" element={<SearchTaskPage />} />

@@ -30,6 +30,9 @@ from app.domain.services.reuse import ACTIVE_EVENT, kst_day_start, reuse_summary
 
 from .conftest import TEST_EMAIL
 
+# 11/26부터 AI 학습 도구는 기본 꺼짐. 이 파일의 시험은 켠 상태로 본다
+pytestmark = pytest.mark.usefixtures("ai_tools_on")
+
 
 def _term(user: User, key: str, year: int, season: Season, start: datetime) -> Term:
     order = {Season.SPRING: 1, Season.SUMMER: 2, Season.FALL: 3}[season]

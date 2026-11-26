@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import (
     SESSION_COOKIE,
     AdapterFactory,
+    ai_tools_enabled,
     get_adapter_factory,
     get_current_user,
     get_lms,
@@ -107,6 +108,8 @@ class MeOut(BaseModel):
     cohort: str = UserCohort.TEAM.value
     privacy_required: bool = False
     privacy_version: str = PRIVACY_VERSION
+    # 11/26: AI 학습 도구를 켰는지(배포 설정 AI_TOOLS_ENABLED, 기본 꺼짐). 화면은 이 값으로 메뉴·버튼·주소를 숨긴다
+    ai_tools: bool = False
 
 
 class AnalyticsIn(BaseModel):
@@ -162,6 +165,7 @@ def _me(user: User, connection: LmsConnection) -> MeOut:
         is_admin=is_admin(user),
         analytics=AnalyticsOut(consent=user.analytics_consent, api_key=analytics_key_for(user)),
         cohort=str(user.cohort or UserCohort.TEAM), privacy_required=privacy_required(user),
+        ai_tools=ai_tools_enabled(),
     )
 
 

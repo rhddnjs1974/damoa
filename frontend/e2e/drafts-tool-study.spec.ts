@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { AI_OFF_REASON, aiToolsOn } from './ai.ts'
 import { signIn } from './auth.ts'
 
 // 회의 시안(11/21 8번 묶음, 피드백 [22]): 단어장 '한 장씩 외우기'(tool-vocab: study)와 빈칸·예상문제 '한 문제씩'(tool-quiz: onebyone).
@@ -31,6 +32,7 @@ async function blur(page: Page) {
 test('단어장 시안: 한 장씩 외우기', async ({ page }) => {
   test.skip(!process.env.E2E_FAKE_AI, '내 PC의 가짜 LLM 시험 서버에서만')
   await signIn(page)
+  test.skip(!(await aiToolsOn(page)), AI_OFF_REASON)
   await draftsOn(page)
   await make(page, 'vocab')
 
@@ -97,6 +99,7 @@ test('단어장 시안: 한 장씩 외우기', async ({ page }) => {
 test('빈칸·예상문제 시안: 한 문제씩', async ({ page }) => {
   test.skip(!process.env.E2E_FAKE_AI, '내 PC의 가짜 LLM 시험 서버에서만')
   await signIn(page)
+  test.skip(!(await aiToolsOn(page)), AI_OFF_REASON)
   await draftsOn(page)
   await make(page, 'quiz')
 

@@ -7,6 +7,8 @@ GET  /api/artifacts                 내 산출물(과목별로 거를 수 있음
 GET/PATCH/DELETE /api/artifacts/{id}
 POST /api/artifacts/{id}/attempts   퀴즈·문제를 푼 결과(규칙 채점, AI 호출 없음)
 POST /api/artifacts/{id}/flags      항목 하나에 '틀림' 표시를 하거나 지움(11/19, 정확도 검증 2층)
+
+11/26: AI_TOOLS_ENABLED가 꺼져 있으면(기본) 이 파일의 모든 주소가 404다(deps.require_ai_tools). 만든 산출물은 지우지 않는다.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_ai_tools
 from app.config import settings
 from app.db import get_session
 from app.domain.models import Artifact, Course, QuizAttempt, QuizMethod, Term, User, utcnow
@@ -50,7 +52,8 @@ from app.domain.services.reuse import REUSE_QUIZ
 from app.domain.services.timeline import term_label
 from app.integrations.llm.base import LlmClient
 
-router = APIRouter(tags=["ai-tools"])
+# 꺼져 있으면 로그인 확인보다 먼저 404(11/26)
+router = APIRouter(tags=["ai-tools"], dependencies=[Depends(require_ai_tools)])
 
 DEFAULT_MODEL = "claude-opus-5-5"
 

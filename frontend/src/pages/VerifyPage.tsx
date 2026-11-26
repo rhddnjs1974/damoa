@@ -3,6 +3,7 @@
 // 2) AI 결과 채점: 내 산출물의 처음 결과 항목마다 자료 발췌를 보고 맞음·일부 맞음·틀림. 규칙 근거 확인 결과는 보이지 않는다.
 // 정의와 분담은 docs/verification.md
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useAiTools } from '../ai/enabled.ts'
 import { useState } from 'react'
 import {
   getGradableArtifacts,
@@ -301,7 +302,9 @@ function AiGrading() {
 }
 
 function VerifyPage() {
-  const [tab, setTab] = useState<'similar' | 'ai'>('similar')
+  const [pickedTab, setTab] = useState<'similar' | 'ai'>('similar')
+  const ai = useAiTools() // AI 학습 도구를 끄면(11/26 기본) AI 결과 채점 탭을 숨긴다(서버도 404)
+  const tab = ai ? pickedTab : 'similar'
   const access = useQuery({ queryKey: ['verification', 'access'], queryFn: getVerificationAccess, staleTime: 5 * 60_000 })
   if (access.isPending) return <div className="page">불러오는 중…</div>
   if (!access.data?.allowed) {
@@ -317,16 +320,20 @@ function VerifyPage() {
       <div className="page-head">
         <h1>검증</h1>
         <p className="lead">
-          유사 파일 판별과 AI 결과가 맞는지 팀원이 직접 표시합니다. 내 파일과 내 산출물만 보이고, 관리자 지표에는 합친 수와 비율만 나갑니다.
+          {ai
+            ? '유사 파일 판별과 AI 결과가 맞는지 팀원이 직접 표시합니다. 내 파일과 내 산출물만 보이고, 관리자 지표에는 합친 수와 비율만 나갑니다.'
+            : '유사 파일 판별이 맞는지 팀원이 직접 표시합니다. 내 파일만 보이고, 관리자 지표에는 합친 수와 비율만 나갑니다.'}
         </p>
       </div>
       <div className="tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'similar'} className={tab === 'similar' ? 'active' : ''} onClick={() => setTab('similar')}>
           유사 파일 정답 쌍
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'ai'} className={tab === 'ai' ? 'active' : ''} onClick={() => setTab('ai')}>
-          AI 결과 채점
-        </button>
+        {ai && (
+          <button type="button" role="tab" aria-selected={tab === 'ai'} className={tab === 'ai' ? 'active' : ''} onClick={() => setTab('ai')}>
+            AI 결과 채점
+          </button>
+        )}
       </div>
       {tab === 'similar' ? <SimilarLabeling /> : <AiGrading />}
     </div>

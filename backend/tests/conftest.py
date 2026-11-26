@@ -76,3 +76,11 @@ def client(anon_client: TestClient, user: User) -> TestClient:
     """테스트 사용자로 로그인한 클라이언트."""
     anon_client.cookies.set(SESSION_COOKIE, make_session_token(user.id, TEST_SECRET, session_lifetime()))
     return anon_client
+
+
+@pytest.fixture
+def ai_tools_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """AI 학습 도구를 켠 상태(11/26부터 기본 꺼짐). AI 도구 API를 부르는 시험이 쓴다."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "AI_TOOLS_ENABLED", True)

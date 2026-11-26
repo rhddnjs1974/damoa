@@ -62,6 +62,11 @@ class Settings(BaseSettings):
     # 11/19 결정 11(파일럿 운영): 한 달 예산 중 시연 몫(USD). 관리자(ADMIN_EMAILS)와 시연 계정이 아닌 사용자는
     # '예산 - 이 값'에 닿으면 막고, 그 둘은 예산 끝까지 쓴다. 0이면 모두 예산 끝까지
     AI_DEMO_RESERVE_USD: float = 5.0
+    # 11/26 AI 학습 도구(단어장·순서도·마인드맵·요약본·빈칸·예상문제·교차분석) 켜기. 기본 꺼짐(11/25 팀 회의 결정, 11/26 승인):
+    # 끄면 화면의 메뉴·버튼·주소(/tools, /artifacts)를 숨기고 API(/api/ai/*, /api/artifacts*, 검증의 AI 채점)는 404를 준다.
+    # 만든 산출물과 코드는 그대로 둔다. 다시 켜려면 AI_TOOLS_ENABLED=true(docs/ai-tools.md 맨 위).
+    # 판단 창의 'AI로 과목 찾기'(classify_ai)는 이 값과 상관없이 그대로다
+    AI_TOOLS_ENABLED: bool = False
     # 11/20 6번 묶음(후보 23): 확신 낮은 파일만 AI로 과목 찾기. 사용자당 하루 횟수(AI 도구 횟수와 따로, 정한 값)와 모델
     # (단순 분류라 싼 모델). 한 달 예산은 AI_MONTHLY_BUDGET_USD를 AI 도구와 같이 쓴다(app/domain/services/classify_ai.py)
     CLASSIFY_AI_DAILY: int = 30

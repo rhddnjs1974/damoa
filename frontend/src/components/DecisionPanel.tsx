@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 import { Link, useLocation } from 'react-router-dom'
 import { confirmFile, getUnclassifiedFiles, patchFile, type FileItem, type UploadResult } from '../api/client.ts'
 import { HINT_KIND_LABEL, pairLink } from '../similar/groups.ts'
+import { useAiTools } from '../ai/enabled.ts'
 import { makeWithFileUrl, placement } from '../upload/place.ts'
 import { refreshAfterDecision, useUpload, type Decision, type Place } from '../upload/state.ts'
 import AiClassifySuggest from './AiClassifySuggest.tsx'
@@ -145,7 +146,8 @@ function DecisionCard({ item, onDecided }: { item: Item; onDecided: (key: string
   // AI로 과목 찾기(11/20 6번 묶음): 분류 못 함·확인 필요 카드만, 본문을 못 읽은 파일은 빼고. 서버도 같은 기준으로 다시 확인한다
   const canAskAi = (unclassified || low) && result?.text_method !== 'none'
   const [aiPick, setAiPick] = useState<{ courseId: string; week: number | null } | null>(null)
-  const make = makeWithFileUrl(file)
+  const ai = useAiTools()
+  const make = ai ? makeWithFileUrl(file) : null // AI 학습 도구를 끄면(11/26 기본) 단어장 만들기 링크를 숨긴다
   const folder = folderOf(path)
 
   return (
@@ -255,7 +257,8 @@ function DecisionCard({ item, onDecided }: { item: Item; onDecided: (key: string
 function DecidedRow({ decision }: { decision: Decision }) {
   const [editing, setEditing] = useState(false)
   const { save, error, pending } = useSave(decision.file.id, decision.original, () => setEditing(false))
-  const make = makeWithFileUrl(decision.file)
+  const ai = useAiTools()
+  const make = ai ? makeWithFileUrl(decision.file) : null
   return (
     <li className="decided-row">
       <span className="decided-name">{decision.file.filename}</span>

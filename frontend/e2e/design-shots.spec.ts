@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { aiToolsOn } from './ai.ts'
 import { signIn } from './auth.ts'
 
 // 디자인 정돈 전후 비교용 화면 캡처(11/20 7번 묶음). E2E_DESIGN_SHOTS에 저장할 폴더를 주면 돈다.
@@ -19,7 +20,8 @@ for (const width of [1280, 375]) {
     test.skip(!dir, 'E2E_DESIGN_SHOTS를 줄 때만')
     await page.setViewportSize({ width, height: width > 700 ? 900 : 800 })
     await signIn(page)
-    for (const screen of SCREENS) {
+    const ai = await aiToolsOn(page) // AI 학습 도구를 끈 서버(11/26 기본)에서는 도구 화면을 찍지 않는다
+    for (const screen of SCREENS.filter((s) => ai || !s.path.startsWith('/tools/'))) {
       await page.goto(screen.path)
       await screen.ready(page)
       await page.waitForTimeout(500) // 글꼴·지연 불러오기가 자리 잡게

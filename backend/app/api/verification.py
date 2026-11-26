@@ -9,6 +9,7 @@
 - GET  /api/metrics/verification                        관리자 지표(수와 비율만, 사람별 목록 없음)
 
 다른 사람의 파일·산출물은 받지 않는다(404). 팀원이 아닌 사용자는 403.
+11/26: AI 학습 도구가 꺼져 있으면(AI_TOOLS_ENABLED, 기본) AI 채점 주소 셋은 404다. 지표(/api/metrics/verification)는 그대로.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_ai_tools
 from app.api.metrics import require_admin
 from app.db import get_session
 from app.domain.models import ItemGrade, PairLabel, User, UserCohort
@@ -96,12 +97,12 @@ def similar_label(
     return {"saved": True, "progress": label_progress(session, user.id)}
 
 
-@router.get("/verification/ai/artifacts")
+@router.get("/verification/ai/artifacts", dependencies=[Depends(require_ai_tools)])
 def ai_artifacts(session: Session = Depends(get_session), user: User = Depends(require_team)) -> dict[str, Any]:
     return {"artifacts": gradable_artifacts(session, user.id)}
 
 
-@router.get("/verification/ai/artifacts/{artifact_id}")
+@router.get("/verification/ai/artifacts/{artifact_id}", dependencies=[Depends(require_ai_tools)])
 def ai_artifact(
     artifact_id: uuid.UUID, session: Session = Depends(get_session), user: User = Depends(require_team)
 ) -> dict[str, Any]:
@@ -117,7 +118,7 @@ class GradeIn(BaseModel):
     grade: Literal["correct", "partial", "wrong"]
 
 
-@router.post("/verification/ai/grades")
+@router.post("/verification/ai/grades", dependencies=[Depends(require_ai_tools)])
 def ai_grade(body: GradeIn, session: Session = Depends(get_session), user: User = Depends(require_team)) -> dict[str, bool]:
     try:
         save_grade(session, user.id, body.artifact_id, body.key, ItemGrade(body.grade))

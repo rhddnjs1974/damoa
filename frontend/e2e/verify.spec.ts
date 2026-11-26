@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { aiToolsOn } from './ai.ts'
 import { signIn } from './auth.ts'
 
 // 사람 검증 화면(11/20 6번 묶음, 결정 9). 팀원(cohort=team)이면 메뉴 '검증'이 보이고 두 탭이 열린다.
@@ -33,6 +34,11 @@ test('검증 화면: 팀원만 메뉴와 두 탭', async ({ page }) => {
     await expect(page.getByText('시스템이 찾은 쌍입니다')).toHaveCount(0)
   }
 
-  await page.getByRole('tab', { name: 'AI 결과 채점' }).click()
-  await expect(page.getByRole('heading', { name: 'AI 결과 채점' })).toBeVisible()
+  // AI 학습 도구를 끈 서버(11/26 기본)에서는 'AI 결과 채점' 탭이 없다
+  if (await aiToolsOn(page)) {
+    await page.getByRole('tab', { name: 'AI 결과 채점' }).click()
+    await expect(page.getByRole('heading', { name: 'AI 결과 채점' })).toBeVisible()
+  } else {
+    await expect(page.getByRole('tab', { name: 'AI 결과 채점' })).toHaveCount(0)
+  }
 })

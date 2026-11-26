@@ -1,6 +1,7 @@
 // 관리자 지표 화면의 사람 검증(11/20 6번 묶음, 결정 9). 팀원이 '검증' 화면에서 표시·채점한 것을 합친 수와 비율만.
 // 기간과 범위(파일럿만·전체)는 없다: 표시·채점은 팀원만 하고, 지금까지 한 것 전부를 센다. 정의는 docs/verification.md
 import { useQuery } from '@tanstack/react-query'
+import { useAiTools } from '../ai/enabled.ts'
 import { getVerificationMetrics, type GradeRow, type VerificationMetrics as Metrics } from '../api/verification.ts'
 
 const TOOL_LABEL: Record<string, string> = {
@@ -151,6 +152,7 @@ function Ai({ a }: { a: Metrics['ai'] }) {
 }
 
 function VerificationMetrics() {
+  const ai = useAiTools() // AI 학습 도구를 끄면(11/26 기본) AI 결과 채점 칸을 숨긴다(서버 집계는 그대로)
   const metrics = useQuery({ queryKey: ['metrics', 'verification'], queryFn: getVerificationMetrics })
   if (metrics.isPending) return <p className="muted">사람 검증 불러오는 중…</p>
   if (metrics.error) return <p className="status status-error">{metrics.error.message}</p>
@@ -158,7 +160,7 @@ function VerificationMetrics() {
     <>
       <p className="muted">사람 검증: 팀원이 '검증' 화면에서 지금까지 표시·채점한 전부(기간·범위와 상관없음).</p>
       <Similar s={metrics.data.similar} />
-      <Ai a={metrics.data.ai} />
+      {ai && <Ai a={metrics.data.ai} />}
     </>
   )
 }

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { aiToolsOn } from './ai.ts'
 import { signIn } from './auth.ts'
 
 // 11/19 4번 묶음(결정 6, 팀원 피드백 6-2·6-3, 후보 8): 주차 화면이 첫 화면인 과목 화면, 주차 칸·주차 목록에 놓기,
@@ -75,9 +76,14 @@ test('과목 화면은 주차 화면이 먼저이고 ?week가 남으며, 예전 
   // 새로고침해도 그 주차
   await page.reload()
   await expect(page.getByRole('region', { name: `${c!.week}주차` })).toBeVisible()
-  // 도구 버튼은 과목·주차를 넘긴다
-  const tool = page.getByRole('group', { name: `${c!.week}주차 자료로 만들기` }).getByRole('link', { name: '단어장' })
-  await expect(tool).toHaveAttribute('href', new RegExp(`/tools/vocab\\?course=${c!.id}&week=${c!.week}`))
+  // 도구 버튼은 과목·주차를 넘긴다. AI 학습 도구를 끈 서버(11/26 기본)에서는 버튼 묶음과 산출물 탭이 없다
+  const tools = page.getByRole('group', { name: `${c!.week}주차 자료로 만들기` })
+  if (await aiToolsOn(page)) {
+    await expect(tools.getByRole('link', { name: '단어장' })).toHaveAttribute('href', new RegExp(`/tools/vocab\\?course=${c!.id}&week=${c!.week}`))
+  } else {
+    await expect(tools).toHaveCount(0)
+    await expect(page.getByRole('tab', { name: /산출물/ })).toHaveCount(0)
+  }
   // '주차 미정' 칸은 주차 화면 아래에
   await expect(page.getByRole('region', { name: '주차 미정' })).toBeVisible()
   // 과제·산출물 탭은 그대로
@@ -145,12 +151,16 @@ test('강의안 항목에 내 필기를 붙이고, 교차분석은 그 필기를
   const notes = item.getByRole('list', { name: `${c!.itemTitle}의 내 필기` })
   await expect(notes).toContainText(name)
   const compare = notes.locator('li').filter({ hasText: name }).getByRole('link', { name: '강의안-필기 교차분석' })
-  const href = (await compare.getAttribute('href')) ?? ''
-  expect(href).toContain('/tools/compare?')
-  expect(href).toContain('notes=file%3A')
-  await compare.click()
-  await expect(page.getByRole('group', { name: '내 필기' }).getByRole('checkbox', { name: new RegExp(name) })).toBeChecked()
-  await page.goBack()
+  if (await aiToolsOn(page)) {
+    const href = (await compare.getAttribute('href')) ?? ''
+    expect(href).toContain('/tools/compare?')
+    expect(href).toContain('notes=file%3A')
+    await compare.click()
+    await expect(page.getByRole('group', { name: '내 필기' }).getByRole('checkbox', { name: new RegExp(name) })).toBeChecked()
+    await page.goBack()
+  } else {
+    await expect(compare).toHaveCount(0) // AI 학습 도구를 끈 서버(11/26 기본)
+  }
   await notes.locator('li').filter({ hasText: name }).getByRole('button', { name: '떼기' }).click()
   await expect(notes.locator('li').filter({ hasText: name })).toHaveCount(0)
   // 뗀 필기는 주차 칸의 내 파일로 남는다

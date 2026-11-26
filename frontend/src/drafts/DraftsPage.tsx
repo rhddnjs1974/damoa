@@ -1,6 +1,7 @@
 // '회의 시안' 화면(/drafts, 11/21 8번 묶음). 팀원만. 시안 보기를 켜고 끄고, 시안마다 고른 값과 그 화면으로 가는 링크를 둔다.
 // 로고 시안은 이 화면에서 세 안을 나란히 본다(LogoDrafts, 다른 파일).
 import { Link } from 'react-router-dom'
+import { useAiTools } from '../ai/enabled.ts'
 import { DRAFTS, pickDraft, setDraftsOn, useDraftsOn, useIsTeam, useDraft, type DraftDef } from './drafts.ts'
 import LogoDrafts from './LogoDrafts.tsx'
 
@@ -42,6 +43,7 @@ function DraftRow({ def }: { def: DraftDef }) {
 function DraftsPage() {
   const team = useIsTeam()
   const on = useDraftsOn()
+  const ai = useAiTools() // AI 학습 도구를 끄면(11/26 기본) 도구 결과 보기 시안을 빼고 보인다
   if (!team) return <p className="muted">회의 시안은 팀원만 볼 수 있습니다.</p>
   return (
     <div className="page drafts-page">
@@ -56,7 +58,7 @@ function DraftsPage() {
       {on && (
         <>
           <ul className="draft-list">
-            {DRAFTS.map((d) => (
+            {DRAFTS.filter((d) => ai || !d.path.startsWith('/tools/')).map((d) => (
               <DraftRow key={d.key} def={d} />
             ))}
           </ul>
