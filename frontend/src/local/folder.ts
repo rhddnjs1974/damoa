@@ -2,7 +2,7 @@
 // 11/16 결정(브라우저별로 최선): Chrome·Edge는 고른 폴더를 이 브라우저(IndexedDB)에 기억해 '다시 훑기'로 다시 보고,
 // Firefox·Safari는 훑을 때마다 폴더를 다시 고른다(webkitdirectory). 자동 감시는 하지 않는다(사용자가 누를 때만).
 // 이 파일은 폴더를 읽기만 한다. 후보 계산을 위해 서버로 보내는 것은 화면(LocalFolderPage)이 정하고 화면에 적는다.
-import { add, emptyResult, skipDir, type Collected } from '../upload/collect.ts'
+import { add, emptyResult, skipDir, skipFolder, type Collected } from '../upload/collect.ts'
 
 // 브라우저 API 타입(lib.dom에 아직 없는 부분만)
 type Perm = 'granted' | 'denied' | 'prompt'
@@ -32,7 +32,8 @@ export async function ensureRead(handle: DirHandle): Promise<boolean> {
   return (await handle.requestPermission({ mode: 'read' })) === 'granted'
 }
 
-// 고른 폴더 안을 읽는다(올리기의 폴더 끌어 놓기와 같은 건너뛰기 규칙: node_modules·.git·숨김 파일·50MB 초과, 500개까지)
+// 고른 폴더 안을 읽는다(올리기의 폴더 끌어 놓기와 같은 건너뛰기 규칙: upload/skip.ts, 50MB 초과, 500개까지).
+// 건너뛴 파일·폴더는 지우지 않고 out.skipped에 이유와 함께 남긴다(화면이 '건너뛴 파일 N개'로 접어 보인다)
 export async function collectFromHandle(root: DirHandle): Promise<Collected> {
   const out = emptyResult()
   async function walk(dir: DirHandle, prefix: string): Promise<void> {
@@ -49,7 +50,7 @@ export async function collectFromHandle(root: DirHandle): Promise<Collected> {
       const path = prefix + h.name
       if (h.kind === 'directory') {
         if (skipDir(h.name)) {
-          out.skippedDirs += 1
+          skipFolder(out, path)
           continue
         }
         await walk(h, path + '/')
@@ -62,8 +63,10 @@ export async function collectFromHandle(root: DirHandle): Promise<Collected> {
       }
     }
   }
-  // 경로는 고른 폴더 이름부터(끌어 놓기·폴더 고르기와 같게. 폴더 이름도 과목 근거가 된다)
-  await walk(root, root.name + '/')
+  // 경로는 고른 폴더 이름부터(끌어 놓기·폴더 고르기와 같게. 폴더 이름도 과목 근거가 된다).
+  // 고른 폴더 자체가 건너뛰는 폴더(build 등)이면 서버도 그 경로를 받지 않으므로 여기서 같이 건너뛴다
+  if (skipDir(root.name)) skipFolder(out, root.name)
+  else await walk(root, root.name + '/')
   return out
 }
 

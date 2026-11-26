@@ -1,5 +1,7 @@
 // 올릴 파일 모으기: 파일·폴더 끌어 놓기와 "폴더 고르기"를 같은 모양(파일 + 상대 경로)으로 바꾼다.
 // 폴더 이름("proj01/report_images")은 서버에서 분류 근거로만 쓰고 저장하지 않는다.
+// 건너뛰는 규칙은 skip.ts(skip-rules.json, 서버와 같은 목록). 건너뛴 것은 지우지 않고 이유와 함께 skipped에 남긴다.
+import { skipDirReason, skipFileReason, type SkipReason } from './skip.ts'
 
 export type PickedFile = {
   file: File
@@ -7,10 +9,12 @@ export type PickedFile = {
   path: string
 }
 
+// 건너뛴 파일·폴더 하나. folder면 그 안은 읽지 않았다
+export type SkippedItem = { path: string; reason: SkipReason; folder: boolean }
+
 export type Collected = {
   files: PickedFile[]
-  skippedDirs: number // 건너뛴 폴더(node_modules, .git 등)
-  skippedHidden: number // 숨김 파일·시스템 파일
+  skipped: SkippedItem[] // 건너뛴 폴더(node_modules, .git 등)와 파일(숨김·시스템·잠금·백업·빌드 결과물·임시 파일)
   tooLarge: string[] // MAX_FILE_BYTES를 넘어 뺀 파일
   truncated: boolean // MAX_FILES를 넘어 나머지를 읽지 않음
   unreadable: string[] // 읽지 못한 파일·폴더(접근 권한, 읽는 사이 지워짐 등). 나머지는 그대로 올린다
@@ -20,38 +24,26 @@ export const MAX_FILES = 500 // 한 번에 놓을 수 있는 파일 수(서버�
 export const PER_REQUEST = 30 // backend MAX_FILES_PER_REQUEST
 export const MAX_FILE_BYTES = 50 * 1024 * 1024 // backend MAX_UPLOAD_BYTES
 
-// 과목 자료가 아닌 개발 도구 폴더. 프로젝트 폴더를 통째로 놓으면 수만 개가 될 수 있다
-const SKIP_DIRS = new Set([
-  'node_modules',
-  '.venv',
-  'venv',
-  '.git',
-  '__pycache__',
-  '.idea',
-  '.vscode',
-  'build',
-  'dist',
-  '.gradle',
-  '.next',
-  'target',
-])
-const SKIP_FILES = new Set(['thumbs.db', 'desktop.ini', '.ds_store'])
-
-export function skipDir(name: string): boolean {
-  return SKIP_DIRS.has(name) || name.startsWith('.')
-}
-
-function skipFile(name: string): boolean {
-  return SKIP_FILES.has(name.toLowerCase()) || name.startsWith('.') || name.startsWith('~$')
-}
+export { skipDir } from './skip.ts'
 
 export function emptyResult(): Collected {
-  return { files: [], skippedDirs: 0, skippedHidden: 0, tooLarge: [], truncated: false, unreadable: [] }
+  return { files: [], skipped: [], tooLarge: [], truncated: false, unreadable: [] }
+}
+
+// 건너뛴 폴더를 남긴다(같은 폴더는 한 번만). 프로젝트 폴더를 통째로 놓으면 그 안이 수만 개일 수 있어 안은 읽지 않는다
+export function skipFolder(out: Collected, path: string): void {
+  const p = path.endsWith('/') ? path : path + '/'
+  if (!out.skipped.some((s) => s.folder && s.path === p)) out.skipped.push({ path: p, reason: 'dir', folder: true })
+}
+
+function foldersOf(path: string): string[] {
+  return path.split('/').slice(0, -1)
 }
 
 export function add(out: Collected, file: File, path: string): void {
-  if (skipFile(file.name)) {
-    out.skippedHidden += 1
+  const reason = skipFileReason(file.name, foldersOf(path))
+  if (reason) {
+    out.skipped.push({ path: path || file.name, reason, folder: false })
   } else if (file.size > MAX_FILE_BYTES) {
     out.tooLarge.push(path || file.name)
   } else if (out.files.length >= MAX_FILES) {
@@ -92,8 +84,8 @@ async function walk(entry: FileSystemEntry, out: Collected): Promise<void> {
     return
   }
   if (!entry.isDirectory) return
-  if (skipDir(entry.name)) {
-    out.skippedDirs += 1
+  if (skipDirReason(entry.name)) {
+    skipFolder(out, relative(entry))
     return
   }
   let items: FileSystemEntry[]
@@ -143,9 +135,10 @@ export function collectPicked(list: FileList | File[] | null): Collected {
   const out = emptyResult()
   for (const file of Array.from(list ?? [])) {
     const path = file.webkitRelativePath || file.name
-    const dirs = path.split('/').slice(0, -1)
-    if (dirs.some(skipDir)) {
-      out.skippedDirs += 1
+    const dirs = foldersOf(path)
+    const at = dirs.findIndex((d) => skipDirReason(d) !== null)
+    if (at >= 0) {
+      skipFolder(out, dirs.slice(0, at + 1).join('/'))
       continue
     }
     add(out, file, path)
@@ -173,13 +166,15 @@ export function chunks<T extends PickedFile>(files: T[], maxBytes = Infinity): T
   return out
 }
 
-// 건너뛴 것 안내 문구(없으면 null)
-export function skippedNotice(c: Collected, verb = '올립니다'): string | null {
+// 건너뛴 것 안내 문구(없으면 null). listed: 건너뛴 파일·폴더를 따로 목록으로 보이는 화면(PC 로컬 폴더)이면 그 부분은 뺀다
+export function skippedNotice(c: Collected, verb = '올립니다', listed = false): string | null {
   const parts: string[] = []
+  const dirs = c.skipped.filter((s) => s.folder).length
+  const files = c.skipped.length - dirs
   if (c.truncated) parts.push(`파일이 ${MAX_FILES}개를 넘어 앞의 ${MAX_FILES}개만 ${verb}`)
-  if (c.skippedDirs > 0) parts.push(`개발 도구 폴더 ${c.skippedDirs}개(node_modules, .git 등)는 건너뛰었습니다`)
+  if (!listed && dirs > 0) parts.push(`개발 도구·빌드 폴더 ${dirs}개(node_modules, .git, build 등)는 건너뛰었습니다`)
   if (c.tooLarge.length > 0) parts.push(`50MB를 넘는 파일 ${c.tooLarge.length}개는 뺐습니다(${c.tooLarge.slice(0, 3).join(', ')}${c.tooLarge.length > 3 ? ' 등' : ''})`)
-  if (c.skippedHidden > 0) parts.push(`숨김·시스템 파일 ${c.skippedHidden}개는 건너뛰었습니다`)
+  if (!listed && files > 0) parts.push(`숨김·시스템 파일과 작업 도구가 만든 중간 파일(잠금·백업·빌드 결과물·임시 파일) ${files}개는 건너뛰었습니다`)
   if (c.unreadable.length > 0) parts.push(`읽지 못한 항목 ${c.unreadable.length}개는 뺐습니다(${c.unreadable.slice(0, 3).join(', ')}${c.unreadable.length > 3 ? ' 등' : ''})`)
   return parts.length > 0 ? parts.join('. ') + '.' : null
 }
