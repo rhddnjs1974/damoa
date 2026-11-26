@@ -1,6 +1,7 @@
 """학기 타임라인(A안) API. 자체 구현, 설명은 docs/timeline.md.
 
 GET   /api/timeline                 2021년부터 학기를 오래된 순으로: 학기 카드·빈 기간·학기 없는 과목
+                                    (수업 과목만. 11/26부터 직접 만든 프로젝트 과목은 넣지 않는다)
 PATCH /api/courses/{id}/credit      학점 과목 여부를 사용자가 고침(null이면 규칙으로 되돌림)
 GET   /api/courses/{id}/related     교육과정표로 이어진 과목(먼저 들은 과목·이어 듣는 과목)
 GET   /api/files/{id}/preview       파일 미리보기(저장된 본문 / eClass에서 받아 본 글·압축 목록 / 사진)
@@ -33,6 +34,7 @@ from app.domain.models import (
     Artifact,
     Assignment,
     Course,
+    CourseKind,
     File,
     FileOrigin,
     FileText,
@@ -127,7 +129,9 @@ def _current_term_id(terms: Iterable[Term]) -> uuid.UUID | None:
 def timeline(session: Session = Depends(get_session), lms: tuple[User, LmsConnection] = Depends(get_lms)) -> TimelineOut:
     user, _ = lms
     terms = session.scalars(sa.select(Term).where(Term.user_id == user.id)).all()
-    courses = session.scalars(sa.select(Course).where(Course.user_id == user.id).order_by(Course.name)).all()
+    courses = session.scalars(
+        sa.select(Course).where(Course.user_id == user.id, Course.kind == CourseKind.LECTURE).order_by(Course.name)
+    ).all()
     current = _current_term_id(terms)
     current_sort = next((t.sort_key for t in terms if t.id == current), None)
 
@@ -244,6 +248,8 @@ def set_credit(
 ) -> CreditOut:
     user, _ = lms
     course = _own_course(session, user, course_id)
+    if course.kind == CourseKind.PROJECT:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "프로젝트에는 학점 표시가 없습니다"})
     course.is_credit = body.is_credit
     session.commit()
     credit, by = credit_of(course)
@@ -346,7 +352,9 @@ def related_courses(
     if not hits_by_key:
         return RelatedOut(catalog_links=len(curriculum.links), in_catalog=curriculum.known(course.name), earlier=[],
                           later=[], current_term_year=current_year)
-    mine = session.scalars(sa.select(Course).where(Course.user_id == user.id, Course.id != course.id)).all()
+    mine = session.scalars(
+        sa.select(Course).where(Course.user_id == user.id, Course.id != course.id, Course.kind == CourseKind.LECTURE)
+    ).all()
 
     def order_key(term: Term | None) -> int | None:  # 연도를 모르는 학기("기본 학기")는 순서를 모름
         return term.sort_key if term is not None and term.sort_key != UNKNOWN_TERM_SORT_KEY else None

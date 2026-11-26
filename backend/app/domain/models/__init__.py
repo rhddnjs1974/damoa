@@ -127,3 +127,7 @@ __all__ += ["SearchTask", "SearchTaskStatus"]
 from app.domain.models.verification import AiItemGrade, ItemGrade, PairLabel, SimilarLabel  # noqa: E402  (11/20 사람 검증)
 
 __all__ += ["SimilarLabel", "AiItemGrade", "PairLabel", "ItemGrade"]
+# 11/26 프로젝트를 과목과 동급으로(courses.kind, courses.project_scope). 다른 갈래와 겹치지 않게 끝에 덧붙인다
+from app.domain.models.enums import CourseKind, ProjectScope  # noqa: E402
+
+__all__ += ["CourseKind", "ProjectScope"]

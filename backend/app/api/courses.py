@@ -1,6 +1,8 @@
 """학기별 과목 목록 API.
 
 GET /api/terms  학기(최근 학기 먼저) → 과목. 연도를 모르는 학기("기본 학기")와 학기 없는 과목은 맨 뒤.
+11/26: terms에는 수업 과목만 넣고, 직접 만든 프로젝트 과목은 projects에 따로 준다(학교 프로젝트 먼저, 이름 순).
+과목 고르기(파일 옮기기·판단 창)가 두 목록을 함께 보인다.
 과목마다 과제·주차 개수와, 과제·주차를 한 번이라도 가져왔는지(details_synced)를 함께 준다.
 details_synced가 False면 개수 0은 "없음"이 아니라 "아직 안 가져옴"이다(이번 학기만 동기화한 경우).
 
@@ -30,11 +32,14 @@ from app.domain.models import (
     Assignment,
     AssignmentFile,
     Course,
+    CourseKind,
     CourseModule,
     File,
     FileOrigin,
     LmsConnection,
     ModuleItem,
+    Project,
+    ProjectScope,
     Submission,
     SubmissionFile,
     SyncRun,
@@ -87,9 +92,35 @@ class TermOut(BaseModel):
     courses: list[CourseOut]
 
 
+class ProjectCourseOut(BaseModel):
+    """직접 만든 프로젝트 과목(11/26)."""
+
+    id: uuid.UUID  # 과목 id(과목 화면·파일 옮기기에 쓴다)
+    name: str
+    project_id: uuid.UUID
+    scope: str  # SCHOOL / EXTERNAL
+    status: str  # 프로젝트 상태(PLANNED / IN_PROGRESS / COMPLETED / ARCHIVED)
+
+
 class TermsOut(BaseModel):
     terms: list[TermOut]
-    course_count: int
+    course_count: int  # 수업 과목 수
+    projects: list[ProjectCourseOut] = []
+
+
+def project_courses(session: Session, user: User) -> list[ProjectCourseOut]:
+    rows = session.execute(
+        sa.select(Course, Project)
+        .join(Project, Project.course_id == Course.id)
+        .where(Course.user_id == user.id, Course.kind == CourseKind.PROJECT, Project.user_id == user.id)
+    ).all()
+    out = [
+        ProjectCourseOut(
+            id=c.id, name=c.name, project_id=p.id, scope=str(c.project_scope or ProjectScope.EXTERNAL), status=str(p.status)
+        )
+        for c, p in rows
+    ]
+    return sorted(out, key=lambda r: (r.scope != ProjectScope.SCHOOL, r.name))
 
 
 def _synced_course_ids(session: Session, user: User) -> set[str]:
@@ -137,7 +168,9 @@ def list_terms(
 ) -> TermsOut:
     user, _ = lms
     terms = session.scalars(sa.select(Term).where(Term.user_id == user.id)).all()
-    courses = session.scalars(sa.select(Course).where(Course.user_id == user.id).order_by(Course.name)).all()
+    courses = session.scalars(
+        sa.select(Course).where(Course.user_id == user.id, Course.kind == CourseKind.LECTURE).order_by(Course.name)
+    ).all()
     assignment_counts = _counts(session, Assignment.course_id, Assignment, user)
     module_counts = _counts(session, CourseModule.course_id, CourseModule, user)
     synced = _synced_course_ids(session, user)
@@ -175,7 +208,7 @@ def list_terms(
     ]
     if by_term.get(None):
         out.append(TermOut(id=None, name=NO_TERM_NAME, year=None, season=None, is_current=False, courses=by_term[None]))
-    return TermsOut(terms=out, course_count=len(courses))
+    return TermsOut(terms=out, course_count=len(courses), projects=project_courses(session, user))
 
 
 # ---------------------------------------------------------------------------
@@ -238,6 +271,11 @@ class AssignmentOut(BaseModel):
 class CourseDetailOut(BaseModel):
     id: uuid.UUID
     name: str
+    # 11/26 과목 종류. 프로젝트 과목이면 주차 없이 자료 목록(unweeked_files)만 채우고, 포트폴리오 내용은
+    # /api/projects/{project_id}로 읽고 고친다
+    kind: str = "LECTURE"
+    project_id: uuid.UUID | None = None
+    project_scope: str | None = None
     term_name: str | None
     is_current: bool
     # 11/16 A안
@@ -272,6 +310,11 @@ def course_detail(
     term = session.get(Term, course.term_id) if course.term_id is not None else None
     terms = session.scalars(sa.select(Term).where(Term.user_id == user.id)).all()
     current = pick_current_term([(t.id, t.start_at, t.end_at, t.sort_key) for t in terms], utcnow())
+    is_project = course.kind == CourseKind.PROJECT
+    project_id = (
+        session.scalar(sa.select(Project.id).where(Project.course_id == course.id, Project.user_id == user.id))
+        if is_project else None
+    )
 
     now = utcnow()
     today = today_kst(now)
@@ -393,7 +436,7 @@ def course_detail(
         if file.module_item_id is not None and file.module_item_id in item_outs:
             # 강의안 항목에 붙인 내 필기는 그 항목 바로 아래에(주차 칸에 한 번 더 넣지 않는다)
             item_outs[file.module_item_id].notes.append(file_out(session, file))
-        elif file.week_no is not None:
+        elif file.week_no is not None and not is_project:
             week(file.week_no).files.append(file_out(session, file))
         else:
             unweeked.append(file_out(session, file))
@@ -404,6 +447,9 @@ def course_detail(
     return CourseDetailOut(
         id=course.id,
         name=course.name,
+        kind=str(course.kind),
+        project_id=project_id,
+        project_scope=str(course.project_scope) if course.project_scope is not None else None,
         term_name=term.name if term is not None else None,
         is_current=term is not None and term.id == current,
         term_id=course.term_id,
@@ -412,11 +458,11 @@ def course_detail(
         is_past=term is not None and current_sort is not None and term.id != current and term.sort_key < current_sort,
         is_credit=credit,
         credit_by=credit_by,
-        restricted=is_restricted(course) or (
+        restricted=not is_project and (is_restricted(course) or (
             not details_synced and (course.external_id or "") in _restricted_course_ids(session, user)
-        ),
+        )),
         html_url=course.html_url,
-        details_synced=details_synced,
+        details_synced=details_synced or is_project,  # 프로젝트 과목은 eClass에서 가져올 것이 없다
         upload_count=upload_count,
         current_term_year=next((t.year for t in terms if t.id == current), None),
         today=today,

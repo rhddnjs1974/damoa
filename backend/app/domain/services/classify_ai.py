@@ -111,6 +111,7 @@ class CourseOption:
     name: str
     term_name: str | None = None
     weeks: tuple[tuple[int, str], ...] = ()
+    is_project: bool = False  # 11/26 프로젝트 과목. 주차를 받지 않는다
 
 
 @dataclass(frozen=True)
@@ -213,6 +214,8 @@ def parse_answer(raw: str, keys: dict[str, CourseOption], head: str) -> AiAnswer
     option = keys.get(str(data.get("course") or ""))
     week = data.get("week")
     week_no = week if isinstance(week, int) and not isinstance(week, bool) and 1 <= week <= MAX_WEEK else None
+    if option is not None and option.is_project:
+        week_no = None
     if option is None:
         return AiAnswer(None, None, None, "", False)
     evidence = str(data.get("evidence") or "").strip()[:EVIDENCE_CHARS]
@@ -247,7 +250,7 @@ def option_count(session: Session, user: User, now: datetime | None = None) -> i
 
 
 def load_options(session: Session, user: User, now: datetime | None = None) -> list[CourseOption]:
-    """이번 학기 과목과 학기 정보가 없는 과목(앱에 과목을 직접 만드는 화면은 없다). 이번 학기를 정할 수 없으면 모든 과목. 이번 학기 먼저, 이름 순."""
+    """이번 학기 과목과 학기 정보가 없는 과목(11/26부터 직접 만든 프로젝트 과목 포함). 이번 학기를 정할 수 없으면 모든 과목. 이번 학기 먼저, 이름 순."""
     picked, terms = _picked_courses(session, user, now)
     weeks: dict[uuid.UUID, list[tuple[int, str]]] = {c.id: [] for c in picked}
     if picked:
@@ -260,7 +263,10 @@ def load_options(session: Session, user: User, now: datetime | None = None) -> l
             if len(weeks[course_id]) < MAX_WEEK_LINES and name:
                 weeks[course_id].append((int(week_no), str(name)[:TITLE_CHARS]))
     return [
-        CourseOption(c.id, c.name, terms[c.term_id].name if c.term_id in terms else None, tuple(weeks[c.id]))
+        CourseOption(
+            c.id, c.name, "프로젝트" if c.is_project else terms[c.term_id].name if c.term_id in terms else None,
+            tuple(weeks[c.id]), is_project=c.is_project,
+        )
         for c in picked
     ]
 

@@ -20,7 +20,9 @@ from app.domain.models.base import (
     enum_type,
 )
 from app.domain.models.enums import (
+    CourseKind,
     ModuleItemKind,
+    ProjectScope,
     RelationSource,
     RelationType,
     Season,
@@ -58,10 +60,22 @@ class Term(IdMixin, TimestampMixin, Base):
 
 
 class Course(IdMixin, TimestampMixin, Base):
-    """과목(수강 단위). 비교과(생활관 오리엔테이션 등)도 LMS에 있으면 과목으로 들어온다."""
+    """과목(수강 단위). 비교과(생활관 오리엔테이션 등)도 LMS에 있으면 과목으로 들어온다.
+
+    11/26: 사용자가 직접 만든 프로젝트도 과목이다(kind=PROJECT, source=MANUAL, external_id 없음, 학기 없어도 됨).
+    포트폴리오 내용은 projects 행(projects.course_id)이 들고 있다. 동기화는 (source, external_id)로만 과목을 찾으므로
+    프로젝트 과목을 건드리지 않는다.
+    """
 
     __tablename__ = "courses"
-    __table_args__ = (sa.UniqueConstraint("user_id", "source", "external_id"),)
+    __table_args__ = (
+        sa.UniqueConstraint("user_id", "source", "external_id"),
+        # 학교 안·밖 구분은 프로젝트 과목에만, 프로젝트 과목에는 반드시
+        sa.CheckConstraint(
+            "(kind = 'PROJECT' AND project_scope IS NOT NULL) OR (kind <> 'PROJECT' AND project_scope IS NULL)",
+            name="project_scope_only_project",
+        ),
+    )
 
     user_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id", ondelete="CASCADE"))
     term_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -72,6 +86,11 @@ class Course(IdMixin, TimestampMixin, Base):
     )
     source: Mapped[Source] = mapped_column(enum_type(Source), default=Source.MANUAL)
     external_id: Mapped[str | None] = mapped_column(sa.String(64))
+    # 11/26 과목 종류. 기존 행과 eClass 과목은 수업 과목(DB 기본값)
+    kind: Mapped[CourseKind] = mapped_column(
+        enum_type(CourseKind), default=CourseKind.LECTURE, server_default=CourseKind.LECTURE.value
+    )
+    project_scope: Mapped[ProjectScope | None] = mapped_column(enum_type(ProjectScope))  # 프로젝트 과목만
     name: Mapped[str] = mapped_column(sa.String(255))  # 원문. 예: "이산수학 01분반"
     course_code: Mapped[str | None] = mapped_column(sa.String(100))
     section: Mapped[str | None] = mapped_column(sa.String(20))  # "01분반". normalize로 추출
@@ -103,6 +122,10 @@ class Course(IdMixin, TimestampMixin, Base):
     assignments: Mapped[list["Assignment"]] = relationship(
         back_populates="course", cascade="all, delete-orphan", passive_deletes=True
     )
+
+    @property
+    def is_project(self) -> bool:
+        return self.kind == CourseKind.PROJECT
 
 
 class CourseModule(IdMixin, TimestampMixin, Base):

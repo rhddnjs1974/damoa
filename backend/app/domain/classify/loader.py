@@ -30,6 +30,9 @@ from app.domain.models import (
     Assignment,
     ClassificationEvent,
     Course,
+    CourseKind,
+    Project,
+    ProjectStatus,
     CourseModule,
     File,
     FileOrigin,
@@ -100,13 +103,26 @@ def term_windows(terms: list[Term]) -> dict[uuid.UUID, TermWindow]:
 def load_candidates(
     session: Session, user_id: uuid.UUID, now: datetime, *, exclude_file_ids: set[uuid.UUID] | None = None
 ) -> tuple[list[CourseCandidate], TfIdf]:
-    """사용자의 과목(상세 정보가 막힌 종료 과목 제외)을 후보로. 반환: (후보, 본문 유사도 계산기)."""
+    """사용자의 과목(상세 정보가 막힌 종료 과목 제외)을 후보로. 반환: (후보, 본문 유사도 계산기).
+
+    11/26: 프로젝트 과목도 후보다(보관한 프로젝트는 뺀다). 학기 대신 프로젝트 기간을 쓰고 주차는 정하지 않는다.
+    과목 자료에는 수업 과목과 같은 것(이름, 이미 넣어 둔 파일 본문)에 더해 프로젝트의 한 줄 설명과 템플릿 글을 넣는다.
+    """
     courses = session.scalars(
         sa.select(Course).where(
             Course.user_id == user_id,
             sa.or_(Course.lms_state.is_not(None), Course.course_code.is_not(None), Course.external_id.is_(None)),
         )
     ).all()
+    projects = {
+        p.course_id: p
+        for p in session.scalars(sa.select(Project).where(Project.user_id == user_id)).all()
+    }
+    # 보관한 프로젝트는 자동 분류 후보에서 뺀다(과목 화면에 직접 놓는 것은 된다: uploads._bare_candidate)
+    courses = [
+        c for c in courses
+        if c.kind != CourseKind.PROJECT or (c.id in projects and projects[c.id].status != ProjectStatus.ARCHIVED)
+    ]
     if not courses:
         return [], TfIdf({})
     ids = [c.id for c in courses]
@@ -185,6 +201,9 @@ def load_candidates(
     windows = term_windows(list(terms.values()))
     candidates: list[CourseCandidate] = []
     for c in courses:
+        if c.kind == CourseKind.PROJECT:
+            candidates.append(project_candidate(c, projects[c.id], file_texts[c.id]))
+            continue
         term = terms.get(c.term_id) if c.term_id is not None else None
         window = windows.get(term.id) if term is not None else None
         base = split_section(c.name)[0] or c.name
@@ -216,6 +235,29 @@ def load_candidates(
         )
     derive_aliases(candidates)
     return candidates, TfIdf({str(c.id): c.profile_text for c in candidates})
+
+
+def _kst_day_start(day: date) -> datetime:
+    return datetime(day.year, day.month, day.day, tzinfo=KST).astimezone(UTC)
+
+
+def project_candidate(course: Course, project: Project, texts: Sequence[str] = ()) -> CourseCandidate:
+    """프로젝트 과목 후보. 기간은 한국 날짜로 시작한 날 0시 ~ 끝난 날 24시(끝난 날이 없으면 지금도 진행 중)."""
+    body = [str(r.get("body") or "") for r in (project.sections or []) if isinstance(r, dict)]
+    start = _kst_day_start(project.start_date) if project.start_date is not None else None
+    end = _kst_day_start(project.end_date) + timedelta(days=1) - timedelta(seconds=1) if project.end_date is not None else None
+    if start is None:
+        end = None  # 끝난 날만 있으면 기간으로 쓰지 않는다(언제 시작했는지 모름)
+    return CourseCandidate(
+        id=course.id,
+        name=course.name,
+        base_name=course.name.strip(),
+        term_name="프로젝트",
+        term_start=start,
+        term_end=end,
+        is_project=True,
+        profile_text=join_texts([course.name, project.summary or "", project.role or "", *body, *texts]),
+    )
 
 
 def load_prior_files(session: Session, user_id: uuid.UUID, files: Sequence[BatchFile]) -> list[PriorFile]:

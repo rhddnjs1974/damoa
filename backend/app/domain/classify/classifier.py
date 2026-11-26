@@ -15,6 +15,13 @@
 주차: 파일 이름의 "N주차" → 맞은 eClass 항목의 주차 → 맞은 과제 마감일 → 파일 날짜의 학기 주차 순.
 점수가 THRESHOLD보다 낮으면 분류하지 않는다(사용자가 직접 넣는다. 그것도 수정으로 센다).
 
+11/26 프로젝트 과목(is_project): 수업 과목과 같은 근거(1, 4, 6, 7과 폴더 이름)로 점수를 낸다. 다른 점은 셋이다.
+- 주차를 정하지 않는다(프로젝트에는 주차가 없을 수 있다).
+- 날짜(5): 학기 대신 프로젝트 기간을 쓴다. 기간 안이면 더하고, 기간이 있는데 밖이면 깎고, 기간이 없으면 그대로 둔다.
+  수업 과목의 '다른 학기 감점'은 수업 과목끼리만 본다(프로젝트 기간 때문에 수업 과목 점수가 바뀌지 않게).
+- 과목명이 흔한 말뿐이면("프로젝트", "팀 프로젝트") 이름 근거를 쓰지 않는다. 수업 과목 이름 안에 든 말이라
+  수업 과목 파일을 끌어가기 때문이다.
+
 결과에는 사람이 읽을 근거(reasons)를 담는다. 화면에서 "왜 여기로 갔는지"를 보여 주기 위해서다.
 """
 
@@ -116,12 +123,21 @@ class CourseCandidate:
     profile_text: str = ""
     aliases: set[str] = field(default_factory=set)
     week_start: datetime | None = None  # 1주차 월요일 0시. 없으면 term_start
+    # 11/26 프로젝트 과목. term_start·term_end는 프로젝트 기간(끝이 없으면 지금도 진행 중으로 본다), 주차 없음
+    is_project: bool = False
 
     def contains(self, when: datetime) -> bool:
         if self.term_start is None:
             return False
+        if self.is_project and self.term_end is None:
+            return self.term_start <= when
         end = (self.term_end or self.term_start + timedelta(weeks=17)) + TERM_GRACE
         return self.term_start <= when <= end
+
+    @property
+    def name_usable(self) -> bool:
+        """과목명을 이름 근거로 쓸 수 있는지. 프로젝트 과목 이름이 흔한 말뿐이면 쓰지 않는다."""
+        return not (self.is_project and _is_generic_title(self.base_name))
 
     def week_of(self, when: datetime) -> int | None:
         start = self.week_start or self.term_start
@@ -205,8 +221,10 @@ def _score_filename(stem: str, c: CourseCandidate, label: str = "파일 이름")
     """이름 하나(파일 이름 또는 폴더 이름)로 과목 점수를 낸다. label은 근거 문장의 주어("파일 이름", "폴더 이름(proj01)")."""
     s = _Score()
     fn = compact(stem)
-    base = compact(c.base_name)
-    if base.isascii():
+    base = compact(c.base_name) if c.name_usable else ""
+    if not base:
+        pass
+    elif base.isascii():
         # 영문 과목명은 단어로만 맞춘다. 글자로 맞추면 'ACT'가 'practice' 안에서 잡힌다(11/14 내 파일 dev 실측)
         if base and f" {normalize(c.base_name)} " in f" {normalize(stem)} ":
             s.value += NAME_FULL
@@ -372,7 +390,7 @@ def classify(
         for c in candidates:
             s = scores[c.id]
             base = compact(c.base_name)
-            if s.name_hit or len(base) < 2:
+            if s.name_hit or len(base) < 2 or not c.name_usable:
                 continue
             found = f" {normalize(c.base_name)} " in head_norm if base.isascii() else (len(base) >= 3 and base in head_compact)
             if found:
@@ -391,12 +409,20 @@ def classify(
                 scores[c.id].reasons.append(f"본문이 이 과목 자료와 비슷함({cos:.2f})")
                 scores[c.id].content_cos = cos
 
-    # 5) 날짜: 다른 근거가 있는 과목에만 더하거나 깎는다
-    in_term = {c.id for c in candidates if c.contains(file_date)}
+    # 5) 날짜: 다른 근거가 있는 과목에만 더하거나 깎는다. 수업 과목의 학기 비교는 수업 과목끼리만(프로젝트는 아래)
+    in_term = {c.id for c in candidates if not c.is_project and c.contains(file_date)}
     near = {c.id: a for c in candidates if c.id in in_term and (a := _near_due(c, file_date)) is not None}
     date_label = file_date.strftime("%Y-%m-%d")
     for c in candidates:
         s = scores[c.id]
+        if c.is_project:
+            if s.value > 0 and c.term_start is not None:
+                if c.contains(file_date):
+                    s.value += DATE_IN_TERM
+                    s.reasons.append(f"파일 날짜({date_label})가 프로젝트 기간 안")
+                else:
+                    s.value *= DATE_OTHER_TERM_FACTOR
+            continue
         if s.value > 0:
             if c.id in in_term:
                 s.value += DATE_IN_TERM
@@ -455,6 +481,8 @@ def classify(
 def _pick_week(
     stem: str, c: CourseCandidate, s: _Score, file_date: datetime, folders: Sequence[str] = ()
 ) -> tuple[int | None, str | None]:
+    if c.is_project:
+        return None, None  # 프로젝트 과목은 주차를 정하지 않는다(11/26)
     week = parse_week_no(stem)
     if week is not None:
         return week, f"파일 이름의 {week}주차"

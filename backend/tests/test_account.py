@@ -23,6 +23,7 @@ from app.api.deps import SESSION_COOKIE, get_storage_dir
 from app.api.files import sweep_orphan_blobs
 from app.config import settings
 from app.domain.models import (
+    CourseKind,
     AiUsageLog,
     Artifact,
     ArtifactKind,
@@ -597,7 +598,9 @@ def test_eclass_data_counts_then_delete_keeps_my_files(client: TestClient, sessi
 
     for model in (Term, Assignment, Submission, SubmissionFile, CourseModule, ModuleItem):
         assert count(model) == 0, model.__tablename__
-    assert count(Course) == 1 and session.get(Course, ids["manual"]) is not None
+    # 11/26: 프로젝트의 과목(kind=PROJECT)도 직접 만든 과목이라 eClass 데이터 지우기에서 남는다
+    assert count(Course, Course.kind == CourseKind.LECTURE) == 1 and session.get(Course, ids["manual"]) is not None
+    assert count(Course, Course.kind == CourseKind.PROJECT) == 1
     assert count(File, File.source == Source.CANVAS) == 0
     note = session.get(File, ids["my_note"])
     assert note is not None and note.course_id is None and note.week_no is None and note.module_item_id is None

@@ -65,6 +65,7 @@ from app.domain.models import (  # noqa: E402
     ClassificationEvent,
     ConnectionStatus,
     Course,
+    CourseKind,
     CourseModule,
     CourseRelation,
     EventLog,
@@ -640,7 +641,8 @@ def demo_row_counts(session: Session, user_id: uuid.UUID) -> dict[str, int]:
     file_ids = sa.select(File.id).where(File.user_id == user_id)
     return {
         "terms": count(Term, Term.user_id == user_id),
-        "courses": count(Course, Course.user_id == user_id),
+        # 수업 과목만 센다(11/26부터 프로젝트도 과목 행이 있다. 프로젝트 수는 아래 "projects")
+        "courses": count(Course, Course.user_id == user_id, Course.kind == CourseKind.LECTURE),
         "course_modules": count(CourseModule, CourseModule.course_id.in_(course_ids)),
         "module_items": count(ModuleItem, ModuleItem.module_id.in_(
             sa.select(CourseModule.id).where(CourseModule.course_id.in_(course_ids)))),
