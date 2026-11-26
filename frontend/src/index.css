@@ -6325,3 +6325,145 @@ p.study-hint {
     justify-content: flex-start;
   }
 }
+
+/* 11/26 파일 처리 단계(docs/enrich.md): 손글씨 표시, 출제 암시 카드, 화면 아래 진행 줄 */
+.en-dock {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(520px, calc(100vw - 32px));
+}
+.en-runner {
+  background: var(--surface, #fff);
+  border: 1px solid var(--accent-line);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 0.9rem;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 8%);
+}
+.en-transcribe progress {
+  width: 100%;
+  margin: 6px 0;
+}
+.en-transcribe-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.en-bar {
+  padding: 8px 0;
+}
+.en-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.en-text p {
+  margin: 0 0 4px;
+  white-space: pre-wrap;
+}
+.en-text .en-page {
+  margin-top: 12px;
+  font-weight: 600;
+  color: var(--accent-strong);
+}
+.en-hand {
+  background: var(--warn-soft);
+  border-bottom: 2px solid var(--warn-line);
+  color: inherit;
+  padding: 0 2px;
+}
+.en-blank,
+.en-unread {
+  border: 1px dashed var(--accent-line);
+  border-radius: 4px;
+  padding: 0 4px;
+  font-size: 0.85em;
+  color: var(--accent-strong);
+}
+.en-guess {
+  background: var(--accent-soft);
+  border: 1px dashed var(--accent);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.en-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.en-card {
+  border: 1px solid var(--accent-line);
+  border-left-width: 4px;
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+.en-card.en-high {
+  border-left-color: var(--warn);
+}
+.en-card.en-mid {
+  border-left-color: var(--accent);
+}
+.en-card.en-low {
+  border-left-color: var(--ok);
+}
+.en-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+}
+.en-imp {
+  font-weight: 600;
+}
+.en-imp-high {
+  color: var(--warn);
+}
+.en-imp-low {
+  color: var(--ok);
+}
+.en-concept {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border-radius: 999px;
+  padding: 0 8px;
+  font-size: 0.85em;
+}
+.en-quote {
+  margin: 6px 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--accent-line);
+}
+.en-vote {
+  display: flex;
+  gap: 6px;
+}
+.en-vote button[aria-pressed='true'] {
+  background: var(--accent);
+  color: #fff;
+}
+.en-related li {
+  margin-bottom: 6px;
+}
+.en-shared {
+  display: block;
+  font-size: 0.85em;
+  color: var(--accent-strong);
+}
+.en-original {
+  margin-top: 12px;
+}
+.en-quote {
+  white-space: pre-line;
+}
+.en-cards,
+.en-guesses,
+.en-related {
+  list-style: none;
+  padding-left: 0;
+}

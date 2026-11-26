@@ -1,0 +1,7 @@
+{
+  "name": "damoa-empty-stub",
+  "version": "1.0.0",
+  "description": "브라우저에서 쓰지 않는 Node 전용 의존성(sharp, onnxruntime-node) 자리를 채우는 빈 패키지. docs/enrich.md '라이선스'",
+  "license": "MIT",
+  "main": "index.js"
+}

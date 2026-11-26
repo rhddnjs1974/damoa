@@ -33,6 +33,7 @@ import {
 import { CourseSelect, WeekInput } from '../components/CourseSelect.tsx'
 import DeleteFileButton from '../components/DeleteFileButton.tsx'
 import FilePreview from '../components/FilePreview.tsx'
+import CourseHighlights from '../enrich/CourseHighlights.tsx'
 import RelatedCourses from '../components/RelatedCourses.tsx'
 import SourceBadge from '../components/SourceBadge.tsx'
 import { courseLink, involvesCourse } from '../similar/groups.ts'
@@ -834,7 +835,7 @@ function WeeksTab({
   )
 }
 
-type Tab = 'weeks' | 'assignments' | 'artifacts'
+type Tab = 'weeks' | 'assignments' | 'artifacts' | 'highlights'
 
 // 이 과목에 쌓인 AI 산출물(주차별). 만들기는 AI 학습 도구 화면에서 이 과목을 골라 둔 채로
 // 11/19(결정 8): '이 과목 산출물 모두 내려받기(ZIP)'. 산출물마다 Markdown 하나, 브라우저에서 바로 묶어 내려받는다(서버 저장 없음)
@@ -930,7 +931,7 @@ function CourseSimilarLink({ courseId }: { courseId: string }) {
   )
 }
 
-const TABS: Tab[] = ['weeks', 'assignments', 'artifacts']
+const TABS: Tab[] = ['weeks', 'assignments', 'artifacts', 'highlights']
 
 function CourseView({ courseId }: { courseId: string }) {
   const location = useLocation()
@@ -1004,6 +1005,7 @@ function CourseView({ courseId }: { courseId: string }) {
     { key: 'weeks', label: `주차 ${c.weeks.length}` },
     { key: 'assignments', label: `과제 ${c.assignments.length}` },
     { key: 'artifacts', label: `산출물 ${artifacts.data?.length ?? 0}` },
+    { key: 'highlights', label: '출제 암시' }, // 11/26 녹음 전사본의 카드
   ]
 
   return (
@@ -1072,6 +1074,7 @@ function CourseView({ courseId }: { courseId: string }) {
               <AssignmentsTab c={c} onOpen={open} selectedId={selectedId} choice={onlyMine} setChoice={setOnlyMine} />
             )}
             {tab === 'artifacts' && <ArtifactsTab courseId={c.id} courseName={c.name} items={artifacts} />}
+            {tab === 'highlights' && <CourseHighlights courseId={c.id} />}
           </div>
         </section>
       </div>

@@ -66,6 +66,12 @@ class Settings(BaseSettings):
     # (단순 분류라 싼 모델). 한 달 예산은 AI_MONTHLY_BUDGET_USD를 AI 도구와 같이 쓴다(app/domain/services/classify_ai.py)
     CLASSIFY_AI_DAILY: int = 30
     CLASSIFY_LLM_MODEL: str = "claude-haiku-5-5"
+    # 11/26 파일 처리 단계(docs/enrich.md): 필기 인식·출제 암시·빈칸 추측에 쓰는 모델. 11/26 최재원 결정: 실제 파일로 Opus 5.5,
+    # Sonnet 5.5, Haiku 5.5를 비교한 뒤 정한다(scripts/compare_enrich_models.py). 그때까지 이 값 하나로 바꾼다
+    ENRICH_LLM_MODEL: str = "claude-opus-5-5"
+    # 사용자당 하루 처리 호출 수(필기 인식은 쪽 묶음 하나가 한 번, 정한 값). 한 달 예산은 AI_MONTHLY_BUDGET_USD를 같이 쓴다
+    ENRICH_DAILY: int = 40
+    ENRICH_MAX_PAGES: int = 40  # 필기 인식으로 읽는 PDF 앞쪽 상한(정한 값)
 
     # 11/19 결정 11: 1인 저장 상한(바이트). 내가 올린 실물 파일(옛 판·백업본 포함) 크기 합. 넘으면 올리기를 거절한다
     STORAGE_LIMIT_BYTES: int = 200 * 1024 * 1024

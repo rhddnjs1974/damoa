@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { getPreview, type FileItem, type Preview } from '../api/client.ts'
 import SourceBadge from './SourceBadge.tsx'
+import { ProcessingBar } from '../enrich/parts.tsx'
 import Icon from './Icon.tsx'
 
 function size(bytes: number | null): string {
@@ -156,6 +157,8 @@ function FilePreview({ file, onClose }: { file: FileItem; onClose: () => void })
           </a>
         )}
       </div>
+      {/* 11/26 파일 처리 단계: 내가 올린 파일은 손글씨까지 읽기·녹음 전사본·연관 자료로 이어진다 */}
+      {!fromEclass && <ProcessingBar fileId={file.id} filename={file.filename} compact />}
       <div className="pv-body">
         {preview.isPending && <p className="placeholder">불러오는 중…</p>}
         {preview.error && (

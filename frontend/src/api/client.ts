@@ -1025,7 +1025,7 @@ export const recordAttempt = (id: string, total: number, correct: number): Promi
 // 지표 화면(11/16 결정: 관리자만, 서비스 전체 집계)
 // ---------------------------------------------------------------------------
 
-export type ReuseBehavior = 'past_material' | 'artifact_reopen' | 'quiz_retry' | 'portfolio_import'
+export type ReuseBehavior = 'past_material' | 'artifact_reopen' | 'quiz_retry' | 'portfolio_import' | 'processed_reopen' | 'related_open'
 
 export type ReuseWindow = {
   start: string

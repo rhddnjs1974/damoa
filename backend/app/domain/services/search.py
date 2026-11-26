@@ -28,6 +28,7 @@ import html
 import re
 import unicodedata
 import uuid
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -98,9 +99,14 @@ def _like(term: str) -> str:
     return f"%{escaped}%"
 
 
+# 11/26 개념 검색: 이번 검색에서 낱말마다 같은 개념의 다른 말(스택 ↔ stack). search()가 정하고 _has가 읽는다
+_ALIASES: ContextVar[dict[str, list[str]]] = ContextVar("search_aliases", default={})
+
+
 def _has(column: sa.ColumnElement[str | None], term: str) -> sa.ColumnElement[bool]:
-    """column에 낱말이 있는가. 한글이 자모로 풀린 형태(NFD)로 저장된 값도 잡는다."""
-    forms = {term, unicodedata.normalize("NFD", term)}
+    """column에 낱말(또는 같은 개념의 다른 말)이 있는가. 한글이 자모로 풀린 형태(NFD)로 저장된 값도 잡는다."""
+    words = [term, *_ALIASES.get().get(term, [])]
+    forms = {f for w in words for f in (w, unicodedata.normalize("NFD", w))}
     return sa.or_(*[column.ilike(_like(f), escape="\\") for f in forms])
 
 
@@ -177,6 +183,19 @@ def search(
     terms = terms_of(query)
     if not terms:
         return [], 0
+    # 11/26: 사용자 자료의 '한글(영어)' 꼴에서 찾은 짝으로 같은 개념의 다른 말도 찾는다(app/domain/services/enrich.py)
+    from app.domain.services.enrich import expand_query_terms
+
+    aliases = {k: [a.lower() for a in v] for k, v in expand_query_terms(session, user_id, terms).items()}
+    token = _ALIASES.set(aliases)
+    try:
+        return _search(session, user_id, query, terms, aliases, kinds=kinds, term_id=term_id, limit=limit)
+    finally:
+        _ALIASES.reset(token)
+
+
+def _search(session: Session, user_id: uuid.UUID, query: str, terms: list[str], aliases: dict[str, list[str]], *,
+            kinds: tuple[str, ...], term_id: uuid.UUID | None, limit: int) -> tuple[list[Hit], int]:
     courses = _courses(session, user_id, term_id)
     course_ids = list(courses)
     hits: list[Hit] = []
@@ -295,7 +314,7 @@ def search(
     # 같은 점수면 최근 것 먼저(날짜 없는 것은 맨 뒤). naive datetime.timestamp()는 윈도우에서 1970년에 OSError가 나서 0을 쓴다
     hits.sort(key=lambda h: (-h.score, -(h.when.timestamp() if h.when else 0.0), h.title))
     top = hits[:limit]
-    _fill_file_snippets(session, top, terms)
+    _fill_file_snippets(session, top, terms + [a for v in aliases.values() for a in v])
     return top, total
 
 

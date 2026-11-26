@@ -37,6 +37,10 @@ import { FeedbackButton } from './components/FeedbackButton.tsx' // 11/20 6번 �
 import SearchTaskPage from './pages/SearchTaskPage.tsx' // 11/20 파일럿 탐색 실험(6번 묶음 후보 4)
 import SearchTaskBanner from './components/SearchTaskBanner.tsx'
 import Icon, { type IconName } from './components/Icon.tsx' // 11/20 7번 묶음: 직접 그린 아이콘(docs/icons.md)
+// 11/26 파일 처리 단계(docs/enrich.md): 파일 화면, 필기 인식 이어 하기, 녹음 받아 적기 진행
+import FilePage from './pages/FilePage.tsx'
+import ProcessingRunner from './enrich/ProcessingRunner.tsx'
+import TranscribeStatus from './enrich/TranscribeStatus.tsx'
 
 // 왼쪽 메뉴(11/15 팀원 목업). 데이터가 아직 없는 메뉴는 '준비 중' 화면으로 간다.
 // 아이콘은 유니코드 도형 대신 직접 그린 SVG(11/20 7번 묶음)
@@ -456,6 +460,7 @@ function Shell({ me }: { me: Me }) {
                 <Route path="/" element={<HomePage me={me} />} />
                 <Route path="/courses" element={<TimelinePage />} />
                 <Route path="/courses/:courseId" element={<CourseDetailPage />} />
+                <Route path="/files/:fileId" element={<FilePage />} />
                 <Route path="/settings" element={<SettingsPage me={me} />} />
                 <Route path="/similar" element={<SimilarPage />} />
                 <Route path="/search" element={<SearchPage />} />
@@ -475,6 +480,12 @@ function Shell({ me }: { me: Me }) {
           {/* 어느 화면에서 놓아도 같은 판단 창(11/19). 화면 오류와 따로 두어 업로드 상태가 남게 한다 */}
           <ErrorBoundary>
             <DecisionPanel />
+          </ErrorBoundary>
+          <ErrorBoundary>
+            <div className="en-dock">
+              <TranscribeStatus />
+              <ProcessingRunner />
+            </div>
           </ErrorBoundary>
         </div>
       </PageDrop>

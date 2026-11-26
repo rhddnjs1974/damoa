@@ -99,6 +99,30 @@ class FileText(IdMixin, CreatedAtMixin, Base):
     # none_as_null: 파이썬 None을 JSON 'null'이 아니라 SQL NULL로 저장해야 "아직 안 만듦"을 IS NULL로 찾을 수 있다
     sketch: Mapped[list[int] | None] = mapped_column(sa.JSON(none_as_null=True))
 
+    # 11/26 파일 처리 단계(docs/enrich.md): 손글씨 필기 인식(Claude가 이미지·PDF를 읽음)과 강의 녹음 전사본(브라우저 Whisper).
+    # text는 늘 '가장 좋은 본문'이라 분류·검색·유사 파일이 그대로 쓴다. 처리로 본문이 바뀌면 바뀌기 전 추출을 original_text에 둔다.
+    # enrich_kind: handwriting(필기 인식) | transcript(녹음 전사본). None: 처리 대상 아님
+    # enrich_status: pending(할 차례) | running(쪽 나눠 처리 중) | done | failed | skipped(형식·크기 때문에 하지 않음)
+    original_text: Mapped[str | None] = mapped_column(sa.Text)
+    enrich_kind: Mapped[str | None] = mapped_column(sa.String(16))
+    enrich_status: Mapped[str | None] = mapped_column(sa.String(16), index=True)
+    enrich_model: Mapped[str | None] = mapped_column(sa.String(64))  # 실제로 응답한 모델(대체가 일어나면 그 모델)
+    enrich_error: Mapped[str | None] = mapped_column(sa.String(200))  # 사용자에게 보일 이유(원문·키 없음)
+    enrich_pages_done: Mapped[int] = mapped_column(sa.Integer, default=0, server_default="0")
+    enrich_pages_total: Mapped[int | None] = mapped_column(sa.Integer)
+    enrich_partial: Mapped[str | None] = mapped_column(sa.Text)  # 쪽 나눠 처리하는 동안 쌓는 글자
+    enriched_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    # 과목 사전 교정 기록 [{"from": "사가", "to": "사과", "count": 2}]. 되돌릴 수 있게 남긴다
+    corrections: Mapped[list[dict[str, object]] | None] = mapped_column(sa.JSON(none_as_null=True))
+    # AI가 비어 있는 빈칸을 추측한 것 [{"context": "...", "guess": "..."}]. 본문(text)에는 넣지 않는다(믿음 정도가 다름)
+    blank_guesses: Mapped[list[dict[str, object]] | None] = mapped_column(sa.JSON(none_as_null=True))
+    # 핵심 개념(연관 자료·개념 검색). 뽑은 방법은 concepts_method(terms: 본문 낱말 통계)
+    concepts: Mapped[list[str] | None] = mapped_column(sa.JSON(none_as_null=True))
+    concepts_method: Mapped[str | None] = mapped_column(sa.String(16))
+    # 녹음 전사본: 녹음 길이(초)와 녹음 파일 이름. 녹음 원본은 서버에 올리지 않는다(11/26 결정: 글자만 남김)
+    media_seconds: Mapped[float | None] = mapped_column(sa.Float)
+    media_name: Mapped[str | None] = mapped_column(sa.String(255))
+
 
 class SubmissionFile(IdMixin, CreatedAtMixin, Base):
     """제출물과 첨부 파일의 연결(다대다). 보통은 Submission.files로 다룬다."""

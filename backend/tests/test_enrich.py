@@ -1,0 +1,311 @@
+"""파일 처리 단계(11/26): 과목 사전·교정, 전사본 출제 암시, 필기 인식 흐름, 연관 자료, 상한. 가짜 LLM, 합성 데이터만."""
+
+from __future__ import annotations
+
+import io
+import json
+import uuid
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+import sqlalchemy as sa
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_storage_dir
+from app.api.enrich import get_enrich_client
+from app.domain.enrich.terms import bilingual_pairs, build_dictionary, concepts_of, correct_text, jamo, tokenize
+from app.domain.enrich.transcript import find_candidates, looks_like_transcript, parse_transcript
+from app.domain.models import (
+    AiUsageLog,
+    ClassificationEvent,
+    Course,
+    EventLog,
+    File,
+    FileOrigin,
+    FileText,
+    LectureHighlight,
+    Season,
+    Source,
+    Term,
+    User,
+)
+from app.domain.services.enrich import plan_on_upload
+from app.domain.services.reuse import REUSE_PROCESSED, REUSE_RELATED
+from app.integrations.llm.fake import FakeLlmClient
+from app.main import app as fastapi_app
+
+
+# --- 순수 함수 --------------------------------------------------------------------------------------------------------
+
+def test_tokenize_strips_particles_and_stopwords() -> None:
+    words = tokenize("스택은 LIFO 구조이고 큐를 배운다")
+    assert "스택" in words and "lifo" in words and "구조" in words
+    assert "그리고" not in tokenize("그리고 스택")
+
+
+def test_dictionary_correction_is_conservative() -> None:
+    corpus = ["사과나무 사과나무 사과나무 심리학 심리학 심리학 알고리즘 알고리즘 알고리즘 algorithm algorithm algorithm"]
+    d = build_dictionary(corpus)
+    assert d["사과나무"] == 3 and d["algorithm"] == 3
+    fixed, fixes = correct_text("오늘은 사가나무를 보고 알고리증과 algoritm 이야기", d)
+    assert "사과나무를" in fixed  # 조사는 그대로
+    assert "알고리즘과" in fixed
+    assert "algorithm" in fixed
+    assert {(c.before, c.after) for c in fixes} == {("사가나무", "사과나무"), ("알고리증", "알고리즘"), ("algoritm", "algorithm")}
+    # 두 음절 낱말이나 사전에 있는 낱말은 바꾸지 않는다
+    same, none = correct_text("심리 심리학", d)
+    assert same == "심리 심리학" and none == []
+
+
+def test_jamo_distance_one_for_single_consonant_change() -> None:
+    assert jamo("사과") != jamo("사가")
+    assert len(jamo("강")) == 3
+
+
+def test_bilingual_pairs_and_concepts_merge_forms() -> None:
+    texts = ["스택(Stack)은 LIFO 구조다. Queue(큐)는 FIFO다."]
+    pairs = bilingual_pairs(texts)
+    assert pairs["stack"] == "스택" and pairs["queue"] == "큐"
+    doc = "stack stack stack push pop 스택 스택" + " 다른 낱말" * 50
+    cs = concepts_of(doc, {"스택": 1, "push": 1, "다른": 9, "낱말": 9}, 10, pairs=pairs)
+    assert cs[0] == "스택"
+
+
+def test_transcript_parsing_and_candidates() -> None:
+    text = "\n".join([
+        "[00:10] 오늘은 스택을 배웁니다.",
+        "[01:05] 이건 시험에 반드시 나옵니다. 스택의 push와 pop을 꼭 외워 두세요.",
+        "[02:00] 이 부분은 참고만 하세요.",
+        "[03:30] 그냥 넘어가겠습니다 이건 중요하지 않아요.",
+    ] + [f"[{10 + i:02d}:00] 문장 {i}" for i in range(10)])
+    assert looks_like_transcript(text)
+    sents = parse_transcript(text)
+    assert sents[0].start_sec == 10.0
+    cands = find_candidates(sents)
+    by_quote = {c.quote: c for c in cands}
+    high = next(c for c in cands if "반드시" in c.quote)
+    assert high.importance == "high" and high.start_sec == 65.0
+    assert any(c.importance == "low" for c in cands)
+    assert all(line in text for q in by_quote for line in q.split(chr(10)))
+
+
+def test_clova_format_is_read() -> None:
+    text = "회의\n\n참석자 1 00:23\n이건 중요합니다 꼭 기억해 두세요\n\n참석자 2 01:02\n네 알겠습니다"
+    sents = parse_transcript(text)
+    hit = next(s for s in sents if "중요" in s.text)
+    assert hit.start_sec == 23.0 and next(s for s in sents if "알겠" in s.text).start_sec == 62.0
+
+
+def _blank_pdf(pages: int) -> bytes:
+    from pypdf import PdfWriter
+
+    w = PdfWriter()
+    for _ in range(pages):
+        w.add_blank_page(width=200, height=200)
+    buf = io.BytesIO()
+    w.write(buf)
+    return buf.getvalue()
+
+
+def test_plan_on_upload() -> None:
+    assert plan_on_upload("필기.jpg", "none", 0, b"x")["enrich_status"] == "pending"
+    assert plan_on_upload("필기.HEIC", "none", 0, b"x")["enrich_status"] == "skipped"
+    assert plan_on_upload("스캔.pdf", "pdf", 0, _blank_pdf(3)) == {
+        "enrich_kind": "handwriting", "enrich_status": "pending", "enrich_pages_total": 3}
+    assert plan_on_upload("강의.pdf", "pdf", 5000, _blank_pdf(3)) == {}
+    assert plan_on_upload("메모.txt", "text", 10, b"hello") == {}
+
+
+# --- API 흐름 ---------------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def api(client: TestClient, tmp_path: Path) -> Iterator[TestClient]:
+    fastapi_app.dependency_overrides[get_storage_dir] = lambda: tmp_path
+    yield client
+    fastapi_app.dependency_overrides.pop(get_storage_dir, None)
+
+
+@pytest.fixture
+def fake() -> Iterator[FakeLlmClient]:
+    f = FakeLlmClient(provider="anthropic", model="claude-opus-5-5", input_tokens=900, output_tokens=200)
+    fastapi_app.dependency_overrides[get_enrich_client] = lambda: f
+    yield f
+    fastapi_app.dependency_overrides.pop(get_enrich_client, None)
+
+
+@pytest.fixture
+def course(session: Session, user: User) -> Course:
+    now = datetime.now(UTC)
+    term = Term(user_id=user.id, source=Source.CANVAS, external_id="t", name="2026년 2학기", year=2026, season=Season.FALL,
+                sort_key=20263, start_at=now - timedelta(days=30), end_at=now + timedelta(days=60))
+    session.add(term)
+    session.flush()
+    c = Course(user_id=user.id, term_id=term.id, source=Source.CANVAS, external_id="ds", name="자료구조 01분반",
+               course_code="자료구조 01분반", lms_state="available")
+    session.add(c)
+    session.commit()
+    return c
+
+
+def _upload(api: TestClient, name: str, data: bytes, **form: str) -> dict:
+    res = api.post("/api/files", files=[("files", (name, data, "application/octet-stream"))], data=form)
+    assert res.status_code == 201, res.text
+    return res.json()["results"][0]["file"]
+
+
+def test_photo_is_pending_then_recognized_and_reverted(api: TestClient, fake: FakeLlmClient, session: Session) -> None:
+    f = _upload(api, "필기.png", b"\x89PNG fake image bytes")
+    st = api.get(f"/api/files/{f['id']}/processing").json()
+    assert st["kind"] == "handwriting" and st["status"] == "pending"
+    assert [p["file_id"] for p in api.get("/api/processing/pending").json()] == [f["id"]]
+
+    fake.reply = json.dumps({"pages": [{"page": 1, "text": "스택은 ⟦손글씨: LIFO⟧ 구조 ⟦빈칸⟧"}]}, ensure_ascii=False)
+    res = api.post(f"/api/files/{f['id']}/handwriting/step")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["status"] == "done" and "⟦손글씨: LIFO⟧" in body["text"] and body["original_text"] == ""
+    assert body["blanks_found"] == 1
+    assert fake.calls[-1]["attachments"][0].kind == "image"
+    logs = session.scalars(sa.select(AiUsageLog).where(AiUsageLog.feature == "enrich.handwriting")).all()
+    assert len(logs) == 1 and logs[0].success  # 예약 행은 지워지고 실제 기록 하나
+
+    # 빈칸 추측은 본문을 바꾸지 않는다
+    fake.reply = json.dumps({"items": [{"index": 0, "guess": "선입후출", "basis": "스택 설명"}]}, ensure_ascii=False)
+    g = api.post(f"/api/files/{f['id']}/blanks").json()
+    assert g["blank_guesses"][0]["guess"] == "선입후출" and "선입후출" not in g["text"]
+
+    r = api.post(f"/api/files/{f['id']}/processing/revert").json()
+    assert r["text"] == "" and r["original_text"] is None
+
+
+def test_sparse_pdf_is_read_in_page_chunks(api: TestClient, fake: FakeLlmClient) -> None:
+    f = _upload(api, "스캔.pdf", _blank_pdf(8))
+    assert api.get(f"/api/files/{f['id']}/processing").json()["pages_total"] == 8
+    fake.reply = json.dumps({"pages": [{"page": i, "text": f"{i}쪽 글"} for i in range(1, 7)]}, ensure_ascii=False)
+    first = api.post(f"/api/files/{f['id']}/handwriting/step").json()
+    assert first["status"] == "running" and first["pages_done"] == 6
+    fake.reply = json.dumps({"pages": [{"page": 7, "text": "7쪽 글"}, {"page": 8, "text": "8쪽 글"}]}, ensure_ascii=False)
+    done = api.post(f"/api/files/{f['id']}/handwriting/step").json()
+    assert done["status"] == "done" and "--- 8쪽 ---" in done["text"] and "1쪽 글" in done["text"]
+    assert fake.calls[-1]["attachments"][0].kind == "pdf"
+
+
+def test_recognized_text_reclassifies_an_unclassified_photo(api: TestClient, fake: FakeLlmClient, session: Session,
+                                                            course: Course) -> None:
+    # 과목 자료가 있어야 내용으로 찾는다
+    _upload(api, "자료구조_스택.txt", ("스택 큐 연결리스트 해시 트리 그래프 " * 30).encode(), course_id=str(course.id))
+    f = _upload(api, "IMG_0001.jpg", b"\xff\xd8 fake jpeg")
+    assert f["course_id"] is None
+    fake.reply = json.dumps({"pages": [{"page": 1, "text": "스택 큐 연결리스트 해시 트리 그래프 " * 10}]}, ensure_ascii=False)
+    api.post(f"/api/files/{f['id']}/handwriting/step")
+    row = session.get(File, uuid.UUID(f["id"]))
+    session.refresh(row)
+    assert row.course_id == course.id
+    ev = session.scalars(sa.select(ClassificationEvent).where(ClassificationEvent.file_id == row.id)).one()
+    assert ev.suggested_course_id == course.id and ev.decided_at is None
+
+
+def test_transcript_cards_keep_original_quotes(api: TestClient, fake: FakeLlmClient, session: Session) -> None:
+    lines = ["[00:05] 오늘은 스택을 배웁니다."] + [f"[{i:02d}:00] 평범한 설명 {i}입니다." for i in range(1, 12)]
+    lines.insert(3, "[01:30] 이건 시험에 반드시 나옵니다. 스택의 push와 pop을 꼭 외워 두세요.")
+    text = "\n".join(lines)
+    f = _upload(api, "3주차 녹음 전사본.txt", text.encode())
+    fake.reply = json.dumps({"items": [{"id": 0, "importance": "high", "corrected": "스택의 push와 pop을 외우기",
+                                        "reason": "교수님이 반드시 나온다고 함", "concept": "스택"},
+                                       {"id": 99, "importance": "high", "corrected": "x", "reason": "x", "concept": "x"}]},
+                            ensure_ascii=False)
+    res = api.post(f"/api/files/{f['id']}/transcript", json={"media_name": "3주차.m4a", "media_seconds": 4500})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["processing"]["kind"] == "transcript" and body["processing"]["media_seconds"] == 4500
+    cards = body["highlights"]
+    assert len(cards) == 1 and cards[0]["method"] == "ai" and cards[0]["start_sec"] == 90.0
+    assert all(line in text for line in cards[0]["quote"].split(chr(10)))  # 근거는 전사본 원래 문장
+    v = api.post(f"/api/highlights/{cards[0]['id']}/verdict", json={"verdict": "agree"}).json()
+    assert v["verdict"] == "agree"
+
+
+def test_transcript_without_ai_uses_rules(api: TestClient) -> None:
+    fastapi_app.dependency_overrides[get_enrich_client] = lambda: None
+    try:
+        text = "[00:01] 이 정리는 꼭 외워 두세요 시험에 나옵니다.\n[00:20] 이건 참고만 하세요."
+        f = _upload(api, "녹음.txt", text.encode())
+        body = api.post(f"/api/files/{f['id']}/transcript", json={}).json()
+        assert {c["importance"] for c in body["highlights"]} == {"high", "low"}
+        assert all(c["method"] == "rule" for c in body["highlights"])
+        assert "규칙" in (body["processing"]["note"] or "")
+    finally:
+        fastapi_app.dependency_overrides.pop(get_enrich_client, None)
+
+
+def test_daily_limit_blocks_with_429(api: TestClient, fake: FakeLlmClient, session: Session, user: User,
+                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "ENRICH_DAILY", 1)
+    session.add(AiUsageLog(user_id=user.id, feature="enrich.handwriting", provider="anthropic", model="m",
+                           input_tokens=1, output_tokens=1, success=True))
+    session.commit()
+    f = _upload(api, "필기.png", b"\x89PNG x")
+    res = api.post(f"/api/files/{f['id']}/handwriting/step")
+    assert res.status_code == 429 and "오늘" in res.json()["detail"]["message"]
+
+
+def test_related_files_cross_course_and_reuse_events(api: TestClient, session: Session, user: User, course: Course) -> None:
+    now = datetime.now(UTC)
+    old_term = Term(user_id=user.id, source=Source.CANVAS, external_id="o", name="2025년 1학기", year=2025,
+                    season=Season.SPRING, sort_key=20251, start_at=now - timedelta(days=500), end_at=now - timedelta(days=400))
+    session.add(old_term)
+    session.flush()
+    old = Course(user_id=user.id, term_id=old_term.id, source=Source.CANVAS, external_id="cp", name="컴퓨터프로그래밍",
+                 course_code="cp", lms_state="completed")
+    session.add(old)
+    session.commit()
+    a = _upload(api, "알고리즘_스택활용.txt", ("스택 재귀 호출 백트래킹 깊이우선탐색 " * 20 + "다른 이야기 " * 30).encode(),
+                course_id=str(course.id))
+    b = _upload(api, "프로그래밍_재귀.txt", ("재귀 호출 스택 깊이우선탐색 함수 " * 20 + "또 다른 " * 30).encode(),
+                course_id=str(old.id))
+    _upload(api, "무관.txt", ("고양이 강아지 동물원 " * 40).encode())
+    rel = api.get(f"/api/files/{a['id']}/related").json()
+    assert rel and rel[0]["file_id"] == b["id"] and rel[0]["earlier"] is True and rel[0]["course_name"] == "컴퓨터프로그래밍"
+    assert api.post("/api/reuse/related", json={"from_file_id": a["id"], "file_id": b["id"]}).status_code == 204
+    assert session.scalars(sa.select(EventLog).where(EventLog.name == REUSE_RELATED)).one().props["ref_id"] == b["id"]
+
+
+def test_reopening_processed_file_next_day_counts_as_reuse(api: TestClient, session: Session) -> None:
+    f = _upload(api, "녹음.txt", "[00:01] 이건 꼭 외워 두세요.".encode())
+    fastapi_app.dependency_overrides[get_enrich_client] = lambda: None
+    try:
+        api.post(f"/api/files/{f['id']}/transcript", json={})
+        api.get(f"/api/files/{f['id']}/processing", params={"opened": "true"})
+        assert session.scalars(sa.select(EventLog).where(EventLog.name == REUSE_PROCESSED)).all() == []
+        ft = session.scalars(sa.select(FileText).where(FileText.file_id == uuid.UUID(f["id"]))).one()
+        ft.enriched_at = datetime.now(UTC) - timedelta(days=2)
+        session.commit()
+        api.get(f"/api/files/{f['id']}/processing", params={"opened": "true"})
+        assert len(session.scalars(sa.select(EventLog).where(EventLog.name == REUSE_PROCESSED)).all()) == 1
+    finally:
+        fastapi_app.dependency_overrides.pop(get_enrich_client, None)
+
+
+def test_other_users_file_is_404(api: TestClient, session: Session) -> None:
+    other = User(display_name="남", email="other@example.com", password_hash="x")
+    session.add(other)
+    session.flush()
+    f = File(user_id=other.id, origin=FileOrigin.USER_UPLOAD, filename="남의.png", source=Source.MANUAL)
+    session.add(f)
+    session.commit()
+    assert api.get(f"/api/files/{f.id}/processing").status_code == 404
+    assert api.get(f"/api/files/{f.id}/related").status_code == 404
+    assert session.scalars(sa.select(LectureHighlight)).all() == []
+
+
+def test_search_finds_other_form_of_same_concept(api: TestClient) -> None:
+    _upload(api, "강의안.txt", "1장 스택(Stack)과 큐(Queue)".encode())
+    only_en = _upload(api, "lab3.txt", "implement a stack with push and pop".encode())
+    res = api.get("/api/search", params={"q": "스택"}).json()
+    ids = [h["id"] for h in res["results"]] if isinstance(res, dict) and "results" in res else [h["id"] for h in res]
+    assert only_en["id"] in ids

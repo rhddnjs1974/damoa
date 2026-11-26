@@ -55,6 +55,13 @@ MODEL_PRICES: dict[tuple[str, str], ModelPrice | None] = {
     # 10만 토큰을 넘는 요청은 $0.50 / $2.50인데, 이 기능은 본문 3천 자와 과목 목록만 보내 넘지 않는다.
     # Anthropic 가격표(2026-11-03 기준 사본)에서 옮김. 공식 페이지에서 한 번 더 확인할 것.
     # 호출 전 상한 계산(예약)은 이 값이 아니라 표에서 가장 비싼 단가로 한다(ai_tools._worst_prices)
+    # 11/26 파일 처리 모델 비교 후보(ENRICH_LLM_MODEL). Claude API 문서의 모델 표(2026-11-03 기준 사본)에서 옮김.
+    # 공식 가격 페이지에서 한 번 더 확인할 것
+    ("anthropic", "claude-sonnet-5-5"): ModelPrice(
+        input_usd_per_mtok=Decimal("2"), output_usd_per_mtok=Decimal("10"), source=_PRICING_PAGE, checked_on="2026-11-03"),
+    # Sonnet 5.5가 거절할 때 서버가 넘겨줄 수 있는 대체 모델(같은 표)
+    ("anthropic", "claude-sonnet-5"): ModelPrice(
+        input_usd_per_mtok=Decimal("2"), output_usd_per_mtok=Decimal("10"), source=_PRICING_PAGE, checked_on="2026-11-03"),
     ("anthropic", "claude-haiku-5-5"): ModelPrice(
         input_usd_per_mtok=Decimal("0.10"), output_usd_per_mtok=Decimal("0.50"), source=_PRICING_PAGE,
         checked_on="2026-11-03"),

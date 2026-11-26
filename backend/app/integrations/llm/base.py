@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections.abc import Sequence
 from typing import Any, Protocol, runtime_checkable
 
 
@@ -75,6 +76,24 @@ class LlmError(Exception):
         self.usage_known = usage_known
 
 
+@dataclass(frozen=True)
+class LlmAttachment:
+    """프롬프트 앞에 붙여 보내는 파일 하나(11/26 필기 인식). kind: image 또는 pdf.
+
+    media_type 예: image/jpeg, image/png, image/webp, image/gif, application/pdf. 원문 바이트는 로그에 넣지 않는다.
+    """
+
+    kind: str
+    media_type: str
+    data: bytes
+
+    def __post_init__(self) -> None:
+        if self.kind not in ("image", "pdf"):
+            raise ValueError(f"첨부 종류는 image 또는 pdf여야 합니다: {self.kind!r}")
+        if not self.data:
+            raise ValueError("빈 첨부는 보낼 수 없습니다")
+
+
 class LlmRefusedError(LlmError):
     """모델이 안전 기준으로 응답을 거절함(대체 모델도 거절)."""
 
@@ -98,8 +117,9 @@ class LlmClient(Protocol):
         max_output_tokens: int | None = None,
         json_schema: dict[str, Any] | None = None,
         effort: str | None = None,
+        attachments: Sequence[LlmAttachment] = (),
     ) -> LlmResult:
-        """json_schema를 주면 그 꼴의 JSON 글을 돌려준다. effort: low/medium/high(제공사가 지원할 때).
+        """attachments: 프롬프트 앞에 붙일 이미지·PDF(11/26 필기 인식). json_schema를 주면 그 꼴의 JSON 글을 돌려준다. effort: low/medium/high(제공사가 지원할 때).
 
         프롬프트를 보내고 응답과 토큰 수를 돌려준다. 실패하면 LlmError(또는 그 하위)를 던진다."""
         ...

@@ -97,6 +97,7 @@ EXPECTED_TABLES = {
     "search_tasks",  # 11/20 추가: 파일럿 탐색 실험 과제
 }
 EXPECTED_TABLES |= {"similar_labels", "ai_item_grades"}  # 11/20 추가: 사람 검증(유사 파일 정답 쌍, AI 결과 채점)
+EXPECTED_TABLES |= {"lecture_highlights"}  # 11/26 추가: 녹음 전사본 출제 암시 카드
 
 
 # ---------- 합성 데이터 도우미 ----------

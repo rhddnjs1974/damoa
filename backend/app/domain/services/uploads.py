@@ -57,6 +57,7 @@ from app.domain.models import (
 )
 from app.domain.normalize.term import MAX_WEEK_NO, MIN_WEEK_NO
 from app.domain.services.course_weeks import week_of_day
+from app.domain.services.enrich import plan_on_upload
 from app.domain.services.metrics import decide_classification, record_classification
 from app.domain.services.similar_files import NewPair, PairHint, find_new_pairs_safely, hints_for
 from app.integrations.extract import extract_text
@@ -344,6 +345,8 @@ def store_uploads(
                 char_count=extracted.char_count,
                 truncated=extracted.truncated,
                 error=extracted.error,
+                # 11/26 파일 처리 단계: 사진·스캔 PDF는 필기 인식 대상으로 표시해 둔다(실제 인식은 화면이 따로 부름)
+                **plan_on_upload(filename, extracted.method, extracted.char_count, item.data),
             )
         )
         event = None

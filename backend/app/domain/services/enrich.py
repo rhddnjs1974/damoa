@@ -1,0 +1,835 @@
+"""파일 처리 단계(11/26, docs/enrich.md): 올린 파일을 분석해 돌려준다.
+
+11/25 회의 결정: AI 학습 도구(만들어 주는 기능)를 철회하고, 사용자가 올린 파일을 분석해 돌려주는 쪽으로 간다.
+- 손글씨 필기 인식: 사진·스캔 PDF·손글씨가 든 PDF를 Claude가 읽어 인쇄 글자와 손글씨를 합친 본문을 만든다. 손으로 채운 빈칸도
+  그 자리에 들어간다. 본문(file_texts.text)이 바뀌므로 분류·검색·유사 파일이 바로 그 글자를 쓴다. 바뀌기 전 본문은 original_text
+- 강의 녹음 전사본: 사용자 브라우저가 Whisper로 받아 적은 글자 파일(녹음 원본은 올리지 않음, 11/26 결정). 과목 사전으로 오타를
+  고치고, 출제 암시 카드를 만든다(규칙으로 후보, Claude로 판단)
+- 빈칸 추측: 비어 있는 빈칸을 AI가 추측(본문에 넣지 않고 따로, 다른 표시)
+- 핵심 개념과 연관 자료: 본문 낱말 통계(비용 없음). 다른 과목·지난 학기 파일 중 개념이 겹치는 것
+
+자체 구현: 처리 대상 고르기, PDF 쪽 나누기(pypdf, BSD-3-Clause), 지시문, 결과 검사, 사전 교정, 출제 암시 규칙, 개념·연관 계산.
+외부 제공: Claude API(필기 인식·출제 암시 판단·빈칸 추측), 브라우저 Whisper(전사, 서버는 관여하지 않음).
+
+배포 서버 함수는 한 번에 300초까지라 PDF는 쪽 묶음 하나씩 요청마다 처리한다(화면이 다 될 때까지 다시 부름).
+비용: 호출마다 ai_usage_logs(call_llm). 하루 횟수는 ENRICH_DAILY(이 기능만), 한 달 예산은 AI_MONTHLY_BUDGET_USD를 같이 쓴다.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import logging
+import math
+import re
+import uuid
+from collections import Counter
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from pathlib import PurePath
+from typing import Any
+
+import sqlalchemy as sa
+from sqlalchemy.orm import Session
+
+from app.domain.models import (
+    AiUsageLog,
+    Assignment,
+    ClassificationEvent,
+    Course,
+    CourseModule,
+    File,
+    FileText,
+    LectureHighlight,
+    ModuleItem,
+    Term,
+    User,
+    utcnow,
+)
+from app.domain.enrich.terms import (
+    bilingual_pairs,
+    build_dictionary,
+    concepts_of,
+    correct_text,
+    tokenize,
+)
+from app.domain.enrich.transcript import Candidate, find_candidates, format_time, parse_transcript
+from app.domain.services.ai_usage import call_llm
+from app.integrations.extract import MAX_CHARS
+from app.integrations.llm.base import LlmAttachment, LlmClient, LlmError, LlmRefusedError, LlmTruncatedError
+
+__all__ = [
+    "FEATURE_BLANKS",
+    "FEATURE_HIGHLIGHTS",
+    "FEATURE_OCR",
+    "EnrichError",
+    "EnrichLimits",
+    "Related",
+    "course_dictionary",
+    "ensure_concepts",
+    "guess_blanks",
+    "mark_transcript",
+    "Reader",
+    "plan_on_upload",
+    "related_files",
+    "request_handwriting",
+    "revert",
+    "run_handwriting_step",
+]
+
+logger = logging.getLogger(__name__)
+
+FEATURE_OCR = "enrich.handwriting"
+FEATURE_HIGHLIGHTS = "enrich.highlights"
+FEATURE_BLANKS = "enrich.blanks"
+
+IMAGE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}
+HEIC_SUFFIXES = {".heic", ".heif"}
+# Claude는 이미지 한 장에 크기 상한이 있다. 원본이 이보다 크면 브라우저가 줄인 사본을 보내야 한다(정한 값, 상한보다 작게)
+MAX_IMAGE_BYTES = 3_500_000
+SPARSE_CHARS_PER_PAGE = 80  # 쪽당 뽑힌 글자가 이보다 적은 PDF는 스캔·손글씨로 보고 올릴 때 처리 대상으로 둔다(정한 값)
+CHUNK_PAGES = 6  # 한 번에 보내는 쪽 수(정한 값). 300초 안에 끝나도록 작게
+MAX_CHUNK_BYTES = 18_000_000  # 쪽 묶음 PDF 크기 상한(요청 상한 32MB보다 작게, base64로 늘어나는 것 포함)
+OCR_MAX_OUTPUT = 16_000
+HIGHLIGHT_MAX_OUTPUT = 8_000
+BLANKS_MAX_OUTPUT = 4_000
+MAX_BLANKS = 30
+HINT_TERMS = 60  # 지시문에 넣는 과목 낱말 수(정한 값)
+DICT_SOURCE_CHARS = 400_000  # 과목 사전을 만들 때 읽는 본문 합계 상한(정한 값)
+
+# 본문 표시(화면이 이 꼴을 찾아 색을 다르게 보인다)
+HAND_OPEN, HAND_CLOSE = "⟦손글씨: ", "⟧"
+BLANK_MARK = "⟦빈칸⟧"
+UNREADABLE = "⟦판독 불가⟧"
+
+
+class EnrichError(Exception):
+    def __init__(self, message: str, status: int = 400) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status = status
+
+
+@dataclass(frozen=True)
+class EnrichLimits:
+    daily: int
+    monthly_budget_usd: float
+    reserve_usd: float = 0.0
+    max_pages: int = 40
+
+
+# --- 올릴 때: 처리 대상 정하기 ---------------------------------------------------------------------------------------
+
+def _pdf_pages(data: bytes) -> int | None:
+    try:
+        from pypdf import PdfReader
+
+        return len(PdfReader(io.BytesIO(data)).pages)
+    except Exception:  # 손상·암호 PDF
+        return None
+
+
+def plan_on_upload(filename: str, method: str, char_count: int, data: bytes, *, max_pages: int = 40) -> dict[str, Any]:
+    """올린 파일이 필기 인식 대상인지. file_texts에 넣을 칸 값을 돌려준다(대상이 아니면 빈 dict).
+
+    - 사진(jpg·png·webp·gif): 대상. 글자를 뽑지 못해 지금은 이름·날짜로만 분류되던 파일이다
+    - HEIC·HEIF: 아직 읽지 못함(skipped, 이유를 화면에 보임)
+    - PDF: 쪽당 글자가 SPARSE_CHARS_PER_PAGE보다 적으면(스캔·손글씨) 대상. 글자가 충분한 PDF는 사용자가 '손글씨까지 읽기'를 누를 때만
+    """
+    suffix = PurePath(filename).suffix.lower()
+    if suffix in IMAGE_TYPES:
+        return {"enrich_kind": "handwriting", "enrich_status": "pending", "enrich_pages_total": 1}
+    if suffix in HEIC_SUFFIXES:
+        return {"enrich_kind": "handwriting", "enrich_status": "skipped",
+                "enrich_error": "HEIC 사진은 아직 읽지 못합니다. JPG로 바꿔 올리거나 화면에서 '손글씨까지 읽기'를 눌러 주세요"}
+    if method == "pdf" or suffix == ".pdf":
+        pages = _pdf_pages(data)
+        if pages and char_count < SPARSE_CHARS_PER_PAGE * pages:
+            return {"enrich_kind": "handwriting", "enrich_status": "pending", "enrich_pages_total": min(pages, max_pages)}
+    return {}
+
+
+# --- 공통: 실물 읽기, 상한, 사전 ---------------------------------------------------------------------------------------
+
+# 실물 읽기는 API 쪽이 준다(경계 규칙: domain은 저장소 연결 코드를 import하지 않음). (파일, 최대 바이트) → 바이트.
+# 읽지 못하면 EnrichError를 던져야 한다(app/api/enrich.py file_reader)
+Reader = Callable[[File, int], bytes]
+
+
+def _kst_day_start(now: datetime) -> datetime:
+    kst = timedelta(hours=9)
+    k = now.astimezone(UTC) + kst
+    return datetime(k.year, k.month, k.day, tzinfo=UTC) - kst
+
+
+def used_today(session: Session, user: User, now: datetime | None = None) -> int:
+    now = now or datetime.now(UTC)
+    return int(session.scalar(
+        sa.select(sa.func.count()).select_from(AiUsageLog).where(
+            AiUsageLog.user_id == user.id, AiUsageLog.feature.like("enrich.%"), AiUsageLog.created_at >= _kst_day_start(now)
+        )
+    ) or 0)
+
+
+def _reserve(session: Session, user: User, client: LlmClient, feature: str, input_tokens_max: int, max_output: int,
+             limits: EnrichLimits) -> AiUsageLog:
+    """상한 확인과 자리 잡기(AI 도구와 같은 방식, domain/services/ai_tools._reserve). 끝나면 _release로 지운다."""
+    from app.domain.services.ai_tools import _RESERVE_LOCK, _worst_prices, quota_state
+
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(sa.text("SELECT pg_advisory_xact_lock(:k)"), {"k": _RESERVE_LOCK})
+    if used_today(session, user) >= limits.daily:
+        session.rollback()
+        raise EnrichError(f"오늘 파일 처리 {limits.daily}회를 다 썼습니다. 내일 다시 할 수 있습니다", 429)
+    # 하루 횟수는 위에서 따로 셌으므로 AI 도구 하루 횟수에는 걸리지 않게 크게 준다(한 달 예산만 본다)
+    quota = quota_state(session, user, daily_limit=10**9, monthly_budget_usd=limits.monthly_budget_usd,
+                        reserve_usd=limits.reserve_usd)
+    if quota.blocked_reason:
+        session.rollback()
+        raise EnrichError(quota.blocked_reason, 429)
+    worst_in, worst_out = _worst_prices()
+    estimate = (Decimal(input_tokens_max) * worst_in + Decimal(max_output) * worst_out) / Decimal(1_000_000)
+    row = AiUsageLog(user_id=user.id, feature=feature, provider=client.provider, model=client.model, input_tokens=0,
+                     output_tokens=0, cost_usd=estimate.quantize(Decimal("0.000001")), success=False, error="reserved")
+    session.add(row)
+    session.commit()
+    return row
+
+
+def _release(session: Session, row: AiUsageLog) -> None:
+    session.execute(sa.delete(AiUsageLog).where(AiUsageLog.id == row.id))
+    session.commit()
+
+
+def _course_texts(session: Session, user_id: uuid.UUID, course_id: uuid.UUID, exclude: uuid.UUID | None) -> tuple[list[str], list[str]]:
+    rows = session.execute(
+        sa.select(FileText.text).join(File, File.id == FileText.file_id).where(
+            File.user_id == user_id, File.course_id == course_id, File.superseded_by_id.is_(None),
+            File.id != exclude if exclude is not None else sa.true(),
+        ).order_by(File.created_at.desc())
+    ).scalars().all()
+    texts: list[str] = []
+    total = 0
+    for t in rows:
+        if not t:
+            continue
+        texts.append(t)
+        total += len(t)
+        if total > DICT_SOURCE_CHARS:
+            break
+    titles = [*session.scalars(sa.select(CourseModule.name).where(CourseModule.course_id == course_id)).all()]
+    titles += session.scalars(
+        sa.select(ModuleItem.title).join(CourseModule, CourseModule.id == ModuleItem.module_id)
+        .where(CourseModule.course_id == course_id)
+    ).all()
+    titles += session.scalars(sa.select(Assignment.title).where(Assignment.course_id == course_id)).all()
+    titles.append(session.scalar(sa.select(Course.name).where(Course.id == course_id)) or "")
+    return texts, titles
+
+
+def course_dictionary(session: Session, user_id: uuid.UUID, course_id: uuid.UUID | None,
+                      exclude_file_id: uuid.UUID | None = None) -> dict[str, int]:
+    """그 과목에 올린 자료(지금 파일은 빼고)와 eClass 주차 항목·과제 이름으로 만든 단어 사전. 과목이 없으면 빈 사전."""
+    if course_id is None:
+        return {}
+    texts, titles = _course_texts(session, user_id, course_id, exclude_file_id)
+    return build_dictionary(texts, titles=titles)
+
+
+def _hint_terms(dictionary: dict[str, int]) -> str:
+    top = sorted(dictionary.items(), key=lambda kv: (-kv[1], kv[0]))[:HINT_TERMS]
+    return ", ".join(w for w, _ in top)
+
+
+def _text_row(session: Session, file: File) -> FileText:
+    ft = session.scalar(sa.select(FileText).where(FileText.file_id == file.id))
+    if ft is None:
+        ft = FileText(file_id=file.id, method="none", text="", char_count=0, truncated=False)
+        session.add(ft)
+        session.flush()
+    return ft
+
+
+def _set_text(ft: FileText, text: str) -> None:
+    """본문을 바꾼다. 처음 바꿀 때만 바뀌기 전 본문을 남긴다. 유사 파일 스케치와 개념은 다시 만들게 비운다."""
+    if ft.original_text is None:
+        ft.original_text = ft.text or ""
+    ft.text = text[:MAX_CHARS]
+    ft.char_count = len(ft.text)
+    ft.truncated = len(text) > MAX_CHARS
+    ft.sketch = None
+    ft.concepts = None
+    ft.concepts_method = None
+
+
+def revert(session: Session, file: File) -> FileText:
+    """처리 전 본문으로 되돌린다(교정·인식을 모두 버림). 출제 암시 카드는 남긴다."""
+    ft = _text_row(session, file)
+    if ft.original_text is None:
+        raise EnrichError("되돌릴 처리 기록이 없습니다", 409)
+    ft.text = ft.original_text
+    ft.char_count = len(ft.text)
+    ft.original_text = None
+    ft.corrections = None
+    ft.sketch = None
+    ft.concepts = None
+    if ft.enrich_kind == "handwriting":
+        ft.enrich_status = None
+        ft.enrich_kind = None
+        ft.enrich_partial = None
+        ft.enrich_pages_done = 0
+    session.commit()
+    return ft
+
+
+# --- 필기 인식 --------------------------------------------------------------------------------------------------------
+
+_OCR_SYSTEM = "너는 대학생이 올린 강의 자료와 필기를 글자로 옮겨 적는 도구다. 보이는 것만 적고 지어내지 않는다."
+
+_OCR_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "pages": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"page": {"type": "integer"}, "text": {"type": "string"}},
+                "required": ["page", "text"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["pages"],
+    "additionalProperties": False,
+}
+
+
+def _ocr_prompt(first_page: int, last_page: int, hint: str) -> str:
+    pages = f"{first_page}쪽" if first_page == last_page else f"{first_page}~{last_page}쪽"
+    lines = [
+        f"첨부한 자료({pages})의 글자를 빠짐없이 옮겨 적어 주세요.",
+        f"- 인쇄된 글자와 손으로 쓴 글자를 모두 적습니다. 손으로 쓴 부분은 {HAND_OPEN}내용{HAND_CLOSE}으로 감쌉니다.",
+        f"- 빈칸(밑줄, 빈 괄호, 빈 상자)에 손으로 채운 답이 있으면 그 자리에 {HAND_OPEN}답{HAND_CLOSE}을 넣습니다. "
+        f"채워지지 않은 빈칸은 {BLANK_MARK}로 둡니다.",
+        f"- 읽을 수 없는 글자는 {UNREADABLE}로 둡니다. 추측해서 채우지 않습니다.",
+        "- 표는 줄마다 칸을 | 로 나눕니다. 수식은 보이는 그대로 적습니다.",
+        "- 그림과 도표는 [그림: 짧은 설명] 한 줄로만 적습니다.",
+        f"- page에는 원래 자료의 쪽 번호({first_page}부터)를 적습니다.",
+    ]
+    if hint:
+        lines.append(f"- 이 과목 자료에 자주 나오는 낱말입니다. 맞춤법을 맞출 때만 참고하고, 자료에 없는 말을 넣지 마세요: {hint}")
+    return "\n".join(lines)
+
+
+def request_handwriting(session: Session, file: File, reader: Reader, *, max_pages: int, upload_limit: int) -> FileText:
+    """사용자가 '손글씨까지 읽기'를 눌렀을 때. 사진·PDF만. 처음부터 다시 읽게 상태를 pending으로 둔다."""
+    suffix = PurePath(file.filename).suffix.lower()
+    ft = _text_row(session, file)
+    if ft.enrich_kind == "transcript":
+        raise EnrichError("녹음 전사본은 필기 인식 대상이 아닙니다", 409)
+    if ft.enrich_status == "running":
+        return ft
+    if suffix in IMAGE_TYPES or suffix in HEIC_SUFFIXES:
+        total = 1
+    elif suffix == ".pdf" or ft.method == "pdf":
+        total = _pdf_pages(reader(file, upload_limit))
+        if not total:
+            raise EnrichError("PDF를 열지 못했습니다(암호가 걸렸거나 손상된 파일)", 422)
+        total = min(total, max_pages)
+    else:
+        raise EnrichError("사진과 PDF만 손글씨를 읽을 수 있습니다", 422)
+    ft.enrich_kind = "handwriting"
+    ft.enrich_status = "pending"
+    ft.enrich_error = None
+    ft.enrich_pages_done = 0
+    ft.enrich_pages_total = total
+    ft.enrich_partial = None
+    session.commit()
+    return ft
+
+
+def _pdf_chunk(data: bytes, start: int, total: int) -> tuple[bytes, int]:
+    """start(0부터)쪽부터 최대 CHUNK_PAGES쪽을 떼어 새 PDF로. 너무 크면 쪽 수를 줄인다. (바이트, 쪽 수)."""
+    from pypdf import PdfReader, PdfWriter
+
+    reader = PdfReader(io.BytesIO(data))
+    count = min(CHUNK_PAGES, total - start)
+    while count >= 1:
+        writer = PdfWriter()
+        for i in range(start, start + count):
+            writer.add_page(reader.pages[i])
+        buf = io.BytesIO()
+        writer.write(buf)
+        out = buf.getvalue()
+        if len(out) <= MAX_CHUNK_BYTES or count == 1:
+            return out, count
+        count = max(1, count // 2)
+    raise EnrichError("PDF 쪽을 나누지 못했습니다", 422)
+
+
+def _parse_pages(text: str) -> list[tuple[int, str]]:
+    try:
+        data = json.loads(text)
+        pages = data["pages"]
+        return [(int(p["page"]), str(p["text"])) for p in pages if isinstance(p, dict)]
+    except (ValueError, KeyError, TypeError):
+        raise EnrichError("인식 결과를 읽지 못했습니다. 다시 시도해 주세요", 502) from None
+
+
+def run_handwriting_step(session: Session, user: User, file: File, client: LlmClient, reader: Reader, *,
+                         limits: EnrichLimits, upload_limit: int, image_copy: bytes | None = None,
+                         now: datetime | None = None) -> FileText:
+    """필기 인식을 한 걸음(사진 한 장 또는 PDF 쪽 묶음 하나) 한다. 다 되면 본문을 바꾸고 분류가 열려 있으면 다시 분류한다.
+
+    image_copy: 브라우저가 줄인 사진 사본(JPEG). 원본이 크거나 HEIC여도 이것으로 읽는다.
+    """
+    now = now or utcnow()
+    ft = _text_row(session, file)
+    if ft.enrich_kind != "handwriting" or ft.enrich_status not in ("pending", "running", "failed", "skipped"):
+        raise EnrichError("필기 인식을 할 차례가 아닙니다", 409)
+    suffix = PurePath(file.filename).suffix.lower()
+    is_image = suffix in IMAGE_TYPES or suffix in HEIC_SUFFIXES
+    if ft.enrich_status in ("failed", "skipped"):
+        if ft.enrich_status == "skipped" and not (is_image and image_copy):
+            raise EnrichError(ft.enrich_error or "이 파일은 읽지 못합니다", 422)
+        ft.enrich_status = "pending"
+    dictionary = course_dictionary(session, user.id, file.course_id, file.id)
+    hint = _hint_terms(dictionary)
+
+    if is_image:
+        if image_copy is not None:
+            if len(image_copy) > MAX_IMAGE_BYTES:
+                raise EnrichError("줄인 사진도 너무 큽니다", 413)
+            attachment = LlmAttachment("image", "image/jpeg", image_copy)
+        else:
+            if suffix in HEIC_SUFFIXES:
+                raise EnrichError("HEIC 사진은 화면에서 줄인 사본이 필요합니다", 422)
+            data = reader(file, upload_limit)
+            if len(data) > MAX_IMAGE_BYTES:
+                raise EnrichError("사진이 커서 화면에서 줄인 사본이 필요합니다", 413)
+            attachment = LlmAttachment("image", IMAGE_TYPES[suffix], data)
+        first = last = 1
+        chunk_pages = 1
+        input_max = 6_000
+    else:
+        data = reader(file, upload_limit)
+        total = ft.enrich_pages_total or min(_pdf_pages(data) or 0, limits.max_pages)
+        if total <= 0:
+            raise EnrichError("PDF를 열지 못했습니다", 422)
+        ft.enrich_pages_total = total
+        start = ft.enrich_pages_done or 0
+        if start >= total:
+            return _finish_handwriting(session, user, file, ft, client.model, dictionary, now)
+        chunk, chunk_pages = _pdf_chunk(data, start, total)
+        attachment = LlmAttachment("pdf", "application/pdf", chunk)
+        first, last = start + 1, start + chunk_pages
+        input_max = 6_000 * chunk_pages
+
+    row = _reserve(session, user, client, FEATURE_OCR, input_max + len(hint) + 1_000, OCR_MAX_OUTPUT, limits)
+    ft = _text_row(session, file)  # 예약 commit 뒤 다시 읽는다
+    try:
+        result = call_llm(session, client, feature=FEATURE_OCR, user_id=user.id, prompt=_ocr_prompt(first, last, hint),
+                          system=_OCR_SYSTEM, max_output_tokens=OCR_MAX_OUTPUT, json_schema=_OCR_SCHEMA, effort="low",
+                          attachments=[attachment])
+    except LlmError as exc:
+        _release(session, row)
+        ft = _text_row(session, file)
+        ft.enrich_status = "failed"
+        ft.enrich_error = _llm_message(exc)
+        session.commit()
+        raise EnrichError(ft.enrich_error, 502) from None
+    _release(session, row)
+    ft = _text_row(session, file)
+    pages = _parse_pages(result.text)
+    pages.sort(key=lambda p: p[0])
+    body = "\n".join(f"--- {n}쪽 ---\n{t.strip()}" if not is_image else t.strip() for n, t in pages)
+    ft.enrich_partial = (ft.enrich_partial + "\n" if ft.enrich_partial else "") + body
+    ft.enrich_pages_done = (ft.enrich_pages_done or 0) + chunk_pages
+    ft.enrich_model = result.model
+    ft.enrich_status = "running"
+    if is_image or ft.enrich_pages_done >= (ft.enrich_pages_total or 0):
+        return _finish_handwriting(session, user, file, ft, result.model, dictionary, now)
+    session.commit()
+    return ft
+
+
+def _llm_message(exc: LlmError) -> str:
+    if isinstance(exc, LlmRefusedError):
+        return "AI가 이 파일을 처리하지 않았습니다(안전 기준)"
+    if isinstance(exc, LlmTruncatedError):
+        return "결과가 너무 길어 잘렸습니다. 쪽을 나눠 다시 시도해 주세요"
+    return "AI 호출에 실패했습니다. 잠시 뒤 다시 시도해 주세요"
+
+
+def _finish_handwriting(session: Session, user: User, file: File, ft: FileText, model: str | None,
+                        dictionary: dict[str, int], now: datetime) -> FileText:
+    text = ft.enrich_partial or ""
+    fixed, corrections = correct_text(text, dictionary) if dictionary else (text, [])
+    _set_text(ft, fixed)
+    ft.method = ft.method if ft.method != "none" else "ocr"
+    ft.corrections = [c.as_dict() for c in corrections] or None
+    ft.enrich_status = "done"
+    ft.enrich_error = None
+    ft.enrich_partial = None
+    ft.enriched_at = now
+    ft.enrich_model = model
+    session.commit()
+    _reclassify_if_open(session, user, file, now)
+    return ft
+
+
+def _reclassify_if_open(session: Session, user: User, file: File, now: datetime) -> None:
+    """과목을 못 찾았고 아직 사용자가 판단하지 않은 파일이면, 새 본문으로 다시 분류해 제안을 바꾼다.
+
+    M2: 그 파일의 분류 기록(제안)을 새 제안으로 고친다. 사용자가 아직 판단하지 않았으므로 확정 전 제안이 바뀌는 것뿐이다.
+    사용자가 이미 과목에 넣었거나 판단한 파일은 건드리지 않는다.
+    """
+    if file.course_id is not None:
+        return
+    event = session.scalars(
+        sa.select(ClassificationEvent).where(ClassificationEvent.file_id == file.id)
+        .order_by(ClassificationEvent.created_at.desc()).limit(1)
+    ).first()
+    if event is None or event.decided_at is not None:
+        return
+    try:
+        from app.domain.classify import BatchFile, classify_batch
+        from app.domain.classify.loader import load_candidates, load_prior_files
+
+        ft = _text_row(session, file)
+        candidates, tfidf = load_candidates(session, user.id, now)
+        batch = [BatchFile(file.filename, ft.text, file.modified_at or file.created_at, None, file.size_bytes or 0)]
+        prior = load_prior_files(session, user.id, batch)
+        suggestion = classify_batch(batch, candidates, tfidf, prior)[0]
+    except Exception:  # 다시 분류는 덤이다. 실패해도 인식 결과는 남긴다
+        logger.exception("필기 인식 뒤 다시 분류하지 못했습니다")
+        session.rollback()
+        return
+    if suggestion.course_id is None:
+        return
+    course = session.get(Course, suggestion.course_id)
+    if course is None or course.user_id != user.id:
+        return
+    file.course_id = course.id
+    file.term_id = course.term_id
+    file.week_no = suggestion.week_no
+    event.suggested_course_id = course.id
+    event.suggested_week = suggestion.week_no
+    event.confidence = suggestion.confidence
+    session.commit()
+
+
+# --- 빈칸 추측 --------------------------------------------------------------------------------------------------------
+
+_BLANK_PATTERN = re.compile(re.escape(BLANK_MARK) + r"|_{3,}|\(\s{2,}\)|\[\s{2,}\]")
+
+_BLANK_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"index": {"type": "integer"}, "guess": {"type": "string"}, "basis": {"type": "string"}},
+                "required": ["index", "guess", "basis"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["items"],
+    "additionalProperties": False,
+}
+
+
+def blank_contexts(text: str, limit: int = MAX_BLANKS) -> list[str]:
+    out: list[str] = []
+    for m in _BLANK_PATTERN.finditer(text):
+        a, b = max(0, m.start() - 90), min(len(text), m.end() + 90)
+        out.append(text[a:m.start()] + "【?】" + text[m.end():b])
+        if len(out) >= limit:
+            break
+    return out
+
+
+def guess_blanks(session: Session, user: User, file: File, client: LlmClient, *, limits: EnrichLimits) -> list[dict[str, object]]:
+    """비어 있는 빈칸을 AI가 추측한다. 결과는 blank_guesses에만 두고 본문은 바꾸지 않는다(11/26 기본값)."""
+    ft = _text_row(session, file)
+    contexts = blank_contexts(ft.text or "")
+    if not contexts:
+        raise EnrichError("비어 있는 빈칸을 찾지 못했습니다", 422)
+    dictionary = course_dictionary(session, user.id, file.course_id, file.id)
+    numbered = "\n".join(f"{i}. {c}" for i, c in enumerate(contexts))
+    prompt = (
+        "아래는 대학 강의 자료의 빈칸이 든 문장들입니다. 【?】 자리에 들어갈 말을 추측해 주세요.\n"
+        "- 확신이 없으면 guess를 비워 둡니다. basis에는 왜 그렇게 봤는지 한 문장으로 적습니다.\n"
+        f"- 이 과목 자료에 자주 나오는 낱말: {_hint_terms(dictionary)}\n\n{numbered}"
+    )
+    row = _reserve(session, user, client, FEATURE_BLANKS, len(prompt) + 500, BLANKS_MAX_OUTPUT, limits)
+    try:
+        result = call_llm(session, client, feature=FEATURE_BLANKS, user_id=user.id, prompt=prompt,
+                          max_output_tokens=BLANKS_MAX_OUTPUT, json_schema=_BLANK_SCHEMA, effort="low")
+    except LlmError as exc:
+        _release(session, row)
+        raise EnrichError(_llm_message(exc), 502) from None
+    _release(session, row)
+    try:
+        items = json.loads(result.text)["items"]
+    except (ValueError, KeyError, TypeError):
+        raise EnrichError("추측 결과를 읽지 못했습니다", 502) from None
+    guesses: list[dict[str, object]] = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        i = it.get("index")
+        guess = str(it.get("guess") or "").strip()[:80]
+        if isinstance(i, int) and 0 <= i < len(contexts) and guess:
+            guesses.append({"context": contexts[i], "guess": guess, "basis": str(it.get("basis") or "")[:200]})
+    ft = _text_row(session, file)
+    ft.blank_guesses = guesses
+    session.commit()
+    return guesses
+
+
+# --- 녹음 전사본과 출제 암시 -------------------------------------------------------------------------------------------
+
+_HIGHLIGHT_SYSTEM = ("너는 대학 강의 녹음 전사본에서 교수님이 시험이나 중요성을 강조한 곳을 가려내는 도구다. "
+                     "전사본에 없는 내용을 지어내지 않는다.")
+
+_HIGHLIGHT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "integer"},
+                    "importance": {"type": "string", "enum": ["high", "mid", "low", "skip"]},
+                    "corrected": {"type": "string"},
+                    "reason": {"type": "string"},
+                    "concept": {"type": "string"},
+                },
+                "required": ["id", "importance", "corrected", "reason", "concept"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["items"],
+    "additionalProperties": False,
+}
+
+
+def _rule_reason(c: Candidate) -> str:
+    parts: list[str] = []
+    if c.cues:
+        parts.append("교수님이 " + ", ".join(f"'{q}'" for q in c.cues[:3]) + " 라고 말한 곳")
+    if c.repeated:
+        parts.append("강의 중 자주 반복된 " + ", ".join(c.repeated[:3]))
+    return " / ".join(parts) or "강조 표현"
+
+
+def _highlight_prompt(cands: Sequence[Candidate], hint: str) -> str:
+    rows = "\n".join(
+        json.dumps({"id": i, "time": format_time(c.start_sec), "text": c.context, "cues": c.cues}, ensure_ascii=False)
+        for i, c in enumerate(cands)
+    )
+    return (
+        "아래는 강의 녹음 전사본에서 강조 표현으로 고른 구간입니다. 구간마다 판단해 주세요.\n"
+        "- importance: 시험에 나올 가능성이 높다고 교수님이 말했으면 high, 중요하다고 했으면 mid, "
+        "시험에 안 나오거나 참고만 하라고 했으면 low, 강조가 아니면 skip\n"
+        "- corrected: 그 구간의 핵심 문장을 전사 오타만 고쳐 적습니다(내용을 더하지 않음)\n"
+        "- reason: 왜 그렇게 봤는지 한 문장. 교수님 말을 근거로\n"
+        "- concept: 다루는 개념 이름 하나(짧게)\n"
+        f"- 이 과목 자료에 자주 나오는 낱말(오타 교정 참고용): {hint}\n\n{rows}"
+    )
+
+
+def mark_transcript(session: Session, user: User, file: File, *, media_name: str | None, media_seconds: float | None,
+                    client: LlmClient | None, limits: EnrichLimits, now: datetime | None = None) -> tuple[FileText, list[LectureHighlight], str | None]:
+    """올린 글자 파일을 강의 녹음 전사본으로 표시하고, 사전 교정과 출제 암시 카드를 만든다.
+
+    client가 없거나 상한에 걸리면 규칙 카드만 만들고 그 이유를 돌려준다(세 번째 값).
+    """
+    now = now or utcnow()
+    ft = _text_row(session, file)
+    if not (ft.text or "").strip():
+        raise EnrichError("글자가 없는 파일입니다", 422)
+    ft.enrich_kind = "transcript"
+    ft.enrich_status = "done"
+    ft.enrich_error = None
+    ft.enriched_at = now
+    if media_name:
+        ft.media_name = media_name.strip()[:255]
+    if media_seconds is not None and media_seconds >= 0:
+        ft.media_seconds = float(media_seconds)
+    dictionary = course_dictionary(session, user.id, file.course_id, file.id)
+    if dictionary and ft.corrections is None:
+        fixed, corrections = correct_text(ft.text, dictionary)
+        if corrections:
+            _set_text(ft, fixed)
+            ft.corrections = [c.as_dict() for c in corrections]
+    session.commit()
+    cards, note = build_highlights(session, user, file, client, limits=limits, dictionary=dictionary)
+    return _text_row(session, file), cards, note
+
+
+def build_highlights(session: Session, user: User, file: File, client: LlmClient | None, *, limits: EnrichLimits,
+                     dictionary: dict[str, int] | None = None) -> tuple[list[LectureHighlight], str | None]:
+    ft = _text_row(session, file)
+    if dictionary is None:
+        dictionary = course_dictionary(session, user.id, file.course_id, file.id)
+    sentences = parse_transcript(ft.text or "")
+    cands = find_candidates(sentences, dictionary=dictionary)
+    decided: dict[int, dict[str, Any]] = {}
+    method = "rule"
+    note: str | None = None
+    if cands and client is not None:
+        hint = _hint_terms(dictionary)
+        prompt = _highlight_prompt(cands, hint)
+        try:
+            row = _reserve(session, user, client, FEATURE_HIGHLIGHTS, len(prompt) + 1_000, HIGHLIGHT_MAX_OUTPUT, limits)
+        except EnrichError as exc:
+            note = f"{exc.message}. 강조 표현 규칙으로만 골랐습니다"
+        else:
+            try:
+                result = call_llm(session, client, feature=FEATURE_HIGHLIGHTS, user_id=user.id, prompt=prompt,
+                                  system=_HIGHLIGHT_SYSTEM, max_output_tokens=HIGHLIGHT_MAX_OUTPUT,
+                                  json_schema=_HIGHLIGHT_SCHEMA, effort="low")
+                for it in json.loads(result.text).get("items", []):
+                    if isinstance(it, dict) and isinstance(it.get("id"), int) and 0 <= it["id"] < len(cands):
+                        decided[it["id"]] = it
+                if decided:
+                    method = "ai"
+                else:  # 답이 비면 후보를 모두 버리지 않고 규칙 카드를 남긴다
+                    note = "AI가 판단을 돌려주지 않아 강조 표현 규칙으로만 골랐습니다"
+            except LlmError as exc:
+                note = f"{_llm_message(exc)}. 강조 표현 규칙으로만 골랐습니다"
+            except (ValueError, TypeError, AttributeError):
+                note = "AI 결과를 읽지 못해 강조 표현 규칙으로만 골랐습니다"
+            finally:
+                _release(session, row)
+    elif client is None:
+        note = "AI가 꺼져 있어 강조 표현 규칙으로만 골랐습니다"
+    session.execute(sa.delete(LectureHighlight).where(LectureHighlight.file_id == file.id))
+    cards: list[LectureHighlight] = []
+    for i, c in enumerate(cands):
+        it = decided.get(i) if method == "ai" else None
+        if method == "ai" and it is None:
+            continue  # AI가 답하지 않은 후보는 뺀다(강조가 아니라고 본 것과 같음)
+        importance = str(it["importance"]) if it else c.importance
+        if importance == "skip":
+            continue
+        if importance not in ("high", "mid", "low"):
+            importance = c.importance
+        card = LectureHighlight(
+            user_id=user.id, file_id=file.id, position=c.position, start_sec=c.start_sec, importance=importance,
+            quote=c.quote, corrected=(str(it["corrected"]).strip()[:400] or None) if it else None,
+            reason=(str(it["reason"]).strip()[:300] if it and str(it["reason"]).strip() else _rule_reason(c)),
+            concept=(str(it["concept"]).strip()[:120] or None) if it else (c.repeated[0] if c.repeated else None),
+            cues=list(c.cues), method=method,
+        )
+        session.add(card)
+        cards.append(card)
+    session.commit()
+    return cards, note
+
+
+# --- 개념과 연관 자료 -------------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Related:
+    file_id: uuid.UUID
+    filename: str
+    course_id: uuid.UUID | None
+    course_name: str | None
+    term_name: str | None
+    week_no: int | None
+    shared: list[str]
+    score: float
+    earlier: bool  # 지금 파일보다 앞선 학기의 자료인가
+
+
+def _corpus(session: Session, user_id: uuid.UUID) -> list[tuple[File, FileText]]:
+    return list(session.execute(
+        sa.select(File, FileText).join(FileText, FileText.file_id == File.id)
+        .where(File.user_id == user_id, File.superseded_by_id.is_(None))
+    ).tuples().all())
+
+
+def ensure_concepts(session: Session, user_id: uuid.UUID) -> tuple[dict[uuid.UUID, list[str]], dict[str, int], dict[str, str]]:
+    """그 사용자의 파일마다 핵심 개념을 채운다(비어 있는 것만). (파일 → 개념, 개념 → 파일 수, 영어 → 한글 짝)."""
+    rows = _corpus(session, user_id)
+    pairs = bilingual_pairs(ft.text or "" for _, ft in rows)
+    doc_freq: Counter[str] = Counter()
+    for _, ft in rows:
+        doc_freq.update({pairs.get(t, t) for t in tokenize(ft.text or "")})
+    n = len(rows)
+    changed = False
+    out: dict[uuid.UUID, list[str]] = {}
+    for f, ft in rows:
+        if ft.concepts is None:
+            ft.concepts = concepts_of(ft.text or "", doc_freq, n, pairs=pairs) if (ft.text or "").strip() else []
+            ft.concepts_method = "terms"
+            changed = True
+        out[f.id] = list(ft.concepts or [])
+    if changed:
+        session.commit()
+    concept_df: Counter[str] = Counter(c for cs in out.values() for c in set(cs))
+    return out, dict(concept_df), pairs
+
+
+def related_files(session: Session, user: User, file: File, *, limit: int = 6) -> list[Related]:
+    """개념이 겹치는 다른 파일. 다른 과목·앞선 학기 자료에 가중치를 더 준다(지난 학기 자료를 꺼내 보는 것이 목적)."""
+    concepts, concept_df, _ = ensure_concepts(session, user.id)
+    mine = set(concepts.get(file.id, []))
+    if not mine:
+        return []
+    n = max(1, len(concepts))
+    files = {f.id: f for f, _ in _corpus(session, user.id)}
+    courses = {c.id: c for c in session.scalars(sa.select(Course).where(Course.user_id == user.id)).all()}
+    terms = {t.id: t for t in session.scalars(sa.select(Term).where(Term.user_id == user.id)).all()}
+    my_term = terms.get(file.term_id) if file.term_id else None
+    scored: list[Related] = []
+    for fid, cs in concepts.items():
+        if fid == file.id:
+            continue
+        shared = sorted(mine & set(cs), key=lambda c: concept_df.get(c, 0))
+        if not shared:
+            continue
+        score = sum(math.log((1 + n) / (1 + concept_df.get(c, 0))) + 1.0 for c in shared)
+        other = files[fid]
+        if len(shared) < 2 and concept_df.get(shared[0], 0) > 3:
+            continue  # 흔한 개념 하나만 겹치면 연관이라 하기 어렵다
+        if other.course_id is not None and other.course_id == file.course_id:
+            score *= 0.6  # 같은 과목 자료는 과목 화면에서 이미 보인다
+        other_term = terms.get(other.term_id) if other.term_id else None
+        earlier = bool(my_term and other_term and other_term.sort_key < my_term.sort_key)
+        if earlier:
+            score *= 1.3
+        course = courses.get(other.course_id) if other.course_id else None
+        scored.append(Related(fid, other.filename, other.course_id, course.name if course else None,
+                              other_term.name if other_term else None, other.week_no, shared[:5], round(score, 3), earlier))
+    scored.sort(key=lambda r: (-r.score, r.filename))
+    return scored[:limit]
+
+
+def expand_query_terms(session: Session, user_id: uuid.UUID, words: Sequence[str]) -> dict[str, list[str]]:
+    """검색 낱말마다 같은 개념의 다른 말(스택 ↔ stack). 그 사용자 자료의 '한글(영어)' 꼴에서 찾은 짝만 쓴다."""
+    rows = session.execute(
+        sa.select(FileText.text).join(File, File.id == FileText.file_id)
+        .where(File.user_id == user_id, File.superseded_by_id.is_(None))
+    ).scalars().all()
+    pairs = bilingual_pairs(t or "" for t in rows)
+    reverse: dict[str, list[str]] = {}
+    for en, ko in pairs.items():
+        reverse.setdefault(ko, []).append(en)
+    out: dict[str, list[str]] = {}
+    for w in words:
+        key = w.lower()
+        alts = ([pairs[key]] if key in pairs else []) + reverse.get(w, [])
+        alts = [a for a in dict.fromkeys(alts) if a.lower() != key]
+        if alts:
+            out[w] = alts
+    return out

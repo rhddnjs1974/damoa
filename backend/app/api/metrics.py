@@ -64,7 +64,7 @@ def check_scope_param(scope: str) -> Scope:
 
 
 class BehaviorOut(BaseModel):
-    behavior: Literal["past_material", "artifact_reopen", "quiz_retry", "portfolio_import"]
+    behavior: Literal["past_material", "artifact_reopen", "quiz_retry", "portfolio_import", "processed_reopen", "related_open"]
     events: int
     users: int
 

@@ -168,7 +168,8 @@ def test_rates_by_user_and_by_material(session: Session, user: User) -> None:
     # 재사용할 수 있는 자료: 지난 학기 파일 2(옛 판 제외) + 어제 이전 결과물 1 + 가져온 이번 학기 파일 1
     assert (win.reused_materials, win.eligible_materials) == (3, 4) and win.material_rate == 0.75
     counts = {b.behavior: (b.events, b.users) for b in win.behaviors}
-    assert counts == {"past_material": (4, 1), "artifact_reopen": (1, 1), "quiz_retry": (1, 1), "portfolio_import": (1, 1)}
+    assert counts == {"past_material": (4, 1), "artifact_reopen": (1, 1), "quiz_retry": (1, 1), "portfolio_import": (1, 1),
+                      "processed_reopen": (0, 0), "related_open": (0, 0)}
 
     summary, weeks = reuse_summary(session, 30, now)
     assert summary.active_users == 3 and len(weeks) == 8  # 30일이면 기간 밖 사용자도 들어온다
@@ -199,7 +200,7 @@ def test_metrics_api_is_admin_only(
     assert pilot["scope"] == "pilot" and pilot["summary"]["active_users"] == 0
     assert pilot["excluded"] == {"team": 1, "demo": 0, "test": 0}
     assert [b["behavior"] for b in body["summary"]["behaviors"]] == [
-        "past_material", "artifact_reopen", "quiz_retry", "portfolio_import"]
+        "past_material", "artifact_reopen", "quiz_retry", "portfolio_import", "processed_reopen", "related_open"]
     assert len(body["weeks"]) == 8
     assert client.get("/api/metrics/reuse?days=5").status_code == 422
     assert client.get("/api/metrics/reuse?scope=team").status_code == 422

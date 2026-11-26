@@ -11,12 +11,21 @@
 
 from __future__ import annotations
 
+import base64
 import time
+from collections.abc import Sequence
 from typing import Any
 
 import anthropic
 
-from app.integrations.llm.base import LlmAttempt, LlmError, LlmRefusedError, LlmResult, LlmTruncatedError
+from app.integrations.llm.base import (
+    LlmAttachment,
+    LlmAttempt,
+    LlmError,
+    LlmRefusedError,
+    LlmResult,
+    LlmTruncatedError,
+)
 
 __all__ = ["AnthropicLlmClient"]
 
@@ -28,6 +37,19 @@ TOTAL_DEADLINE_SECONDS = 250.0
 
 def _usage_tokens(usage: Any) -> tuple[int, int]:
     return int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
+
+
+def _content(prompt: str, attachments: Sequence[LlmAttachment]) -> str | list[dict[str, Any]]:
+    """첨부가 없으면 글자 그대로. 있으면 이미지·문서 블록을 앞에 두고 지시문을 뒤에(공식 문서 권장 순서)."""
+    if not attachments:
+        return prompt
+    blocks: list[dict[str, Any]] = []
+    for a in attachments:
+        data = base64.standard_b64encode(a.data).decode("ascii")
+        block_type = "document" if a.kind == "pdf" else "image"
+        blocks.append({"type": block_type, "source": {"type": "base64", "media_type": a.media_type, "data": data}})
+    blocks.append({"type": "text", "text": prompt})
+    return blocks
 
 
 class AnthropicLlmClient:
@@ -51,6 +73,7 @@ class AnthropicLlmClient:
         max_output_tokens: int | None = None,
         json_schema: dict[str, Any] | None = None,
         effort: str | None = None,
+        attachments: Sequence[LlmAttachment] = (),
     ) -> LlmResult:
         output_config: dict[str, Any] = {"effort": effort or "medium"}
         if json_schema is not None:
@@ -58,7 +81,7 @@ class AnthropicLlmClient:
         kwargs: dict[str, Any] = {
             "model": self.model,
             "max_tokens": max_output_tokens or DEFAULT_MAX_OUTPUT,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": [{"role": "user", "content": _content(prompt, attachments)}],
             "output_config": output_config,
         }
         if self.fallback:

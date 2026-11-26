@@ -469,10 +469,20 @@ def npm_rows() -> list[dict]:
     # 이 OS에 설치되지 않은 플랫폼별 바이너리(optional)도 package-lock.json의 license 필드로 확인
     lock = FRONTEND / "package-lock.json"
     if lock.exists():
-        for path, info in read_json(lock).get("packages", {}).items():
+        packages = read_json(lock).get("packages", {})
+        for path, info in packages.items():
             if not path:
                 continue
             name = path.rsplit("node_modules/", 1)[-1]
+            if info.get("link") and info.get("resolved") in packages:
+                # 11/26: 다른 패키지 자리를 채우는 저장소 안 빈 패키지(frontend/vendor-stubs, LICENSES.md 2.6).
+                # 링크는 버전·라이선스가 없으므로 가리키는 패키지의 것을 쓰고 이름에 무엇으로 바꿨는지 적는다
+                target = packages[info["resolved"]]
+                rows.append({"eco": "npm", "scope": "runtime", "name": f"{name} → {target.get('name', '?')}",
+                             "version": target.get("version", "?"), "license": target.get("license", "UNKNOWN"),
+                             "basis": f"package-lock.json 링크({info['resolved']})", "direct": False, "via": ""})
+                seen.add(f"{name}@{target.get('version')}")
+                continue
             key = f"{name}@{info.get('version')}"
             if key in seen:
                 continue

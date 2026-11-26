@@ -12,9 +12,11 @@
   },
   "dependencies": {
     "@amplitude/analytics-browser": "2.49.0",
+    "@huggingface/transformers": "4.3.2",
     "@tanstack/react-query": "^5.105.0",
     "@vercel/blob": "2.8.2",
     "fflate": "0.8.3",
+    "onnxruntime-web": "1.31.0-dev.20260914-8d85527a0",
     "pdfjs-dist": "6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -34,6 +36,11 @@
     "zod": "4.6.7",
     "tslib": "2.9.1",
     "@amplitude/analytics-connector": "1.7.0",
-    "@napi-rs/canvas": "1.1.0"
+    "@napi-rs/canvas": "1.1.0",
+    "@huggingface/transformers": {
+      "sharp": "file:../../../vendor-stubs/empty",
+      "onnxruntime-node": "file:../../../vendor-stubs/empty"
+    },
+    "@huggingface/jinja": "0.5.11"
   }
 }

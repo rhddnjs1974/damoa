@@ -29,6 +29,7 @@ from app.domain.models import (
     EventLog,
     File,
     FileOrigin,
+    FileText,
     QuizAttempt,
     SearchEvent,
     Term,
@@ -46,11 +47,14 @@ REUSE_OPEN = "reuse.open"
 REUSE_ARTIFACT = "reuse.artifact_open"
 REUSE_QUIZ = "reuse.quiz_retry"
 REUSE_PORTFOLIO = "reuse.portfolio_import"
-REUSE_EVENTS = (REUSE_OPEN, REUSE_ARTIFACT, REUSE_QUIZ, REUSE_PORTFOLIO)
+# 11/26 AI 학습 도구를 숨기며 새 기능의 다시 열기를 재사용 행동으로 더함(docs/enrich.md '지표')
+REUSE_PROCESSED = "reuse.processed_open"  # 처리한 파일(인식한 필기·녹음 전사본과 출제 암시)을 처리한 날 다음 날 이후에 다시 열기
+REUSE_RELATED = "reuse.related_open"  # 파일 화면의 '연관 자료'에서 다른 파일을 열기(학기 무관)
+REUSE_EVENTS = (REUSE_OPEN, REUSE_ARTIFACT, REUSE_QUIZ, REUSE_PORTFOLIO, REUSE_PROCESSED, REUSE_RELATED)
 ACTIVE_EVENT = "app.active"  # 하루(한국 날짜)에 한 번, 로그인한 화면을 연 사용자
 
 BEHAVIOR = {REUSE_OPEN: "past_material", REUSE_ARTIFACT: "artifact_reopen", REUSE_QUIZ: "quiz_retry",
-            REUSE_PORTFOLIO: "portfolio_import"}
+            REUSE_PORTFOLIO: "portfolio_import", REUSE_PROCESSED: "processed_reopen", REUSE_RELATED: "related_open"}
 
 
 def kst_day_start(now: datetime) -> datetime:
@@ -193,7 +197,7 @@ def _material_key(name: str, props: dict) -> tuple[str, str] | None:
         return ("file", str(ref)) if props.get("kind") == "file" else None
     if name in (REUSE_ARTIFACT, REUSE_QUIZ):
         return ("artifact", str(ref))
-    if name == REUSE_PORTFOLIO:
+    if name in (REUSE_PORTFOLIO, REUSE_PROCESSED, REUSE_RELATED):
         return ("file", str(ref))
     return None
 
@@ -221,6 +225,14 @@ def _eligible_materials(session: Session, user_ids: Iterable[uuid.UUID], end: da
             sa.select(Artifact.id).where(Artifact.user_id == uid, Artifact.created_at < day_end)
         ).all()
         out.update(("artifact", str(a)) for a in arts)
+        # 11/26: 처리를 마친 파일(그날 처리한 것 제외)도 다시 쓸 수 있는 자료다
+        processed = session.scalars(
+            sa.select(FileText.file_id).join(File, File.id == FileText.file_id).where(
+                File.user_id == uid, File.superseded_by_id.is_(None), FileText.enrich_status == "done",
+                FileText.enriched_at < day_end,
+            )
+        ).all()
+        out.update(("file", str(f)) for f in processed)
     return out
 
 

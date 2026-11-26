@@ -58,6 +58,10 @@ api_router.include_router(pricing.router)
 from app.api import search_tasks  # noqa: E402
 
 api_router.include_router(search_tasks.router)
+# 11/26 파일 처리 단계(필기 인식, 녹음 전사본·출제 암시, 연관 자료). 끝에 덧붙인다
+from app.api import enrich  # noqa: E402
+
+api_router.include_router(enrich.router)
 # 11/20 사람 검증(6번 묶음, 결정 9). 끝에 덧붙인다
 from app.api import verification  # noqa: E402
 

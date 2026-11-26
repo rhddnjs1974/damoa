@@ -4,6 +4,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import { getConfig, uploadFiles, uploadViaBlob, type FileItem } from '../api/client.ts'
+import { markTranscript } from '../api/enrich.ts'
+import { isAudio, MODELS, transcribe, type ModelKey, type TranscribeProgress } from '../enrich/transcribe.ts'
 import { chunks, collectDropped, collectPicked, entriesOf, skippedNotice, type Collected, type PickedFile } from './collect.ts'
 import {
   outcomeOf,
@@ -14,10 +16,31 @@ import {
   type DropTarget,
   type Place,
   type Progress,
+  type Transcribing,
   type Uploaded,
 } from './state.ts'
 
 type Job = { files: PickedFile[]; target?: DropTarget }
+type AudioJob = { picked: PickedFile; target?: DropTarget }
+
+const MODEL_KEY = 'damoa.whisperModel'
+function savedModel(): ModelKey {
+  try {
+    const v = localStorage.getItem(MODEL_KEY)
+    return v && v in MODELS ? (v as ModelKey) : 'small'
+  } catch {
+    return 'small'
+  }
+}
+
+// "3주차 강의.m4a" → "3주차 강의 전사본.txt"(같은 폴더 경로). 녹음 원본은 올리지 않는다(11/26 결정)
+function transcriptPicked(picked: PickedFile, text: string): PickedFile {
+  const stem = picked.file.name.replace(/\.[^.]+$/, '')
+  const name = `${stem} 전사본.txt`
+  const dir = picked.path.includes('/') ? picked.path.slice(0, picked.path.lastIndexOf('/') + 1) : ''
+  const file = new File([text], name, { type: 'text/plain', lastModified: picked.file.lastModified })
+  return { file, path: dir + name }
+}
 
 // userId: 배포 서버에서 Blob 경로(u/<id>/)를 만들 때 쓴다
 export function UploadProvider({ children, userId }: { children: ReactNode; userId: string }) {
@@ -35,6 +58,23 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
   const [placed, setPlaced] = useState<Record<string, FileItem>>({})
   const [panelOpen, setPanelOpen] = useState(false)
   const [dropHint, setDropHint] = useState<string | null>(null)
+  // 11/26 강의 녹음: 이 브라우저에서 받아 적은 뒤 글자 파일만 올린다
+  // 기다리는 녹음과 '도는 중' 표시는 화면 상태가 아니라 ref(놓을 때 바로 이어 받기 위해)
+  const audioQueue = useRef<AudioJob[]>([])
+  const audioRunning = useRef(false)
+  const [transcribing, setTranscribing] = useState<Transcribing | null>(null)
+  const [audioModel, setAudioModelState] = useState<ModelKey>(savedModel)
+  const audioModelRef = useRef<ModelKey>(audioModel)
+  const audioAbort = useRef<AbortController | null>(null)
+  const setAudioModel = useCallback((m: ModelKey) => {
+    setAudioModelState(m)
+    audioModelRef.current = m
+    try {
+      localStorage.setItem(MODEL_KEY, m)
+    } catch {
+      // 저장하지 못해도 이번 화면에서는 쓴다
+    }
+  }, [])
   const record = useCallback(
     (file: FileItem, original?: Place) => {
       const first = batches.flat().find((u) => u.result.file.id === file.id)?.result.file
@@ -94,17 +134,70 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
   const busy = reading || upload.isPending
   const mutate = upload.mutate
 
+  // 녹음은 하나씩: 받아 적기 → 글자 파일 올리기(놓은 자리 그대로) → 전사본 표시(사전 교정·출제 암시 카드)
+  const mutateAsync = upload.mutateAsync
+  const pumpAudio = useCallback(async () => {
+    if (audioRunning.current) return
+    audioRunning.current = true
+    try {
+      for (let job = audioQueue.current.shift(); job; job = audioQueue.current.shift()) {
+        const controller = new AbortController()
+        audioAbort.current = controller
+        const name = job.picked.file.name
+        const target = job.target
+        const left = () => audioQueue.current.length
+        setTranscribing({ name, progress: { stage: 'decoding' }, left: left() })
+        try {
+          const result = await transcribe(
+            job.picked.file,
+            audioModelRef.current,
+            (progress: TranscribeProgress) => setTranscribing({ name, progress, left: left() }),
+            controller.signal,
+          )
+          if (!result.text.trim()) throw new Error('받아 적은 말이 없습니다(녹음이 비었거나 소리가 작습니다)')
+          const picked = transcriptPicked(job.picked, result.text)
+          const after = async (files: FileItem[]) => {
+            await target?.after?.(files)
+            if (files[0]) await markTranscript(files[0].id, name, Math.round(result.seconds))
+          }
+          await mutateAsync({ files: [picked], target: { ...(target ?? {}), after } })
+          setNotice(`'${name}'을(를) 글자로 받아 적어 올렸습니다(${Math.round(result.elapsedMs / 1000)}초 걸림). 녹음 원본은 올리지 않았습니다.`)
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') break
+          setNotice(`'${name}'을(를) 받아 적지 못했습니다: ${err instanceof Error ? err.message : String(err)}`)
+          setPanelOpen(true)
+        }
+      }
+    } finally {
+      audioAbort.current = null
+      audioRunning.current = false
+      setTranscribing(null)
+    }
+  }, [mutateAsync])
+
+  const cancelTranscribe = useCallback(() => {
+    audioQueue.current = []
+    audioAbort.current?.abort()
+  }, [])
+
   const send = useCallback(
     (collected: Collected, target?: DropTarget) => {
       const skipped = skippedNotice(collected)
       setNotice(skipped)
       if (skipped) setPanelOpen(true) // 건너뛴 파일 안내도 창에서 본다(창이 닫혀 있으면 아무 반응이 없어 보임)
-      if (collected.files.length > 0) {
+      const audio = collected.files.filter((f) => isAudio(f.file))
+      const rest = collected.files.filter((f) => !isAudio(f.file))
+      if (audio.length > 0) {
+        setPanelOpen(true)
+        audioQueue.current.push(...audio.map((picked) => ({ picked, target })))
+        void pumpAudio()
+      }
+      if (rest.length > 0) {
         setPanelOpen(true) // 어느 화면에서 놓았든 판단 창에서 진행과 결과를 본다
-        mutate({ files: collected.files, target })
+        mutate({ files: rest, target })
       }
     },
-    [mutate],
+    [mutate, pumpAudio],
   )
 
   const dropFrom = useCallback(
@@ -153,8 +246,15 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
       pick,
       dropHint,
       setDropHint,
+      transcribing,
+      cancelTranscribe,
+      audioModel,
+      setAudioModel,
     }),
-    [busy, notice, progress, upload.error, batches, decisions, placed, record, panelOpen, dropFrom, pick, dropHint],
+    [
+      busy, notice, progress, upload.error, batches, decisions, placed, record, panelOpen, dropFrom, pick, dropHint,
+      transcribing, cancelTranscribe, audioModel, setAudioModel,
+    ],
   )
   return <UploadContext.Provider value={value}>{children}</UploadContext.Provider>
 }

@@ -19,6 +19,9 @@ export type Collected = {
 export const MAX_FILES = 500 // 한 번에 놓을 수 있는 파일 수(서버에는 PER_REQUEST개씩 나눠 보냄)
 export const PER_REQUEST = 30 // backend MAX_FILES_PER_REQUEST
 export const MAX_FILE_BYTES = 50 * 1024 * 1024 // backend MAX_UPLOAD_BYTES
+// 11/26 강의 녹음은 올리지 않고 이 브라우저에서 받아 적으므로 50MB 대신 이 상한(메모리를 생각한 정한 값)
+export const MAX_AUDIO_BYTES = 1024 * 1024 * 1024
+const AUDIO_NAME = /\.(mp3|m4a|wav|webm|ogg|oga|aac|flac|opus|amr|3gp)$/i
 
 // 과목 자료가 아닌 개발 도구 폴더. 프로젝트 폴더를 통째로 놓으면 수만 개가 될 수 있다
 const SKIP_DIRS = new Set([
@@ -52,7 +55,7 @@ export function emptyResult(): Collected {
 export function add(out: Collected, file: File, path: string): void {
   if (skipFile(file.name)) {
     out.skippedHidden += 1
-  } else if (file.size > MAX_FILE_BYTES) {
+  } else if (file.size > (AUDIO_NAME.test(file.name) || file.type.startsWith('audio/') ? MAX_AUDIO_BYTES : MAX_FILE_BYTES)) {
     out.tooLarge.push(path || file.name)
   } else if (out.files.length >= MAX_FILES) {
     out.truncated = true

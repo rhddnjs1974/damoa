@@ -127,3 +127,6 @@ __all__ += ["SearchTask", "SearchTaskStatus"]
 from app.domain.models.verification import AiItemGrade, ItemGrade, PairLabel, SimilarLabel  # noqa: E402  (11/20 사람 검증)
 
 __all__ += ["SimilarLabel", "AiItemGrade", "PairLabel", "ItemGrade"]
+from app.domain.models.highlights import LectureHighlight  # noqa: E402  (11/26 출제 암시)
+
+__all__ += ["LectureHighlight"]

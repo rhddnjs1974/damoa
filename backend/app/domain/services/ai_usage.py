@@ -26,7 +26,9 @@ from sqlalchemy.orm import Session
 from app.domain.models import AiUsageLog
 from typing import Any
 
-from app.integrations.llm.base import LlmAttempt, LlmClient, LlmResult
+from collections.abc import Sequence
+
+from app.integrations.llm.base import LlmAttachment, LlmAttempt, LlmClient, LlmResult
 from app.integrations.llm.usage import PriceTable, estimate_cost, load_price_table
 
 __all__ = ["call_llm"]
@@ -47,6 +49,7 @@ def call_llm(
     effort: str | None = None,
     prices: PriceTable | None = None,
     commit: bool = True,
+    attachments: Sequence[LlmAttachment] = (),
 ) -> LlmResult:
     """LLM을 한 번 부르고, 성공·실패와 상관없이 ai_usage_logs에 한 행을 남긴다.
 
@@ -65,8 +68,12 @@ def call_llm(
 
     started = time.perf_counter()
     try:
-        result = client.complete(prompt, system=system, max_output_tokens=max_output_tokens,
-                                 json_schema=json_schema, effort=effort)
+        if attachments:
+            result = client.complete(prompt, system=system, max_output_tokens=max_output_tokens,
+                                     json_schema=json_schema, effort=effort, attachments=attachments)
+        else:  # 첨부가 없는 기존 기능은 예전과 같은 인자로 부른다(첨부를 모르는 클라이언트도 그대로 쓰게)
+            result = client.complete(prompt, system=system, max_output_tokens=max_output_tokens,
+                                     json_schema=json_schema, effort=effort)
     except Exception as exc:
         latency_ms = _elapsed_ms(started)
         try:

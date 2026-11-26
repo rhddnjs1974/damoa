@@ -105,6 +105,8 @@
 | @amplitude/analytics-browser | 2.49.0 | MIT | 가능 | 사용 통계(기능 사용량, 11/16 결정: Amplitude, EU 서버, 동의한 사용자만). lite 빌드(`@amplitude/analytics-browser/lite`)만 쓰고, 동의하기 전에는 불러오지도 않는 별도 조각으로 빌드됨. 2026-10-30 배포본(2주 규칙. 2.49.1은 11/02 23:19 UTC 배포라 한국 시각으로 14일이 안 돼 제외). 하위 의존성 15개 MIT·Apache-2.0(web-vitals)·0BSD(tslib). 범위로 적힌 `tslib`·`@amplitude/analytics-connector`는 `package.json` overrides로 2.9.1·1.7.0에 고정(둘 다 2주 규칙을 지키는 가장 새 판) | 런타임 |
 | pdfjs-dist | 6.5.438 | Apache-2.0 | 가능 | PC 로컬 폴더 후보(11/16): 브라우저에서 PDF 본문 앞부분을 뽑음. 로컬 폴더 화면에서만 불러오는 별도 조각과 작업용 파일(pdf.worker)로 빌드됨. 2026-11-01 배포본(2주 규칙). 선택 의존성 `@napi-rs/canvas`(MIT, Node에서 그림을 그릴 때만 씀, 화면 번들에 들어가지 않음)는 최신 1.1.1이 11/12 배포라 `package.json` overrides로 1.1.0(10/30)에 고정. 운영체제별 바이너리 패키지(`@napi-rs/canvas-<OS>`, MIT)가 하나씩 설치됨 | 런타임 |
 | fflate | 0.8.3 | MIT | 가능 | PC 로컬 폴더 후보(11/16): 브라우저에서 DOCX·PPTX·HWPX(압축된 XML)를 풀어 본문 앞부분을 뽑음. 11/19부터 구형 HWP 구역의 원시 deflate도 풂(HWP의 OLE 복합 파일 읽기는 서버·브라우저 모두 직접 구현, olefile·pyhwp 같은 라이브러리 안 씀). 11/19부터 AI 산출물 내보내기에서 DOCX·HWPX와 과목 ZIP을 묶음(`zipSync`, 결정 8). 의존성 없음. 2026-05-16 배포본(최신 안정판). JSZip은 'MIT 또는 GPLv3' 이중 라이선스라 쓰지 않음 | 런타임 |
+| @huggingface/transformers | 4.3.2 | Apache-2.0 | 가능 | 강의 녹음 받아 적기(11/26 결정: 사용자 브라우저에서 Whisper, `docs/enrich.md`). 작업용 스레드(`whisper.worker`) 조각에만 들어가 다른 화면 번들에는 없음. 2026-10-27 배포본(2주 규칙). 브라우저용 빌드(`transformers.web.js`)는 `onnxruntime-web`만 불러온다. Node 전용 의존성 `sharp`(Apache-2.0이지만 OS별 바이너리 `@img/sharp-libvips-*`가 LGPL-3.0)와 `onnxruntime-node`(MIT, 설치 때 바이너리를 받음)는 `package.json` overrides로 저장소 안 빈 패키지 `frontend/vendor-stubs/empty`(MIT, 우리가 만든 것)로 바꿔 설치하지 않는다. 하위 `@huggingface/tokenizers`(Apache-2.0), `@huggingface/jinja`(MIT, 0.5.13이 11/12 배포라 overrides로 0.5.11에 고정) | 런타임 |
+| onnxruntime-web | 1.31.0-dev.20260914-8d85527a0 | MIT | 가능 | Whisper 모델 실행기(WebGPU, 없으면 CPU). transformers가 고른 판을 그대로 직접 의존성으로 고정해 실행 파일(`ort-wasm-simd-threaded.asyncify.wasm`, 약 27MB)을 우리 사이트가 내준다(외부 CDN을 쓰지 않음). 2026-09-14 배포본. 하위 `onnxruntime-common`(MIT), `protobufjs`와 `@protobufjs/*`(BSD-3-Clause), `flatbuffers`·`long`(Apache-2.0), `platform`(MIT), `guid-typescript`(ISC: MIT와 같은 허용형 문구) | 런타임 |
 | vite | 8.3.5 | MIT | 가능 | 개발 서버·빌드 | 개발 |
 | @vitejs/plugin-react | 6.1.2 | MIT | 가능 | Vite React 플러그인 | 개발 |
 | typescript | 7.0.2 | Apache-2.0 | 가능 | 타입 검사 | 개발 |
@@ -248,6 +250,13 @@ npm 런타임 간접 의존성은 11/14까지 `@tanstack/query-core`, `react-rou
   - `dompurify`는 `(MPL-2.0 OR Apache-2.0)`이므로 Apache-2.0을 고르면 됩니다.
   - `khroma`는 npm에 license 필드가 없습니다. GitHub 저장소의 license 파일은 MIT이지만, 도구가 추측값(`MIT*`)으로 표시하면 스크립트가 "미확인"으로 잡습니다.
 - **권장**: 순서도와 마인드맵은 **`@xyflow/react`(MIT)로 구현**하고 mermaid는 쓰지 않습니다(4.4절). 꼭 필요하면 설치 전에 팀이 합의하고 이 절에 사유를 적습니다.
+
+### 3.7 Whisper 모델 가중치와 ISC 라이선스 (11/26 추가)
+
+- 모델 가중치는 npm 패키지가 아니라 사용자 브라우저가 처음 한 번 Hugging Face에서 받아 캐시에 둔다(`onnx-community/whisper-small`, 고르면 `onnx-community/whisper-large-v3-turbo`).
+- 원본은 OpenAI가 공개한 Whisper이고, Hugging Face의 원본 모델 카드는 Apache-2.0이다. `onnx-community/whisper-base`는 Apache-2.0 표시가 있고, `whisper-small`과 `whisper-large-v3-turbo` 변환본은 라이선스 표시가 비어 있어 원본(Apache-2.0)을 따른다고 본다. 교수님 면담 때 확인할 것.
+- `guid-typescript`의 ISC 라이선스는 MIT와 사실상 같은 허용형 문구다(저작권 고지만 남기면 됨). 1.1 허용 목록의 BSD와 함께 교수님께 해석을 여쭤볼 항목에 넣는다.
+- `scripts/check_licenses.py`: package-lock.json의 링크 항목(빈 대체 패키지)은 가리키는 패키지의 라이선스로 확인하게 고쳤다(예: `sharp → damoa-empty-stub`, MIT).
 
 ### 3.6 Canvas LMS 소스 코드는 AGPL-3.0이지만 우리는 그 코드를 쓰지 않음
 

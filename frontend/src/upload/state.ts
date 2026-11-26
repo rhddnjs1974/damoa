@@ -2,10 +2,13 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { createContext, useContext } from 'react'
 import type { FileItem, UploadResult, UploadTarget } from '../api/client.ts'
+import type { ModelKey, TranscribeProgress } from '../enrich/transcribe.ts'
 
 // job: 한 번 놓기(또는 고르기)마다 하나. 폴더를 여러 요청으로 나눠 올려도 같은 job이다
 export type Uploaded = { result: UploadResult; path: string; job: number }
 export type Progress = { done: number; total: number }
+// 11/26 강의 녹음을 이 브라우저에서 받아 적는 중. left: 뒤에 기다리는 녹음 수
+export type Transcribing = { name: string; progress: TranscribeProgress; left: number }
 
 // 처음 놓인 자리(=서버가 기록한 분류 제안). 확정·고침은 언제나 이 자리와 비교한다(서버 decide_classification과 같은 기준)
 export type Place = { course_id: string | null; week_no: number | null }
@@ -37,6 +40,10 @@ export type UploadState = {
   // 끌고 있는 칸의 안내('놓으면 OO · N주차에 넣습니다'). 페이지 전체 덮개가 기본 문구 대신 보인다. 칸을 떠나면 null
   dropHint: string | null
   setDropHint: (hint: string | null) => void
+  transcribing: Transcribing | null
+  cancelTranscribe: () => void
+  audioModel: ModelKey
+  setAudioModel: (m: ModelKey) => void
 }
 
 // 놓은 자리(과목 화면 주차 칸·강의안 항목·과제 카드, 달력 날짜 칸). after: 올린 요청마다 결과 파일로 이어서 할 일

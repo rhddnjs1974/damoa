@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -31,9 +32,10 @@ class FakeLlmClient:
         max_output_tokens: int | None = None,
         json_schema: dict[str, Any] | None = None,
         effort: str | None = None,
+        attachments: Sequence[Any] = (),
     ) -> LlmResult:
         self.calls.append({"prompt": prompt, "system": system, "max_output_tokens": max_output_tokens,
-                           "json_schema": json_schema, "effort": effort})
+                           "json_schema": json_schema, "effort": effort, "attachments": list(attachments)})
         if self.error is not None:
             raise self.error
         input_tokens = self.input_tokens
@@ -78,6 +80,8 @@ _SCRIPTED: dict[str, dict[str, Any]] = {
     "missing": {"missing": [{"concept": "전치행렬", "lecture_point": "강의안 3쪽", "why": "시험 범위"}],
                 "covered": [{"concept": "행렬 곱", "note": "예시까지 정리됨"}], "emphasis": [{"point": "교환법칙 불성립", "evidence": "강의안에서 두 번 강조"}],
                 "mismatches": [], "note": "시험용 예시 결과"},
+    # 11/26 필기 인식(파일 처리 단계): 고정 예시 한 쪽
+    "pages": {"pages": [{"page": 1, "text": "(시험용 예시) 스택은 ⟦손글씨: 후입선출⟧ 구조이다. push와 pop의 시간 복잡도는 ⟦빈칸⟧"}]},
     # AI 과목 찾기(6번 묶음): 과목 키는 요청마다 달라 고정 예시로는 '모름'만 돌려준다
     "evidence": {"course": "모름", "week": 0, "evidence": ""},
 }
@@ -89,7 +93,8 @@ class ScriptedFakeLlmClient:
     model: str = "fake-model"
 
     def complete(self, prompt: str, *, system: str | None = None, max_output_tokens: int | None = None,
-                 json_schema: dict[str, Any] | None = None, effort: str | None = None) -> LlmResult:
+                 json_schema: dict[str, Any] | None = None, effort: str | None = None,
+                 attachments: Sequence[Any] = ()) -> LlmResult:
         import json
 
         props = set((json_schema or {}).get("properties", {}))

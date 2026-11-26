@@ -18,6 +18,8 @@ const BEHAVIOR_LABEL: Record<ReuseBehavior, string> = {
   artifact_reopen: 'AI 결과물 다시 열기',
   quiz_retry: '문제 다시 풀기',
   portfolio_import: '포트폴리오에 가져오기',
+  processed_reopen: '처리한 파일 다시 열기(필기 인식·녹음 전사본)',
+  related_open: '연관 자료 열기',
 }
 const PERIODS = [7, 30, 90] as const
 
