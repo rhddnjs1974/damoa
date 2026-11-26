@@ -229,7 +229,7 @@
 - 서버에 `AMPLITUDE_API_KEY`가 없으면 안내도 뜨지 않고 아무것도 보내지 않는다.
 - 보내는 것
   - `page_view`: 화면 종류. 정해 둔 화면 목록의 이름만 보낸다(예: `/courses/:id`, `/tools/vocab`). 목록에 없는 주소는 `(기타)`, 주소 속 번호·검색어(`?q=`)는 보내지 않는다
-  - `ai_generate`(만든 결과의 도구 이름), `quiz_graded`(도구 이름), `artifact_export`(산출물 내보내기, 도구 이름과 형식 이름만. 11/19), `search`(분류 탭 이름만, 검색어 없음), `sync_start`, `local_scan`(PC 로컬 폴더에서 훑은 파일 수·이미 있음 수·새 판 수), `local_apply`(올린 수). 파일 이름·경로는 보내지 않는다
+  - `ai_generate`(만든 결과의 도구 이름), `quiz_graded`(도구 이름), `artifact_export`(산출물 내보내기, 도구 이름과 형식 이름만. 11/19), `search`(분류 탭 이름만, 검색어 없음), `sync_start`, `local_scan`(PC 로컬 폴더에서 훑은 파일 수·이미 있음 수·새 판 수), `local_apply`(올린 수), `bulk_download`(골라서 한꺼번에 내려받기, 11/26: 범위 `selected`·`course`·`term`과 고른 수·받은 수·받지 못한 수·멈췄는지만, `docs/download.md`). 파일 이름·경로·과목 이름은 보내지 않는다
   - 사용자 번호(다모아 UUID), 브라우저가 알려 주는 브라우저·운영체제 정보(SDK가 붙이는 user agent), 화면을 열 때마다 새로 만드는 임의 기기 번호
   - 사용자 구분(11/20 6번 묶음): user property `cohort`(`team` 또는 `pilot`). 켤 때 한 번 `identify`로 붙여 Amplitude에서 팀원·파일럿 사용량을 나눠 본다. 동의 안내 문구에도 적었다
 - 시연(`demo`)·시험(`test`) 계정은 보내지 않는다(11/20). 서버가 `/api/auth/me`의 받을 곳 키(`analytics.api_key`)를 그 계정에 주지 않아 SDK를 불러오지도, 동의 안내를 띄우지도 않는다(시연 중에 안내가 뜨지 않게). 화면(`syncAnalytics`)도 구분을 보고 한 번 더 막는다. 이 화면들의 이벤트 이름·속성은 그대로다

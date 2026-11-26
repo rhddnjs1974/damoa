@@ -16,6 +16,7 @@ import {
   syncProgressText,
 } from '../api/client.ts'
 import SourceBadge from '../components/SourceBadge.tsx'
+import { TermDownload } from '../download/BulkDownload.tsx' // 11/26 학기 단위 내려받기
 
 function courseTitle(c: TimelineCourse): string {
   const parts: string[] = []
@@ -73,6 +74,7 @@ function TermCard({ term, creditOnly, note }: { term: TimelineTerm; creditOnly: 
           ))}
         </ul>
       )}
+      <TermDownload term={term} />
     </li>
   )
 }

@@ -32,6 +32,7 @@ import {
   type SimilarFile,
 } from '../api/client.ts'
 import { useAiTools } from '../ai/enabled.ts'
+import { CourseDownload } from '../download/BulkDownload.tsx' // 11/26 골라서 한꺼번에 내려받기
 import { CourseSelect, WeekInput } from '../components/CourseSelect.tsx'
 import DeleteFileButton from '../components/DeleteFileButton.tsx'
 import FilePreview from '../components/FilePreview.tsx'
@@ -1050,6 +1051,7 @@ function CourseView({ courseId }: { courseId: string }) {
           </p>
         )}
 
+        <CourseDownload course={c} />
         {!c.restricted && <RelatedCourses course={c} />}
 
         <section className="card">
