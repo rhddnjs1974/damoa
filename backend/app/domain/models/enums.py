@@ -46,6 +46,24 @@ class Season(StrEnum):
     OTHER = "OTHER"  # "기본 학기", "Default Term" 등 해석 불가
 
 
+class CourseKind(StrEnum):
+    """과목 종류(11/26 최재원 결정: 프로젝트를 과목과 같은 급으로, courses 표에 합침).
+
+    LECTURE: 수업 과목(eClass에서 온 과목, 기존 행 전부). PROJECT: 사용자가 직접 만든 프로젝트 과목.
+    프로젝트의 포트폴리오 내용(템플릿 칸·역할·기간·상태·링크·공개)은 projects 표가 이 과목을 가리키며 들고 있다.
+    """
+
+    LECTURE = "LECTURE"
+    PROJECT = "PROJECT"
+
+
+class ProjectScope(StrEnum):
+    """프로젝트 과목의 학교 안·밖 구분(11/26). 화면에서 나눠 보일 뿐 분류·과목 화면·검색 처리는 같다."""
+
+    SCHOOL = "SCHOOL"  # 학교 프로젝트(수업 팀플, 교내 동아리·학과 활동)
+    EXTERNAL = "EXTERNAL"  # 학교 밖 활동(대외활동, 공모전, 개인 프로젝트)
+
+
 class ModuleItemKind(StrEnum):
     """주차 모듈 안의 항목 종류. Canvas의 type 값을 LMS 중립 이름으로 옮긴 것."""
 

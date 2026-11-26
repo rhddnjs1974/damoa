@@ -163,6 +163,13 @@ def _count(session: Session, query: sa.Select[tuple[object, ...]]) -> int:
     return int(session.scalar(sa.select(sa.func.count()).select_from(query.order_by(None).limit(None).subquery())) or 0)
 
 
+def _term_name(course: Course, term: Term | None) -> str | None:
+    """결과에 붙일 학기 이름. 직접 만든 프로젝트 과목(11/26)은 학기 대신 '프로젝트'."""
+    if course.is_project:
+        return "프로젝트"
+    return term.name if term else None
+
+
 def _courses(session: Session, user_id: uuid.UUID, term_id: uuid.UUID | None) -> dict[uuid.UUID, tuple[Course, Term | None]]:
     query = sa.select(Course, Term).outerjoin(Term, Term.id == Course.term_id).where(Course.user_id == user_id)
     if term_id is not None:
@@ -206,7 +213,7 @@ def _search(session: Session, user_id: uuid.UUID, query: str, terms: list[str], 
         if pair is None:
             return {"course_id": None, "course_name": None, "term_name": None}
         course, term = pair
-        return {"course_id": course.id, "course_name": course.name, "term_name": term.name if term else None}
+        return {"course_id": course.id, "course_name": course.name, "term_name": _term_name(course, term)}
 
     if "file" in kinds:
         body_flags = [sa.case((_has(FileText.text, t), 1), else_=0) for t in terms]
@@ -306,7 +313,7 @@ def _search(session: Session, user_id: uuid.UUID, query: str, terms: list[str], 
                         score=title_score + 2.0,
                         course_id=course.id,
                         course_name=course.name,
-                        term_name=term.name if term else None,
+                        term_name=_term_name(course, term),
                         when=term.start_at if term else None,
                     )
                 )

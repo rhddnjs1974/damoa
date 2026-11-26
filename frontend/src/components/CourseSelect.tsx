@@ -1,9 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
-import { getTerms } from '../api/client.ts'
+import { SCOPE_LABEL, getTerms, type ProjectScope } from '../api/client.ts'
 
-// 과목 고르기: 이번 학기를 맨 위에, 나머지는 학기별로(올리기 판단 창, 과목 화면 옮기기, 로컬 폴더 후보)
+const SCOPES: ProjectScope[] = ['SCHOOL', 'EXTERNAL']
+
+// 과목 고르기: 이번 학기를 맨 위에, 나머지는 학기별로(올리기 판단 창, 과목 화면 옮기기, 로컬 폴더 후보).
+// 11/26: 직접 만든 프로젝트 과목은 학기 묶음 뒤에 '학교 프로젝트'·'학교 밖 활동'으로(보관한 프로젝트는 뺀다)
 export function CourseSelect({ value, onChange, label = '과목' }: { value: string; onChange: (v: string) => void; label?: string }) {
   const terms = useQuery({ queryKey: ['terms'], queryFn: getTerms })
+  const projects = terms.data?.projects ?? []
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
       <option value="">과목 없음(분류 안 함)</option>
@@ -18,6 +22,20 @@ export function CourseSelect({ value, onChange, label = '과목' }: { value: str
             ))}
         </optgroup>
       ))}
+      {SCOPES.map((scope) => {
+        // 지금 자리인 프로젝트는 보관했어도 보인다(옮기기 창이 지금 값을 잃지 않게)
+        const rows = projects.filter((p) => p.scope === scope && (p.status !== 'ARCHIVED' || p.id === value))
+        if (rows.length === 0) return null
+        return (
+          <optgroup key={scope} label={SCOPE_LABEL[scope]}>
+            {rows.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </optgroup>
+        )
+      })}
     </select>
   )
 }

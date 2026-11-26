@@ -133,6 +133,7 @@ function ProjectCard({ p }: { p: ProjectSummary }) {
       <div className="pf-card-top">
         <span className="pill">{p.kind_label}</span>
         <span className="muted">{STATUS_LABEL[p.status] ?? p.status}</span>
+        <span className="muted">{p.scope_label}</span>
         {p.is_public && <span className="badge badge-ok">공개</span>}
       </div>
       <Link to={`/portfolio/projects/${p.id}`} className="pf-card-title">
@@ -168,7 +169,8 @@ function ProjectsTab() {
       <DraftSwitch draftKey="projects" />
       <div className="pf-head">
         <p className="muted">
-          수업·동아리·대외활동·공모전을 템플릿으로 정리합니다. <SourceBadge kind="user" />
+          수업·동아리·대외활동·공모전을 템플릿으로 정리합니다. 프로젝트마다 자료를 모으는 과목 화면이 있고, 칸반·기간 타임라인은{' '}
+          <Link to="/projects">프로젝트 모아 보기</Link>에 있습니다. <SourceBadge kind="user" />
         </p>
         {!creating && (
           <button type="button" className="primary" onClick={() => setCreating(true)}>

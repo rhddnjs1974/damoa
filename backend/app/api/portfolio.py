@@ -2,6 +2,8 @@
 
 프로젝트: GET/POST /api/projects, GET/PATCH/DELETE /api/projects/{id}, PUT /api/projects/{id}/links,
           GET /api/projects/{id}/candidates, POST·DELETE /api/projects/{id}/files[/{file_id}]
+          11/26: 프로젝트마다 과목(courses.kind=PROJECT)이 하나 있다(course_id). 제목(과 종류)만으로 만들 수 있고,
+          자료는 그 과목 화면(/api/courses/{course_id})에서 올리고 옮긴다. 지우면 과목도 지운다(파일은 남음)
 수상·자격·어학: GET/POST /api/profile-items, PATCH/DELETE /api/profile-items/{id},
           POST /api/profile-items/{id}/evidence(내 PC) · /evidence/register(배포 서버 Blob) · DELETE …/evidence
 수상 사진(11/19): POST /api/profile-photos(내 PC) · /api/profile-photos/register(배포 서버 Blob) → 새 수상 등록에 photo_file_id,
@@ -32,13 +34,16 @@ from app.db import get_session
 from app.domain.models import (
     Assignment,
     Course,
+    CourseKind,
     File,
     FileOrigin,
     ProfileItem,
     ProfileItemKind,
     Project,
     ProjectFile,
+    ProjectKind,
     ProjectLink,
+    ProjectScope,
     ProjectStatus,
     PublicProfile,
     Source,
@@ -48,6 +53,7 @@ from app.domain.models import (
     User,
     utcnow,
 )
+from app.domain.models.projects import default_scope, new_project_course
 from app.domain.services.metrics import log_event
 from app.domain.services.reuse import REUSE_PORTFOLIO, past_term, user_terms
 from app.domain.services.portfolio import (
@@ -111,12 +117,18 @@ class CourseRef(BaseModel):
     term_label: str
 
 
+SCOPE_LABEL = {ProjectScope.SCHOOL: "학교 프로젝트", ProjectScope.EXTERNAL: "학교 밖 활동"}
+
+
 class ProjectSummaryOut(BaseModel):
     id: uuid.UUID
     kind: str
     kind_label: str
     title: str
     status: str
+    course_id: uuid.UUID  # 11/26 이 프로젝트의 과목(과목 화면 /courses/{course_id})
+    scope: str  # SCHOOL / EXTERNAL
+    scope_label: str
     related_course: CourseRef | None
     start_date: date | None
     end_date: date | None
@@ -154,9 +166,15 @@ class ProjectDetailOut(ProjectSummaryOut):
 
 
 class ProjectCreate(BaseModel):
-    template_key: str
+    """11/26: 제목만 있으면 된다. 템플릿을 고르지 않으면 종류(kind, 없으면 팀 프로젝트)의 템플릿을 쓴다."""
+
     title: str = Field(min_length=1, max_length=255)
+    template_key: str | None = None
+    kind: ProjectKind | None = None
+    scope: ProjectScope | None = None  # 없으면 default_scope(종류·연결 과목)
     related_course_id: uuid.UUID | None = None
+    start_date: date | None = None
+    end_date: date | None = None
 
 
 class SectionIn(BaseModel):
@@ -174,6 +192,7 @@ class ProjectPatch(BaseModel):
     related_course_id: uuid.UUID | None = None
     is_public: bool | None = None
     sections: list[SectionIn] | None = None
+    scope: ProjectScope | None = None  # 11/26 학교 안·밖(과목 행에 저장)
 
 
 class LinkIn(BaseModel):
@@ -194,6 +213,8 @@ def _own_course_or_none(session: Session, user: User, course_id: uuid.UUID | Non
     course = session.get(Course, course_id)
     if course is None or course.user_id != user.id:
         raise _bad("고른 과목이 없습니다")
+    if course.kind == CourseKind.PROJECT:
+        raise _bad("연결 과목에는 수업 과목만 고를 수 있습니다")
     return course
 
 
@@ -213,12 +234,21 @@ def _counts(session: Session, project: Project) -> tuple[int, int]:
     return files, links
 
 
+def _scope_of(project: Project) -> ProjectScope:
+    course = project.course
+    if course is not None and course.project_scope is not None:
+        return course.project_scope
+    return default_scope(project.kind, project.related_course_id)
+
+
 def _summary(session: Session, project: Project) -> ProjectSummaryOut:
     files, links = _counts(session, project)
     done, total, _ = progress_of(project, files, links)
+    scope = _scope_of(project)
     return ProjectSummaryOut(
         id=project.id, kind=str(project.kind), kind_label=template_for(project).name, title=project.title,
-        status=str(project.status), related_course=_course_ref(session, project.related_course_id),
+        status=str(project.status), course_id=project.course_id, scope=str(scope), scope_label=SCOPE_LABEL[scope],
+        related_course=_course_ref(session, project.related_course_id),
         start_date=project.start_date, end_date=project.end_date, progress_done=done, progress_total=total,
         is_public=bool(project.is_public), updated_at=project.updated_at,
     )
@@ -278,19 +308,33 @@ def list_projects(session: Session = Depends(get_session), user: User = Depends(
 def create_project(
     body: ProjectCreate, session: Session = Depends(get_session), user: User = Depends(get_current_user)
 ) -> ProjectDetailOut:
-    template = TEMPLATES.get(body.template_key)
-    if template is None:
-        raise _bad("템플릿이 없습니다")
+    if body.template_key is not None:
+        template = TEMPLATES.get(body.template_key)
+        if template is None:
+            raise _bad("템플릿이 없습니다")
+        if body.kind is not None and body.kind != template.kind:
+            raise _bad("템플릿과 종류가 맞지 않습니다")
+    else:
+        kind = body.kind or ProjectKind.TEAM_PROJECT
+        template = next(t for t in TEMPLATES.values() if t.kind == kind)
     if not body.title.strip():
         raise _bad("제목을 적어 주세요")
+    if body.start_date and body.end_date and body.start_date > body.end_date:
+        raise _bad("끝난 날짜가 시작한 날짜보다 앞입니다")
     course = _own_course_or_none(session, user, body.related_course_id)
     project = Project(
         user_id=user.id, kind=template.kind, title=body.title.strip(), template_key=template.key,
         related_course_id=course.id if course else None, sections=clean_sections(template, []), is_public=False,
+        start_date=body.start_date, end_date=body.end_date,
     )
+    # 프로젝트의 과목(직접 만든 과목). 학기에 묶지 않는다
+    project.course = new_project_course(project, body.scope)
     session.add(project)
     session.flush()
-    log_event(session, "portfolio.project_created", user_id=user.id, props={"template": template.key, "with_course": course is not None})
+    log_event(session, "portfolio.project_created", user_id=user.id, props={
+        "template": template.key, "with_course": course is not None, "scope": str(project.course.project_scope),
+        "quick": body.template_key is None,
+    })
     session.commit()
     return _detail(session, project)
 
@@ -329,6 +373,9 @@ def update_project(
         project.related_course_id = course.id if course else None
     if "is_public" in given and body.is_public is not None:
         project.is_public = body.is_public
+    if "scope" in given and body.scope is not None:
+        project.course.project_scope = body.scope
+        project.updated_at = utcnow()  # 과목 행만 바뀌어도 목록을 최근 고친 순으로
     if "sections" in given and body.sections is not None:
         merged = section_texts(project) | {s.key: s.body for s in body.sections}
         project.sections = clean_sections(template_for(project), [{"key": k, "body": v} for k, v in merged.items()])
@@ -338,9 +385,17 @@ def update_project(
 
 @router.delete("/projects/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_project(project_id: uuid.UUID, session: Session = Depends(get_session), user: User = Depends(get_current_user)) -> Response:
-    """프로젝트 글·링크·산출물 연결만 지운다. 파일 자체(제출물·올린 자료)는 그대로 남는다."""
+    """프로젝트 글·링크·산출물 연결과 프로젝트 과목을 지운다. 파일 자체(제출물·올린 자료)는 그대로 남는다.
+
+    프로젝트 과목에 넣어 둔 파일은 과목 칸이 비어 '분류 안 된 파일'로 돌아간다(files.course_id SET NULL).
+    그 과목에 만든 AI 산출물은 과목과 함께 지워진다(artifacts.course_id CASCADE).
+    """
     project = _own_project(session, user, project_id)
+    course = project.course
     session.delete(project)
+    if course is not None:
+        session.execute(sa.update(File).where(File.course_id == course.id).values(course_id=None, week_no=None))
+        session.delete(course)
     session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -382,11 +437,18 @@ class CandidateOut(BaseModel):
 def file_candidates(
     project_id: uuid.UUID, session: Session = Depends(get_session), user: User = Depends(get_current_user)
 ) -> list[CandidateOut]:
-    """연결한 과목의 산출물 후보: 그 과목 과제에 낸 eClass 제출 파일(지금 제출본) + 내가 올린 자료."""
+    """산출물 후보: 이 프로젝트 과목에 올린 자료(11/26) + 연결한 수업 과목의 eClass 제출 파일(지금 제출본)과 올린 자료."""
     project = _own_project(session, user, project_id)
-    if project.related_course_id is None:
-        return []
     added = set(session.scalars(sa.select(ProjectFile.file_id).where(ProjectFile.project_id == project.id)).all())
+    own = session.scalars(
+        sa.select(File).where(
+            File.user_id == user.id, File.course_id == project.course_id,
+            File.origin == FileOrigin.USER_UPLOAD, File.superseded_by_id.is_(None),
+        ).order_by(File.created_at.desc())
+    ).all()
+    mine = [CandidateOut(file=file_out(session, f), assignment_title=None, submitted_at=None, added=f.id in added) for f in own]
+    if project.related_course_id is None:
+        return mine
     submitted = session.execute(
         sa.select(File, Assignment.title, Submission.submitted_at)
         .join(SubmissionFile, SubmissionFile.file_id == File.id)
@@ -401,7 +463,9 @@ def file_candidates(
             File.origin == FileOrigin.USER_UPLOAD, File.superseded_by_id.is_(None),
         ).order_by(File.created_at.desc())
     ).all()
-    out = [CandidateOut(file=file_out(session, f), assignment_title=t, submitted_at=at, added=f.id in added) for f, t, at in submitted]
+    out = mine + [
+        CandidateOut(file=file_out(session, f), assignment_title=t, submitted_at=at, added=f.id in added) for f, t, at in submitted
+    ]
     out += [CandidateOut(file=file_out(session, f), assignment_title=None, submitted_at=None, added=f.id in added) for f in uploads]
     return out
 
