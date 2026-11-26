@@ -38,6 +38,9 @@ from app.integrations.llm.base import LlmRefusedError
 from app.integrations.llm.fake import FakeLlmClient
 from app.main import app as fastapi_app
 
+# 11/26부터 AI 학습 도구는 기본 꺼짐. 이 파일의 시험은 켠 상태로 본다
+pytestmark = pytest.mark.usefixtures("ai_tools_on")
+
 VOCAB = {"cards": [{"term": "스택", "definition": "나중에 넣은 것을 먼저 꺼내는 자료구조", "example": "함수 호출"},
                    {"term": "큐", "definition": "먼저 넣은 것을 먼저 꺼내는 자료구조", "example": ""}], "note": ""}
 

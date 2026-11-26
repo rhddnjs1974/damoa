@@ -49,6 +49,9 @@ from app.domain.services.verification import (
 from app.main import app as fastapi_app
 from tests.conftest import TEST_EMAIL
 
+# 11/26부터 AI 학습 도구는 기본 꺼짐. 이 파일의 시험은 켠 상태로 본다
+pytestmark = pytest.mark.usefixtures("ai_tools_on")
+
 
 def _file(session: Session, user: User, name: str, course: Course | None, text: str = "", size: int = 100) -> File:
     f = File(user_id=user.id, origin=FileOrigin.USER_UPLOAD, filename=name, size_bytes=size,

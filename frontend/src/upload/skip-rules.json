@@ -1,0 +1,39 @@
+{
+  "dirs": ["node_modules", "venv", ".venv", ".git", "__pycache__", ".idea", ".vscode", "build", "dist", ".gradle", ".next", "target"],
+  "names": {
+    "thumbs.db": "system",
+    "ehthumbs.db": "system",
+    "desktop.ini": "system",
+    ".ds_store": "system"
+  },
+  "prefixes": {
+    "~$": "lock",
+    ".": "hidden"
+  },
+  "wrapped": {
+    "#": "temp"
+  },
+  "suffixes": {
+    "~": "temp"
+  },
+  "extensions": {
+    ".bak": "backup",
+    ".sv$": "backup",
+    ".skb": "backup",
+    ".3dmbak": "backup",
+    ".dwl": "lock",
+    ".dwl2": "lock",
+    ".ac$": "temp",
+    ".o": "build",
+    ".class": "build",
+    ".pyc": "build",
+    ".pyo": "build",
+    ".swp": "temp",
+    ".swo": "temp",
+    ".tmp": "temp",
+    ".crdownload": "temp",
+    ".part": "temp"
+  },
+  "objExtension": ".obj",
+  "objDirs": ["debug", "release", "obj", "x64", "x86"]
+}

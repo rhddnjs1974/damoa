@@ -22,6 +22,9 @@ from app.integrations.llm.fake import FakeLlmClient
 from tests.conftest import TEST_EMAIL
 from tests.test_ai_tools import course, llm  # noqa: F401  (픽스처 재사용)
 
+# 11/26부터 AI 학습 도구는 기본 꺼짐. 이 파일의 시험은 켠 상태로 본다
+pytestmark = pytest.mark.usefixtures("ai_tools_on")
+
 
 def _spend(session: Session, usd: str) -> None:
     other = User(display_name="다른 학생", email=f"spender-{uuid.uuid4().hex[:8]}@example.com")

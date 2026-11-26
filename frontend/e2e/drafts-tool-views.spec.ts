@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { AI_OFF_REASON, aiToolsOn } from './ai.ts'
 import { signIn } from './auth.ts'
 
 // 회의 시안(11/21 8번 묶음) AI 도구 보기 세 개(피드백 [22]): 순서도·마인드맵 그림(tool-visual: diagram),
@@ -73,6 +74,7 @@ const shot = async (page: Page, name: string) => {
 
 test.beforeEach(async ({ page }) => {
   await signIn(page)
+  test.skip(!(await aiToolsOn(page)), AI_OFF_REASON)
 })
 
 test('순서도 그림 시안: 예/아니오 갈래, 크기 맞춤·확대·축소, 고치기는 입력 칸 그대로', async ({ page }) => {

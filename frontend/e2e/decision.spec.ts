@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { AI_OFF_REASON, aiToolsOn } from './ai.ts'
 import { signIn } from './auth.ts'
 
 // 11/19 2번 묶음(팀원 피드백): 올린 파일 판단 창, '이 필기로 만들기', 과목 화면에서 옮기기, 좁은 화면 메뉴 서랍,
@@ -108,7 +109,9 @@ test('다른 화면에서 놓아도 판단 창이 뜨고, 이 필기로 만들�
 
   // 과목에 들어갔으면 '이 필기로 만들기'가 도구 화면에서 그 파일을 미리 고른다
   const make = panel.getByRole('link', { name: '이 필기로 단어장 만들기 →' })
-  if (await make.count()) {
+  if (!(await aiToolsOn(page))) {
+    await expect(make).toHaveCount(0) // AI 학습 도구를 끈 서버(11/26 기본)에서는 만들기 링크가 없다
+  } else if (await make.count()) {
     await make.click()
     await expect(page).toHaveURL(/\/tools\/vocab\?course=/)
     const maker = page.getByRole('region', { name: '만들기' })
@@ -192,6 +195,7 @@ test('좁은 화면: 메뉴는 서랍으로 접혀 있고 버튼으로 연다', 
 test('AI 만드는 중 표시: 경과 초, 다른 화면에서도 보이고 끝나면 결과 열기 알림', async ({ page }) => {
   test.skip(!process.env.E2E_FAKE_AI, '내 PC의 가짜 LLM 시험 서버에서만')
   await signIn(page)
+  test.skip(!(await aiToolsOn(page)), AI_OFF_REASON)
   // 만들기 요청을 3초 늦춰 진행 중 상태를 본다(서버 응답은 그대로)
   await page.route(
     (url) => url.pathname === '/api/ai/generate',

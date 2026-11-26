@@ -60,6 +60,7 @@ from app.domain.services.course_weeks import week_of_day
 from app.domain.services.enrich import plan_on_upload
 from app.domain.services.metrics import decide_classification, record_classification
 from app.domain.services.similar_files import NewPair, PairHint, find_new_pairs_safely, hints_for
+from app.domain.services.skip_rules import SKIP_LABEL, upload_skip_reason
 from app.integrations.extract import extract_text
 
 __all__ = [
@@ -237,6 +238,10 @@ def store_uploads(
     for item in uploads:
         if len(item.data) > MAX_UPLOAD_BYTES:
             raise ValueError(f"'{clean_filename(item.filename)}'이(가) {MAX_UPLOAD_BYTES // (1024 * 1024)}MB를 넘습니다")
+        # 화면과 같은 건너뛰기 규칙(11/26, skip_rules.py). 화면이 이미 걸러 보내므로 여기 걸리는 것은 화면을 거치지 않은 요청이다
+        skip = upload_skip_reason(item.filename, item.relative_path)
+        if skip is not None:
+            raise ValueError(f"'{clean_filename(item.filename)}'은(는) 올리지 않는 파일입니다({SKIP_LABEL[skip]})")
     now = now or utcnow()
     candidates, tfidf = load_candidates(session, user.id, now)
     courses = {c.id: c for c in session.scalars(sa.select(Course).where(Course.user_id == user.id)).all()}

@@ -4,6 +4,7 @@
 - get_current_user: 로그인 쿠키를 확인한다. 없거나 틀리면 401
 - get_lms: 그 사용자의 eClass 연동 행(없으면 만든다)
 - get_adapter_factory: 연동 행에 저장된 토큰(암호문)을 풀어 어댑터를 만드는 함수
+- require_ai_tools: AI 학습 도구가 꺼져 있으면(AI_TOOLS_ENABLED, 11/26 기본 꺼짐) 404
 """
 
 from __future__ import annotations
@@ -38,6 +39,17 @@ SESSION_COOKIE = "damoa_session"
 # 내 PC 개발용 비밀값(APP_ENV=development이고 SECRET_KEY를 안 넣었을 때만). 배포 서버에서는 쓰지 않는다
 _DEV_SECRET = "damoa-development-secret-do-not-use-in-production"
 MIN_SECRET_CHARS = 32
+
+
+def ai_tools_enabled() -> bool:
+    """AI 학습 도구를 켰는지(11/26 기본 꺼짐). 화면은 /api/auth/me의 ai_tools로 같은 값을 받는다."""
+    return bool(settings.AI_TOOLS_ENABLED)
+
+
+def require_ai_tools() -> None:
+    """꺼져 있으면 없는 주소처럼 404를 준다(만든 산출물은 지우지 않고 그대로 둔다)."""
+    if not ai_tools_enabled():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "AI 학습 도구는 지금 쓰지 않습니다"})
 
 
 def get_secret() -> str:

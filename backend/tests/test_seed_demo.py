@@ -73,6 +73,9 @@ if str(SCRIPTS) not in sys.path:
 import make_demo_files  # noqa: E402
 import seed_demo  # noqa: E402
 
+# 11/26부터 AI 학습 도구는 기본 꺼짐. 이 파일의 시험은 켠 상태로 본다
+pytestmark = pytest.mark.usefixtures("ai_tools_on")
+
 DEMO_EMAIL = "demo-seed@example.com"
 DEMO_PASSWORD = "demo-password-123"
 # 이번 학기(2026년 2학기) 안의 고정 시각. API 시험은 실제 지금 시각을 쓴다(홈은 서버의 지금 시각으로 계산)

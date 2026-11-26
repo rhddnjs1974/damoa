@@ -6644,4 +6644,62 @@ p.study-hint {
   .pjb-board {
     grid-template-columns: 1fr;
   }
+/* 건너뛴 파일 목록(11/26, PC 로컬 폴더): 접혀 있고 펼치면 이유별 경로 */
+.skipped-list {
+  margin-top: 12px;
+}
+
+.skipped-list > summary,
+.bulk-download > summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: var(--fs-2);
+}
+
+.skipped-list h3 {
+  margin: 12px 0 4px;
+  font-size: var(--fs-2);
+}
+
+.skipped-list li {
+  overflow-wrap: anywhere;
+  font-size: var(--fs-1);
+}
+
+/* 골라서 한꺼번에 내려받기(11/26): 과목 화면 머리와 학기 타임라인 */
+.bulk-download {
+  margin-top: 12px;
+}
+
+.bulk-download-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 8px 0;
+}
+
+.bulk-download-list {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+
+.bulk-download-list h4 {
+  margin: 8px 0 4px;
+  font-size: var(--fs-2);
+}
+
+.bulk-download-list label {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+
+.bulk-download progress {
+  width: 100%;
+  max-width: 320px;
 }

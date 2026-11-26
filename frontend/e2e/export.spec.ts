@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Download, type Page } from '@playwright/test'
 import { strFromU8, unzipSync } from 'fflate'
+import { AI_OFF_REASON, aiToolsOn } from './ai.ts'
 import { signIn } from './auth.ts'
 
 // AI 산출물 내보내기(11/19, 결정 8: 새 의존성 없는 형식 전부 + HWPX, PPTX 제외).
@@ -104,6 +105,7 @@ test('AI 산출물을 여러 형식으로 내려받는다(가짜 LLM)', async ({
   test.skip(!process.env.E2E_FAKE_AI, '내 PC의 가짜 LLM 시험 서버에서만')
   test.setTimeout(300_000) // 산출물 6개를 만들고 형식마다 내려받는다
   await signIn(page)
+  test.skip(!(await aiToolsOn(page)), AI_OFF_REASON)
 
   // 단어장: CSV(BOM), Anki(TSV), 문서 세 가지, 인쇄(표)
   await make(page, 'vocab')

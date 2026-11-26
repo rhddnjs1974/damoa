@@ -29,7 +29,8 @@ import {
   pickRemembered,
   rememberFolder,
 } from '../local/folder.ts'
-import { chunks, collectPicked, skippedNotice, type Collected, type PickedFile } from '../upload/collect.ts'
+import { chunks, collectPicked, skippedNotice, type Collected, type PickedFile, type SkippedItem } from '../upload/collect.ts'
+import SkippedList from '../components/SkippedList.tsx'
 import { refreshAfterDecision } from '../upload/state.ts'
 
 const PREVIEW_PER_REQUEST = 40 // 서버 MAX_PREVIEW_ITEMS(50) 안에서, 본문 2만 자씩이어도 요청 4.5MB를 넘지 않게
@@ -150,6 +151,7 @@ function LocalFolderPage({ me }: { me: Me }) {
   const [phase, setPhase] = useState<Phase>({ step: 'idle' })
   const [rows, setRows] = useState<Row[]>([])
   const [notice, setNotice] = useState<string | null>(null)
+  const [skipped, setSkipped] = useState<SkippedItem[]>([]) // 건너뛴 파일·폴더(지우지 않고 접어서 보인다, 11/26)
   const [error, setError] = useState<string | null>(null)
   const [uploaded, setUploaded] = useState<number | null>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -177,8 +179,9 @@ function LocalFolderPage({ me }: { me: Me }) {
     }
     const files = [...collected.files].sort((a, b) => a.path.localeCompare(b.path))
     const unreadable = [...collected.unreadable]
+    setSkipped(collected.skipped)
     if (files.length === 0) {
-      setNotice(skippedNotice(collected, '봅니다'))
+      setNotice(skippedNotice(collected, '봅니다', true) ?? (collected.skipped.length > 0 ? '후보로 볼 파일이 없습니다.' : null))
       progress({ step: 'idle' })
       return
     }
@@ -282,7 +285,7 @@ function LocalFolderPage({ me }: { me: Me }) {
         changed: false,
       }
     })
-    setNotice(skippedNotice({ ...collected, unreadable }, '봅니다'))
+    setNotice(skippedNotice({ ...collected, unreadable }, '봅니다', true))
     setRows(next)
     setPhase({ step: 'review' })
     track('local_scan', {
@@ -297,6 +300,7 @@ function LocalFolderPage({ me }: { me: Me }) {
     setError(null)
     setUploaded(null)
     setNotice(null)
+    setSkipped([])
     setRows([]) // 앞서 훑은 결과는 지운다(새 폴더 결과와 섞이지 않게)
     try {
       setPhase({ step: 'reading' })
@@ -499,6 +503,7 @@ function LocalFolderPage({ me }: { me: Me }) {
           </p>
         )}
         {notice && <p className="status">{notice}</p>}
+        {phase.step !== 'reading' && <SkippedList items={skipped} />}
         {error && <p className="status status-error">{error}</p>}
       </section>
 

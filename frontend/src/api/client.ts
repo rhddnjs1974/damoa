@@ -558,6 +558,7 @@ export type Me = {
   is_admin: boolean // 지표 화면(배포 설정 ADMIN_EMAILS)
   // 사용 통계(Amplitude, 11/16 결정: 기본 꺼짐·동의해야 보냄). consent null = 아직 묻지 않음, api_key null = 받을 곳 없음
   analytics: { consent: boolean | null; api_key: string | null; server_zone: string }
+  ai_tools?: boolean // AI 학습 도구를 켰는지(서버 AI_TOOLS_ENABLED, 11/26 기본 꺼짐). 없으면 꺼진 것으로 본다(ai/enabled.ts)
 }
 
 export function setAnalyticsConsent(consent: boolean): Promise<Me> {

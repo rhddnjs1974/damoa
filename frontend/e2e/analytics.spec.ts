@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Request } from '@playwright/test'
+import { aiToolsOn } from './ai.ts'
 import { signIn } from './auth.ts'
 
 // 사용 통계(Amplitude)와 지표 화면(11/16). 내 PC 시험 서버에서만(E2E_ANALYTICS=1): 서버에 시험용 키
@@ -140,9 +141,15 @@ test('지표 화면은 관리자만 보고, 서비스 전체 재사용률을 보
   await expect(page.getByRole('row', { name: /평소 사용/ })).toBeVisible()
   // 판별·생성 품질(유사 파일 오탐률, AI 결과 근거율·수정률)
   await expect(page.getByRole('heading', { name: '유사 파일 판별(정리함)' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'AI 결과 품질' })).toBeVisible()
-  // 11/20: 사람 검증 칸에도 '합계' 줄이 생겨 AI 결과 품질 칸 안에서 찾는다
-  await expect(page.locator('section', { has: page.getByRole('heading', { name: 'AI 결과 품질' }) }).getByRole('row', { name: /합계/ })).toBeVisible()
+  if (await aiToolsOn(page)) {
+    await expect(page.getByRole('heading', { name: 'AI 결과 품질' })).toBeVisible()
+    // 11/20: 사람 검증 칸에도 '합계' 줄이 생겨 AI 결과 품질 칸 안에서 찾는다
+    await expect(page.locator('section', { has: page.getByRole('heading', { name: 'AI 결과 품질' }) }).getByRole('row', { name: /합계/ })).toBeVisible()
+  } else {
+    // AI 학습 도구를 끈 서버(11/26 기본): AI 결과 칸은 숨기고, 재사용 행동 이름에 숨긴 날을 붙인다
+    await expect(page.getByRole('heading', { name: 'AI 결과 품질' })).toHaveCount(0)
+    await expect(page.getByRole('row', { name: /AI 결과물 다시 열기\(11\/26부터 화면 숨김\)/ })).toBeVisible()
+  }
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/metrics.png`, fullPage: true })
 })
 

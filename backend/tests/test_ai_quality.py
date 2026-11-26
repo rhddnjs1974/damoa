@@ -12,6 +12,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -32,6 +33,9 @@ from app.domain.services.ai_quality import (
 )
 from app.integrations.llm.fake import FakeLlmClient
 from tests.test_ai_tools import course, llm  # noqa: F401  (픽스처를 함께 쓴다)
+
+# 11/26부터 AI 학습 도구는 기본 꺼짐. 이 파일의 시험은 켠 상태로 본다
+pytestmark = pytest.mark.usefixtures("ai_tools_on")
 
 NOTE = "스택은 LIFO 구조다. 큐는 FIFO 구조다."
 LECTURE = "스택, 큐, 덱의 연산과 시간 복잡도"

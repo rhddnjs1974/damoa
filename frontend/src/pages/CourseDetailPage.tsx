@@ -6,6 +6,7 @@
 // 머리에 '정리할 유사 쌍 N개'(11/19, 결정 5): 이 과목 파일이 낀 정리함 쌍, 누르면 정리함을 이 과목으로 걸러 연다.
 // 11/26: 직접 만든 프로젝트 과목(kind=PROJECT)은 아래 ProjectCourseView로 그린다. 주차 없이 같은 자료 목록·올리기·옮기기와
 // 포트폴리오 칸(역할·기간·링크·템플릿 항목, pages/ProjectPage.tsx의 ProjectEditor)을 한 화면에.
+// 11/26: AI 학습 도구를 끄면(기본) 산출물 탭·AI 산출물·도구 버튼·교차분석 링크를 숨긴다(ai/enabled.ts).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
@@ -33,6 +34,8 @@ import {
   type SimilarFile,
   SCOPE_LABEL,
 } from '../api/client.ts'
+import { useAiTools } from '../ai/enabled.ts'
+import { CourseDownload } from '../download/BulkDownload.tsx' // 11/26 골라서 한꺼번에 내려받기
 import { CourseSelect, WeekInput } from '../components/CourseSelect.tsx'
 import DeleteFileButton from '../components/DeleteFileButton.tsx'
 import FilePreview from '../components/FilePreview.tsx'
@@ -447,6 +450,7 @@ function ItemRow({
 }) {
   const queryClient = useQueryClient()
   const { record } = useUpload()
+  const ai = useAiTools()
   const [open, setOpen] = useState(false)
   const itemId = item.id
   const refresh = () => {
@@ -515,7 +519,11 @@ function ItemRow({
           {item.notes.map((n) => (
             <li key={n.id}>
               <span className="pill">내 필기</span> <FileChip file={n} onOpen={onOpen} selected={selectedId === n.id} />{' '}
-              <Link to={compareUrl(c.id, week, n.id)}>강의안-필기 교차분석</Link>{' '}
+              {ai && (
+                <>
+                  <Link to={compareUrl(c.id, week, n.id)}>강의안-필기 교차분석</Link>{' '}
+                </>
+              )}
               <button type="button" className="link-button" disabled={detach.isPending} onClick={() => detach.mutate(n.id)}>
                 떼기
               </button>
@@ -623,8 +631,9 @@ function WeekPanel({
   const target: DropTarget = { courseId: c.id, week: w.week_no }
   const hint = placeHint(c.name, w.week_no)
   const { over, zone } = useDropZone(target, hint)
+  const ai = useAiTools()
   const due = c.assignments.filter((a) => a.week_no === w.week_no)
-  const arts = artifacts.filter((a) => a.week_no === w.week_no)
+  const arts = ai ? artifacts.filter((a) => a.week_no === w.week_no) : []
   const dates = weekDates(w)
   return (
     <section className={`cw-week${over ? ' drop-on' : ''}`} aria-label={`${w.week_no}주차`} {...zone} data-week={w.week_no}>
@@ -689,14 +698,16 @@ function WeekPanel({
         </>
       )}
 
-      <div className="cw-tools" role="group" aria-label={`${w.week_no}주차 자료로 만들기`}>
-        <span className="muted">이 주차 자료로 만들기</span>
-        {TOOLS.map((t) => (
-          <Link key={t.key} className="cw-tool" to={`/tools/${t.key}?course=${c.id}&week=${w.week_no}`}>
-            {t.label}
-          </Link>
-        ))}
-      </div>
+      {ai && (
+        <div className="cw-tools" role="group" aria-label={`${w.week_no}주차 자료로 만들기`}>
+          <span className="muted">이 주차 자료로 만들기</span>
+          {TOOLS.map((t) => (
+            <Link key={t.key} className="cw-tool" to={`/tools/${t.key}?course=${c.id}&week=${w.week_no}`}>
+              {t.label}
+            </Link>
+          ))}
+        </div>
+      )}
     </section>
   )
 }
@@ -941,13 +952,15 @@ function CourseView({ courseId }: { courseId: string }) {
   const location = useLocation()
   const [params, setParams] = useSearchParams()
   const course = useQuery({ queryKey: ['course', courseId], queryFn: () => getCourse(courseId) })
-  const artifacts = useQuery({ queryKey: ['artifacts', courseId], queryFn: () => getArtifacts(courseId) })
+  const ai = useAiTools()
+  const artifacts = useQuery({ queryKey: ['artifacts', courseId], queryFn: () => getArtifacts(courseId), enabled: ai })
   const [selected, setSelected] = useState<FileItem | null>(null)
   const [onlyMine, setOnlyMine] = useState<boolean | null>(null)
 
   // 탭과 주차는 주소에(새로고침·공유해도 유지). 주차 화면이 기본이라 ?tab=이 없다. 예전 ?tab=uploads('내 자료')는 주차 화면으로
   const rawTab = params.get('tab')
-  const tab: Tab = (TABS as (string | null)[]).includes(rawTab) && rawTab !== 'weeks' ? (rawTab as Tab) : 'weeks'
+  const tab: Tab =
+    (TABS as (string | null)[]).includes(rawTab) && rawTab !== 'weeks' && (ai || rawTab !== 'artifacts') ? (rawTab as Tab) : 'weeks'
   useEffect(() => {
     if (rawTab !== null && (rawTab === 'weeks' || !(TABS as string[]).includes(rawTab))) {
       setParams(
@@ -1009,7 +1022,7 @@ function CourseView({ courseId }: { courseId: string }) {
   const tabs: { key: Tab; label: string }[] = [
     { key: 'weeks', label: `주차 ${c.weeks.length}` },
     { key: 'assignments', label: `과제 ${c.assignments.length}` },
-    { key: 'artifacts', label: `산출물 ${artifacts.data?.length ?? 0}` },
+    ...(ai ? [{ key: 'artifacts' as const, label: `산출물 ${artifacts.data?.length ?? 0}` }] : []),
     { key: 'highlights', label: '출제 암시' }, // 11/26 녹음 전사본의 카드
   ]
 
@@ -1045,6 +1058,7 @@ function CourseView({ courseId }: { courseId: string }) {
           </p>
         )}
 
+        <CourseDownload course={c} />
         {!c.restricted && <RelatedCourses course={c} />}
 
         <section className="card">

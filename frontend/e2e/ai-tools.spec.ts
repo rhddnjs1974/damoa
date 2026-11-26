@@ -1,9 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
+import { AI_OFF_REASON, aiToolsOn } from './ai.ts'
 import { signIn } from './auth.ts'
 
 // AI 학습 도구(C안, 11/16).
 // 1) E2E_FAKE_AI=1(내 PC, 합성 데이터 + 가짜 LLM, 과금 없음): 도구 6가지를 모두 만들고, 단어장 퀴즈·빈칸·예상문제를 풀고,
 //    고치기와 과목 화면의 산출물 탭까지.
+// 11/26부터 AI 학습 도구는 기본 꺼짐(서버 AI_TOOLS_ENABLED). 켠 서버에서만 1), 2)가 돌고, 끈 서버에서는 3)이 돈다.
 // 2) E2E_REAL_AI=1(스테이징, 실제 Claude API, 최재원 허용: 한 번에 $1 이하): 짧은 자료로 단어장 1번만 만들고 비용 기록을 확인.
 
 const COURSE = /선형대수학 03분반/
@@ -29,6 +31,7 @@ async function make(page: Page, menu: string, opts: { mode?: string; compare?: b
 test('AI 도구 6가지를 만들고 풀고 고친다(가짜 LLM)', async ({ page }) => {
   test.skip(!process.env.E2E_FAKE_AI, '내 PC의 가짜 LLM 시험 서버에서만')
   await signIn(page)
+  test.skip(!(await aiToolsOn(page)), AI_OFF_REASON)
   page.on('dialog', (d) => void d.accept())
 
   // 단어장: 카드 뒤집기 → 퀴즈 → 채점 기록
@@ -123,6 +126,7 @@ test('실제 Claude API로 단어장 한 번', async ({ page }) => {
   test.skip(!process.env.E2E_REAL_AI, '실제 API 호출은 E2E_REAL_AI=1일 때만(비용 발생)')
   test.setTimeout(300_000)
   await signIn(page)
+  test.skip(!(await aiToolsOn(page)), AI_OFF_REASON)
   const before = await (await page.request.get('/api/ai/status')).json()
   expect(before.enabled).toBe(true)
   await page.goto('/tools/vocab')
@@ -164,6 +168,7 @@ for (const tool of REAL_TOOLS) {
     const course = process.env.E2E_REAL_COURSE ?? ''
     const source = process.env.E2E_REAL_SOURCE ?? ''
     await signIn(page)
+    test.skip(!(await aiToolsOn(page)), AI_OFF_REASON)
     const before = await (await page.request.get('/api/ai/status')).json()
     expect(before.enabled).toBe(true)
     await page.goto(`/tools/${tool.path}`)
@@ -190,3 +195,21 @@ for (const tool of REAL_TOOLS) {
     console.log(`${tool.name}: 응답까지 ${seconds}초, 비용 $${(after.spent_month_usd - before.spent_month_usd).toFixed(4)}`)
   })
 }
+
+// 3) 끈 서버(11/26 기본): 메뉴·주소·API가 모두 없고, 판단 창의 'AI로 과목 찾기'는 그대로다(과금 없음, 만들지 않음)
+test('AI 학습 도구를 끄면 메뉴가 없고 주소는 없는 화면, API는 404', async ({ page }) => {
+  await signIn(page)
+  test.skip(await aiToolsOn(page), 'AI 학습 도구를 끈 서버에서만')
+  const menu = page.getByRole('complementary', { name: '주 메뉴' })
+  await expect(menu.getByRole('link', { name: '홈' })).toBeVisible()
+  await expect(menu.getByText('AI 학습 도구')).toHaveCount(0)
+  await expect(menu.getByRole('link', { name: '플래시 단어장' })).toHaveCount(0)
+  for (const path of ['/tools/vocab', '/tools/compare', '/artifacts/00000000-0000-0000-0000-000000000000']) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { name: '페이지를 찾을 수 없습니다' })).toBeVisible()
+  }
+  for (const path of ['/api/ai/status', '/api/artifacts']) {
+    expect((await page.request.get(path)).status()).toBe(404)
+  }
+  expect((await page.request.get('/api/classify-ai/status')).status()).toBe(200)
+})

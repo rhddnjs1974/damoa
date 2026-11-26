@@ -56,6 +56,11 @@ function makeFolder(stamp: string): string {
   utimesSync(join(root, `잡동사니_${stamp}.bin`), old, old)
   mkdirSync(join(root, 'node_modules'))
   writeFileSync(join(root, 'node_modules', 'skip.js'), 'x')
+  // 작업 도구가 만든 중간 파일(11/26): 올리지 않고 '건너뛴 파일'로 접어 보인다
+  writeFileSync(join(course, '평면도.bak'), 'cad backup')
+  writeFileSync(join(course, '평면도.dwl'), 'cad lock')
+  writeFileSync(join(course, `~$notes_${stamp}.docx`), 'office lock')
+  writeFileSync(join(course, 'Thumbs.db'), 'thumbs')
   return root
 }
 
@@ -99,6 +104,15 @@ test('폴더를 고르면 후보만 보여 주고, 승인한 것만 올리고, �
     expect(byName[`report_${stamp}.hwp`].text).toContain(`hwp 본문 확인 ${stamp}`)
     expect(byName[`잡동사니_${stamp}.bin`].text).toBe('')
     expect(byName['skip.js']).toBeUndefined()
+    for (const skipped of ['평면도.bak', '평면도.dwl', `~$notes_${stamp}.docx`, 'Thumbs.db']) expect(byName[skipped]).toBeUndefined()
+    // 건너뛴 것은 접혀 있고, 펼치면 이유별로 보인다
+    const skippedList = page.locator('details.skipped-list')
+    await expect(skippedList.locator('summary')).toHaveText('건너뛴 파일 4개 · 건너뛴 폴더 1개')
+    await skippedList.locator('summary').click()
+    await expect(skippedList.getByRole('region', { name: '자동 백업 파일' })).toContainText('평면도.bak')
+    await expect(skippedList.getByRole('region', { name: /잠금 파일/ })).toContainText('평면도.dwl')
+    await expect(skippedList.getByRole('region', { name: '시스템 파일' })).toContainText('Thumbs.db')
+    await expect(skippedList.getByRole('region', { name: '개발 도구·빌드 폴더' })).toContainText('node_modules/')
     expect(byName[`행렬곱_필기_${stamp}.txt`].path).toMatch(/선형대수학 정리\/3주차\//)
     expect(byName[`행렬곱_필기_${stamp}.txt`].sha256).toMatch(/^[0-9a-f]{64}$/)
 

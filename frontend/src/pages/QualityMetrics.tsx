@@ -4,6 +4,7 @@
 // 기간은 위 재사용률과 같다(오늘 포함 한국 날짜 N일). '지금 열린 쌍'만 기간과 상관없는 지금 값(docs/metrics.md)
 import { useQuery } from '@tanstack/react-query'
 import { getQualityMetricsScoped, type AiQualityRow, type QualityMetrics as Quality } from '../api/client.ts'
+import { useAiTools } from '../ai/enabled.ts'
 import { useMetricsScope } from './metricsScope.ts' // 11/20 6번 묶음: 화면 맨 위 범위(파일럿만·전체)를 따른다
 
 // 응답의 기간(11/19 검토 뒤 더함). 공용 타입에 아직 없어 여기서만 넓혀 읽는다
@@ -139,6 +140,7 @@ function Ai({ q }: { q: Quality['ai'] }) {
 
 function QualityMetrics({ days }: { days: 7 | 30 | 90 }) {
   const scope = useMetricsScope()
+  const ai = useAiTools() // AI 학습 도구를 끄면(11/26 기본) AI 결과 품질 칸을 숨긴다(서버 집계는 그대로)
   const quality = useQuery({ queryKey: ['metrics', 'quality', days, scope], queryFn: () => getQualityMetricsScoped(days, scope) })
   if (quality.isPending) return <p className="muted">판별·생성 품질 불러오는 중…</p>
   if (quality.error) return <p className="status status-error">{quality.error.message}</p>
@@ -151,7 +153,7 @@ function QualityMetrics({ days }: { days: 7 | 30 | 90 }) {
         </p>
       )}
       <Similar q={quality.data.similar} />
-      <Ai q={quality.data.ai} />
+      {ai && <Ai q={quality.data.ai} />}
     </>
   )
 }
