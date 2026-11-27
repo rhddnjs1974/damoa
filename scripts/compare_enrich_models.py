@@ -4,7 +4,7 @@
 같은 파일을 모델마다 같은 지시문(app/domain/services/enrich.py의 필기 인식 지시문)으로 보내고, 결과 글자·토큰·비용·시간을
 나란히 적은 보고서(Markdown)를 만든다. 어느 쪽이 맞게 읽었는지는 사람이 원본과 견줘 판단한다(정답 자동 채점 없음).
 
-사용 (저장소 루트, PowerShell). API 키는 환경변수로만 받고 출력하지 않는다.
+사용 (저장소 루트, PowerShell). API 키는 환경변수 ANTHROPIC_API_KEY, 없으면 backend/.env에서 읽고 출력하지 않는다.
   $env:ANTHROPIC_API_KEY = "..."
   backend\\.venv\\Scripts\\python.exe scripts\\compare_enrich_models.py 폴더 --out docs\\enrich-model-compare.md --max-usd 2
   backend\\.venv\\Scripts\\python.exe scripts\\compare_enrich_models.py 폴더 --dry-run      # 부르지 않고 대상과 최대 비용만
@@ -62,6 +62,17 @@ def attachments_for(path: Path) -> tuple[LlmAttachment, int] | None:
     return None
 
 
+def env_file_key(path: Path) -> str:
+    """backend/.env의 ANTHROPIC_API_KEY 값(없으면 빈 글자). 값은 출력하지 않는다."""
+    if not path.exists():
+        return ""
+    for line in path.read_text(encoding="utf-8").splitlines():
+        name, sep, value = line.partition("=")
+        if sep and name.strip() == "ANTHROPIC_API_KEY":
+            return value.strip().strip('"').strip("'")
+    return ""
+
+
 def worst_cost(pages: int, model: str) -> Decimal:
     price = find_price(load_price_table(), "anthropic", model)
     if price is None:
@@ -93,9 +104,9 @@ def main() -> int:
     if ceiling > args.max_usd:
         print(f"최대 비용 어림이 --max-usd ${args.max_usd}를 넘어 멈춥니다. 파일을 줄이거나 상한을 올려 주세요")
         return 1
-    key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    key = os.environ.get("ANTHROPIC_API_KEY", "").strip() or env_file_key(REPO / "backend" / ".env")
     if not key:
-        print("ANTHROPIC_API_KEY 환경변수가 없습니다")
+        print("ANTHROPIC_API_KEY가 환경변수에도 backend/.env에도 없습니다")
         return 2
     from app.integrations.llm.anthropic_client import AnthropicLlmClient
 
