@@ -37,6 +37,7 @@ import {
 import { useAiTools } from '../ai/enabled.ts'
 import { CourseDownload } from '../download/BulkDownload.tsx' // 11/26 골라서 한꺼번에 내려받기
 import { CourseSelect, WeekInput } from '../components/CourseSelect.tsx'
+import { useIsProjectCourse } from '../components/courseKind.ts'
 import DeleteFileButton from '../components/DeleteFileButton.tsx'
 import FilePreview from '../components/FilePreview.tsx'
 import CourseHighlights from '../enrich/CourseHighlights.tsx'
@@ -143,8 +144,9 @@ function MoveFile({ file }: { file: FileItem }) {
   const [open, setOpen] = useState(false)
   const [courseId, setCourseId] = useState(file.course_id ?? '')
   const [week, setWeek] = useState(file.week_no?.toString() ?? '')
+  const isProject = useIsProjectCourse(courseId)
   const move = useMutation({
-    mutationFn: () => patchFile(file.id, courseId || null, week === '' ? null : Number(week)),
+    mutationFn: () => patchFile(file.id, courseId || null, week === '' || isProject ? null : Number(week)),
     onSuccess: (moved) => {
       setOpen(false)
       // 이번에 올린 파일이면 판단 창에서도 '판단함'으로 남긴다(처음 자리와 비교해 확정·고침)
@@ -172,7 +174,7 @@ function MoveFile({ file }: { file: FileItem }) {
   return (
     <span className="result-edit move-file" role="group" aria-label={`${file.filename} 옮기기`}>
       <CourseSelect value={courseId} onChange={setCourseId} />
-      <WeekInput value={week} onChange={setWeek} />
+      {!isProject && <WeekInput value={week} onChange={setWeek} />}
       <button type="button" className="primary" onClick={() => move.mutate()} disabled={move.isPending}>
         옮기기
       </button>

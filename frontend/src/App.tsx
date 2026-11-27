@@ -176,6 +176,12 @@ function Sidebar({ me, open, onClose }: { me: Me; open: boolean; onClose: () => 
   // 정리할 유사 파일 쌍 수(메뉴 옆 숫자). 열 때마다 서버가 새로 올린 파일도 훑으므로 너무 자주 묻지 않는다
   const similar = useQuery({ queryKey: ['similar'], queryFn: getSimilar, staleTime: 60_000 })
   const similarCount = similar.data?.pairs.length ?? 0
+  // 11/28: 프로젝트 과목 화면도 주소가 /courses/...라 '학기 타임라인'이 선택된 것처럼 보였다. 프로젝트면 켜지 않는다
+  const location = useLocation()
+  const projectList = useQuery({ queryKey: ['projects'], queryFn: getProjects, staleTime: 60_000 })
+  const onProject = (projectList.data ?? []).some((p) => location.pathname === `/courses/${p.course_id}`)
+  const navClass = (to: string) => ({ isActive }: { isActive: boolean }) =>
+    `nav-link${isActive && !(to === '/courses' && onProject) ? ' active' : ''}`
   return (
     <aside
       ref={aside}
@@ -189,7 +195,7 @@ function Sidebar({ me, open, onClose }: { me: Me; open: boolean; onClose: () => 
     >
       <Brand />
       {MAIN_NAV.map((item) => (
-        <NavLink key={item.to} to={item.to} end={item.to === '/'} className="nav-link">
+        <NavLink key={item.to} to={item.to} end={item.to === '/'} className={navClass(item.to)}>
           <span className="nav-icon">
             <Icon name={item.icon} size={16} />
           </span>

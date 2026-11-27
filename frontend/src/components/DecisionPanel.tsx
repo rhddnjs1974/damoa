@@ -15,6 +15,7 @@ import { makeWithFileUrl, placement } from '../upload/place.ts'
 import { refreshAfterDecision, useUpload, type Decision, type Place } from '../upload/state.ts'
 import AiClassifySuggest from './AiClassifySuggest.tsx'
 import { CourseSelect, WeekInput } from './CourseSelect.tsx'
+import { useIsProjectCourse } from './courseKind.ts'
 import Icon from './Icon.tsx'
 
 const METHOD_LABEL: Record<string, string> = {
@@ -87,14 +88,15 @@ function EditRow({
 }) {
   const [courseId, setCourseId] = useState(initialCourse)
   const [week, setWeek] = useState(initialWeek ?? file.week_no?.toString() ?? '')
+  const isProject = useIsProjectCourse(courseId)
   return (
     <div className="result-edit">
       <CourseSelect value={courseId} onChange={setCourseId} />
-      <WeekInput value={week} onChange={setWeek} />
+      {!isProject && <WeekInput value={week} onChange={setWeek} />}
       <button
         type="button"
         className="primary"
-        onClick={() => onSubmit({ courseId, week })}
+        onClick={() => onSubmit({ courseId, week: isProject ? "" : week })}
         disabled={pending || (requireCourse && !courseId)}
       >
         {submitLabel}
