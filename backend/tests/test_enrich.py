@@ -315,3 +315,28 @@ def test_generic_words_are_not_concepts() -> None:
     doc = "구조 구조 구조 방법 방법 스택 스택 큐 큐 큐"
     cs = concepts_of(doc, {}, 5)
     assert "구조" not in cs and "방법" not in cs and "스택" in cs
+
+
+def test_enrich_quality_counts_cards_votes_and_cost(session: Session, user: User) -> None:
+    from decimal import Decimal
+
+    from app.domain.services.enrich_metrics import enrich_quality
+
+    f = File(user_id=user.id, origin=FileOrigin.USER_UPLOAD, filename="녹음 전사본.txt", source=Source.MANUAL)
+    session.add(f)
+    session.flush()
+    now = datetime.now(UTC)
+    session.add(FileText(file_id=f.id, method="text", text="x", char_count=1, enrich_kind="transcript",
+                         enrich_status="done", enriched_at=now))
+    for verdict in ("agree", "agree", "disagree", None):
+        session.add(LectureHighlight(user_id=user.id, file_id=f.id, position=0, importance="high", quote="q",
+                                     reason="r", cues=[], method="ai", verdict=verdict))
+    session.add(AiUsageLog(user_id=user.id, feature="enrich.highlights", provider="anthropic", model="m",
+                           input_tokens=10, output_tokens=5, cost_usd=Decimal("0.02"), success=True))
+    session.add(AiUsageLog(user_id=user.id, feature="enrich.highlights", provider="anthropic", model="m",
+                           input_tokens=0, output_tokens=0, cost_usd=Decimal("1"), success=False, error="reserved"))
+    session.commit()
+    q = enrich_quality(session, since=now - timedelta(days=1), until=now + timedelta(days=1), scope=None)
+    assert q["transcripts"] == 1
+    assert q["highlights"]["ai"] == {"cards": 4, "agree": 2, "disagree": 1, "agree_rate": 0.667}
+    assert q["ai"] == [{"feature": "enrich.highlights", "calls": 1, "cost_usd": 0.02, "unknown_cost_calls": 0}]

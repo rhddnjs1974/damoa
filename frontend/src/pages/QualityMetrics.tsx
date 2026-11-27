@@ -3,7 +3,7 @@
 // 서비스 전체 합계만, 정의는 docs/similar-files.md '판별 검증', docs/ai-tools.md '정확도 검증'
 // 기간은 위 재사용률과 같다(오늘 포함 한국 날짜 N일). '지금 열린 쌍'만 기간과 상관없는 지금 값(docs/metrics.md)
 import { useQuery } from '@tanstack/react-query'
-import { getQualityMetricsScoped, type AiQualityRow, type QualityMetrics as Quality } from '../api/client.ts'
+import { getQualityMetricsScoped, type AiQualityRow, type EnrichQuality, type QualityMetrics as Quality } from '../api/client.ts'
 import { useAiTools } from '../ai/enabled.ts'
 import { useMetricsScope } from './metricsScope.ts' // 11/20 6번 묶음: 화면 맨 위 범위(파일럿만·전체)를 따른다
 
@@ -29,6 +29,53 @@ function lastDay(iso: string): string {
 
 function percent(rate: number | null | undefined): string {
   return rate === null || rate === undefined ? '-' : `${(rate * 100).toFixed(1)}%`
+}
+
+const STATUS_LABEL: Record<string, string> = { done: '다 읽음', pending: '할 차례', running: '읽는 중', failed: '실패', skipped: '읽지 않음' }
+const FEATURE_LABEL: Record<string, string> = { 'enrich.handwriting': '필기 인식', 'enrich.highlights': '출제 암시 판단', 'enrich.blanks': '빈칸 추측' }
+
+// 11/28 파일 처리 단계: 필기 인식·녹음 전사본·출제 암시('맞아요' 비율)·처리 AI 비용(docs/enrich.md '지표')
+function Enrich({ q }: { q: EnrichQuality }) {
+  const hand = Object.entries(q.handwriting)
+  return (
+    <section className="card">
+      <h2>파일 처리(필기 인식·녹음 전사본·출제 암시)</h2>
+      <p className="muted">
+        필기 인식 {hand.length === 0 ? '0개' : hand.map(([k, n]) => `${STATUS_LABEL[k] ?? k} ${n}`).join(', ')} · 녹음 전사본 {q.transcripts}개.
+        출제 암시 '맞아요' 비율은 사용자가 맞아요·아니에요를 누른 카드만 셉니다.
+      </p>
+      <div className="metric-scroll">
+        <table className="metric-table">
+          <thead>
+            <tr>
+              <th>출제 암시</th>
+              <th>카드</th>
+              <th>맞아요</th>
+              <th>아니에요</th>
+              <th>맞아요 비율</th>
+            </tr>
+          </thead>
+          <tbody>
+            {Object.entries(q.highlights).map(([m, r]) => (
+              <tr key={m}>
+                <td>{m === 'ai' ? 'AI 판단' : '규칙만'}</td>
+                <td>{r.cards}</td>
+                <td>{r.agree}</td>
+                <td>{r.disagree}</td>
+                <td>{percent(r.agree_rate)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {q.ai.length > 0 && (
+        <p className="muted">
+          처리 AI 호출:{' '}
+          {q.ai.map((a) => `${FEATURE_LABEL[a.feature] ?? a.feature} ${a.calls}회 ${a.cost_usd.toFixed(4)}${a.unknown_cost_calls ? `(단가 모름 ${a.unknown_cost_calls}회)` : ''}`).join(', ')}
+        </p>
+      )}
+    </section>
+  )
 }
 
 function Similar({ q }: { q: Quality['similar'] }) {
@@ -154,6 +201,7 @@ function QualityMetrics({ days }: { days: 7 | 30 | 90 }) {
       )}
       <Similar q={quality.data.similar} />
       {ai && <Ai q={quality.data.ai} />}
+      {quality.data.enrich && <Enrich q={quality.data.enrich} />}
     </>
   )
 }

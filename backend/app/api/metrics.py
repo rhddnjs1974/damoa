@@ -29,6 +29,7 @@ from app.api.deps import get_current_user
 from app.db import get_session
 from app.domain.models import User, UserCohort
 from app.domain.services.ai_quality import ai_quality
+from app.domain.services.enrich_metrics import enrich_quality
 from app.domain.services.auth import SEED_DEMO_DISPLAY_NAME  # noqa: F401  (시연 계정 표시 이름. 시험이 여기서 가져다 쓴다)
 from app.domain.services.metric_scope import DEFAULT_SCOPE, SCOPE_MESSAGE, SCOPES, excluded_counts
 from app.domain.services.reuse import ReuseWindow, reuse_summary
@@ -319,4 +320,6 @@ def quality_metric(
         "end": end.isoformat(),
         "similar": similar_quality(session, since=start, until=end, scope=sc),
         "ai": ai_quality(session, since=start, until=end, scope=sc),
+        # 11/28 파일 처리 단계(필기 인식·녹음 전사본·출제 암시 맞아요 비율·처리 AI 비용)
+        "enrich": enrich_quality(session, since=start, until=end, scope=sc),
     }

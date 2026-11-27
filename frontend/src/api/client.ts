@@ -1247,6 +1247,15 @@ export type QualityMetrics = {
     by_score: (QualityRate & { band: string; low: number; high: number })[]
   }
   ai: { tools: Record<string, AiQualityRow>; total: AiQualityRow }
+  // 11/28 파일 처리 단계(docs/enrich.md '지표'). 옛 서버 응답에는 없을 수 있다
+  enrich?: EnrichQuality
+}
+
+export type EnrichQuality = {
+  handwriting: Record<string, number> // 필기 인식 상태별 파일 수(pending·running·done·failed·skipped)
+  transcripts: number
+  highlights: Record<string, { cards: number; agree: number; disagree: number; agree_rate: number | null }> // rule | ai
+  ai: { feature: string; calls: number; cost_usd: number; unknown_cost_calls: number }[]
 }
 
 export function getQualityMetrics(days: 7 | 30 | 90): Promise<QualityMetrics> {
