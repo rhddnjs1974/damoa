@@ -532,8 +532,13 @@ _BLANK_SCHEMA: dict[str, Any] = {
             "type": "array",
             "items": {
                 "type": "object",
-                "properties": {"index": {"type": "integer"}, "guess": {"type": "string"}, "basis": {"type": "string"}},
-                "required": ["index", "guess", "basis"],
+                "properties": {
+                    "index": {"type": "integer"},
+                    "guess": {"type": "string"},
+                    "confidence": {"type": "string", "enum": ["high", "mid", "low"]},
+                    "basis": {"type": "string"},
+                },
+                "required": ["index", "guess", "confidence", "basis"],
                 "additionalProperties": False,
             },
         }
@@ -560,11 +565,16 @@ def guess_blanks(session: Session, user: User, file: File, client: LlmClient, *,
     if not contexts:
         raise EnrichError("비어 있는 빈칸을 찾지 못했습니다", 422)
     dictionary = course_dictionary(session, user.id, file.course_id, file.id)
-    numbered = "\n".join(f"{i}. {c}" for i, c in enumerate(contexts))
+    numbered = "\n".join(f"[{i}] {c}" for i, c in enumerate(contexts))
+    # 11/28 스테이징 실측: "확신이 없으면 비워 두라"고 하자 쉬운 빈칸(원형 큐에서 배열 끝 다음)도 비워 돌려줬다.
+    # 늘 가장 그럴듯한 답을 내게 하고 확신 정도를 따로 받아 화면에 함께 보인다
     prompt = (
-        "아래는 대학 강의 자료의 빈칸이 든 문장들입니다. 【?】 자리에 들어갈 말을 추측해 주세요.\n"
-        "- 확신이 없으면 guess를 비워 둡니다. basis에는 왜 그렇게 봤는지 한 문장으로 적습니다.\n"
-        f"- 이 과목 자료에 자주 나오는 낱말: {_hint_terms(dictionary)}\n\n{numbered}"
+        "아래는 대학 강의 자료에서 비어 있는 빈칸이 든 부분입니다. 【?】 자리에 들어갈 가장 그럴듯한 말을 하나씩 적어 주세요.\n"
+        "- index에는 대괄호 안 번호를 그대로 적습니다. guess는 빈칸에 들어갈 말만 짧게 적습니다.\n"
+        "- confidence: 자료의 앞뒤 내용으로 거의 확실하면 high, 일반적인 전공 지식으로 추측했으면 mid, 근거가 약하면 low\n"
+        "- basis: 왜 그렇게 봤는지 한 문장. ⟦손글씨: …⟧는 학생이 손으로 쓴 부분입니다.\n"
+        f"- 이 과목 자료에 자주 나오는 낱말: {_hint_terms(dictionary)}\n\n"
+        f"자료 앞부분(참고):\n{(ft.text or '')[:1500]}\n\n빈칸:\n{numbered}"
     )
     row = _reserve(session, user, client, FEATURE_BLANKS, len(prompt) + 500, BLANKS_MAX_OUTPUT, limits)
     try:
@@ -584,11 +594,15 @@ def guess_blanks(session: Session, user: User, file: File, client: LlmClient, *,
             continue
         i = it.get("index")
         guess = str(it.get("guess") or "").strip()[:80]
+        confidence = it.get("confidence") if it.get("confidence") in ("high", "mid", "low") else "low"
         if isinstance(i, int) and 0 <= i < len(contexts) and guess:
-            guesses.append({"context": contexts[i], "guess": guess, "basis": str(it.get("basis") or "")[:200]})
+            guesses.append({"context": contexts[i], "guess": guess, "confidence": confidence,
+                            "basis": str(it.get("basis") or "")[:200]})
     ft = _text_row(session, file)
     ft.blank_guesses = guesses
     session.commit()
+    if not guesses:
+        logger.warning("빈칸 추측 결과가 비었습니다(빈칸 %d곳, 응답 항목 %d개)", len(contexts), len(items))
     return guesses
 
 

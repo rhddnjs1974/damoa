@@ -17,7 +17,7 @@ export type Processing = {
   text: string
   original_text: string | null
   corrections: { from: string; to: string; count: number }[]
-  blank_guesses: { context: string; guess: string; basis?: string }[]
+  blank_guesses: { context: string; guess: string; confidence?: 'high' | 'mid' | 'low'; basis?: string }[]
   blanks_found: number
   media_name: string | null
   media_seconds: number | null

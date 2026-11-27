@@ -22,6 +22,7 @@ import {
 import { isImageName, runHandwriting } from './runner.ts'
 
 const IMPORTANCE: Record<Highlight['importance'], string> = { high: '높음', mid: '중간', low: '낮음' }
+const CONF = { high: '높음', mid: '중간', low: '낮음' } as const
 
 // ⟦손글씨: …⟧, ⟦빈칸⟧, ⟦판독 불가⟧, "--- n쪽 ---"를 다르게 보인다(서버 docs/enrich.md '본문 표시')
 const MARK = /⟦손글씨: ([^⟧]*)⟧|⟦빈칸⟧|⟦판독 불가⟧/g
@@ -162,7 +163,7 @@ export function BlankGuesses({ p }: { p: Processing }) {
       <ul className="plain en-guesses">
         {p.blank_guesses.map((g, i) => (
           <li key={i}>
-            <span className="en-guess">{g.guess}</span> <span className="muted">{g.context.replace('【?】', '[ ? ]')}</span>
+            <span className="en-guess">{g.guess}</span>{g.confidence && <span className="muted"> (자신 {CONF[g.confidence]})</span>} <span className="muted">{g.context.replace('【?】', '[ ? ]')}</span>
             {g.basis && <span className="muted"> (근거: {g.basis})</span>}
           </li>
         ))}

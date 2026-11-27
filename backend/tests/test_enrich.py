@@ -173,7 +173,7 @@ def test_photo_is_pending_then_recognized_and_reverted(api: TestClient, fake: Fa
     assert len(logs) == 1 and logs[0].success  # 예약 행은 지워지고 실제 기록 하나
 
     # 빈칸 추측은 본문을 바꾸지 않는다
-    fake.reply = json.dumps({"items": [{"index": 0, "guess": "선입후출", "basis": "스택 설명"}]}, ensure_ascii=False)
+    fake.reply = json.dumps({"items": [{"index": 0, "guess": "선입후출", "confidence": "mid", "basis": "스택 설명"}]}, ensure_ascii=False)
     g = api.post(f"/api/files/{f['id']}/blanks").json()
     assert g["blank_guesses"][0]["guess"] == "선입후출" and "선입후출" not in g["text"]
 
