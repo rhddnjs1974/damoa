@@ -21,6 +21,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 __all__ = [
+    "GENERIC_CONCEPTS",
     "MIN_TERM_COUNT",
     "Correction",
     "bilingual_pairs",
@@ -49,6 +50,14 @@ _STOP_KO = set(
     여기 거기 이렇게 그렇게 저렇게 어떻게 무엇 뭔가 이런 그런 저런 어떤 모든 각각 경우 때문 정도 하나 두번 하면 있는 없는
     있다 없다 같은 같이 대한 대해 위해 통해 따라 관련 사용 방법 내용 부분 문제 정리 과제 수업 강의 교수님 학생 시간 생각
     사실 진짜 그냥 약간 일단 아마 한번 이번주 다음주 페이지 슬라이드 예를 예시 참고 확인 중요 시험 반드시 나온다""".split()
+)
+# 11/28: 어느 과목 자료에나 나오는 말이라 '연관 자료'의 겹치는 개념으로 쓰면 엉뚱한 자료를 잇는 낱말(스테이징·내 PC 확인에서
+# '구조'로 필기와 녹음이 이어짐). 교정 사전에는 남기고 개념에서만 뺀다
+GENERIC_CONCEPTS = set(
+    """구조 방법 정의 개념 설명 결과 과정 처음 마지막 기본 종류 특징 성질 원리 목적 이유 차이 비교 관계 형태 단계 순서
+    다음 이전 위치 부분 전체 경우 조건 상태 값을 사용 이용 구현 적용 처리 계산 표현 변환 연산 함수 변수 데이터 자료 정보 시스템
+    문제 풀이 답안 정답 보기 참고 요약 정리 학습 공부 주차 장 절 그림 표 식 예제 연습 실습 과제 보고서 발표 팀 프로젝트
+    정리하면 시간 공간""".split()
 )
 _STOP_EN = set(
     """the and for with that this from are was were has have had not but you your our they them their what when where which who
@@ -215,7 +224,7 @@ def concepts_of(text: str, doc_freq: Mapping[str, int], n_docs: int, *, pairs: M
     min_tf = 2 if sum(tf.values()) >= 80 else 1
     scored: list[tuple[float, str]] = []
     for term, n in tf.items():
-        if n < min_tf:
+        if n < min_tf or term in GENERIC_CONCEPTS:
             continue
         df = doc_freq.get(term, 0)
         idf = math.log((1 + n_docs) / (1 + df)) + 1.0

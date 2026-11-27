@@ -51,6 +51,7 @@ from app.domain.models import (
 from app.domain.enrich.terms import (
     bilingual_pairs,
     build_dictionary,
+    GENERIC_CONCEPTS,
     concepts_of,
     correct_text,
     tokenize,
@@ -797,7 +798,7 @@ def ensure_concepts(session: Session, user_id: uuid.UUID) -> tuple[dict[uuid.UUI
 def related_files(session: Session, user: User, file: File, *, limit: int = 6) -> list[Related]:
     """개념이 겹치는 다른 파일. 다른 과목·앞선 학기 자료에 가중치를 더 준다(지난 학기 자료를 꺼내 보는 것이 목적)."""
     concepts, concept_df, _ = ensure_concepts(session, user.id)
-    mine = set(concepts.get(file.id, []))
+    mine = {c for c in concepts.get(file.id, []) if c not in GENERIC_CONCEPTS}  # 11/28 전에 저장된 개념에도 흔한 말 거르기 적용
     if not mine:
         return []
     n = max(1, len(concepts))

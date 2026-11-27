@@ -309,3 +309,9 @@ def test_search_finds_other_form_of_same_concept(api: TestClient) -> None:
     res = api.get("/api/search", params={"q": "스택"}).json()
     ids = [h["id"] for h in res["results"]] if isinstance(res, dict) and "results" in res else [h["id"] for h in res]
     assert only_en["id"] in ids
+
+
+def test_generic_words_are_not_concepts() -> None:
+    doc = "구조 구조 구조 방법 방법 스택 스택 큐 큐 큐"
+    cs = concepts_of(doc, {}, 5)
+    assert "구조" not in cs and "방법" not in cs and "스택" in cs
