@@ -340,3 +340,9 @@ def test_enrich_quality_counts_cards_votes_and_cost(session: Session, user: User
     assert q["transcripts"] == 1
     assert q["highlights"]["ai"] == {"cards": 4, "agree": 2, "disagree": 1, "agree_rate": 0.667}
     assert q["ai"] == [{"feature": "enrich.highlights", "calls": 1, "cost_usd": 0.02, "unknown_cost_calls": 0}]
+
+
+def test_predicates_are_not_concepts() -> None:
+    doc = "스택 스택 큐 나옵니다 나옵니다 됩니다 됩니다 두세요 두세요 꺼낸다 꺼낸다 재귀 재귀"
+    cs = concepts_of(doc, {}, 5)
+    assert {"나옵니다", "됩니다", "두세요", "꺼낸다"}.isdisjoint(cs) and {"스택", "재귀"} <= set(cs)

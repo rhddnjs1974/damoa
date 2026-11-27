@@ -207,10 +207,10 @@ def test_running_twice_gives_same_rows_and_leaves_other_users_untouched(
     # 기대한 모양
     c = first.counts
     assert (c["terms"], c["courses"], c["similar_pairs"], c["artifacts"], c["projects"], c["profile_items"]) == (4, 12, 2, 5, 2, 3)
-    assert c["files"] == 8 + 15  # 내가 올린 필기 8개 + eClass 제출 파일 15개
+    assert c["files"] == 10 + 15  # 내가 올린 필기 8개 + 파일 처리 시연 2개(11/28, 전사본·손글씨 필기) + eClass 제출 파일 15개
     # 실물(local)은 앱과 같은 자리에 있다
     keys = session.scalars(sa.select(File.storage_key).where(File.user_id == demo.id, File.origin == FileOrigin.USER_UPLOAD)).all()
-    assert len(keys) == 8 and all(k and (tmp_path / "storage" / k).is_file() for k in keys)
+    assert len(keys) == 10 and all(k and (tmp_path / "storage" / k).is_file() for k in keys)
 
 
 def test_reset_removes_rehearsal_changes_but_keeps_ai_cost_records(session: Session, tmp_path: Path) -> None:
@@ -274,7 +274,7 @@ def test_dry_run_changes_nothing(session: Session, tmp_path: Path) -> None:
 def test_blob_mode_stores_text_without_originals(session: Session, tmp_path: Path) -> None:
     report = _seed(session, tmp_path, storage="none")
     uploads = session.scalars(sa.select(File).where(File.user_id == report.user_id, File.origin == FileOrigin.USER_UPLOAD)).all()
-    assert len(uploads) == 8 and all(f.storage_key is None for f in uploads)
+    assert len(uploads) == 10 and all(f.storage_key is None for f in uploads)
     assert not (tmp_path / "storage").exists()
     assert report.counts["similar_pairs"] == 2  # 본문만으로도 정리함 쌍이 생긴다
 
@@ -347,7 +347,7 @@ def test_dashboard_timeline_portfolio_similar_and_artifacts_are_not_empty(
         assert newer in ("다익스트라_정리_수정본.txt", "정규화_요약_최종.docx")
 
     uploads = client.get("/api/files").json()
-    assert len(uploads) == 8 and all(f["has_content"] for f in uploads)
+    assert len(uploads) == 10 and all(f["has_content"] for f in uploads)
     opened = client.get(f"/api/files/{uploads[0]['id']}/content")
     assert opened.status_code == 200 and len(opened.content) == uploads[0]["size_bytes"]
     preview = client.get(f"/api/files/{uploads[0]['id']}/preview").json()

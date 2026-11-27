@@ -99,6 +99,9 @@ BLANKS_MAX_OUTPUT = 4_000
 MAX_BLANKS = 30
 HINT_TERMS = 60  # 지시문에 넣는 과목 낱말 수(정한 값)
 DICT_SOURCE_CHARS = 400_000  # 과목 사전을 만들 때 읽는 본문 합계 상한(정한 값)
+# 개념 뽑기 규칙의 판(file_texts.concepts_method). 규칙을 바꾸면 올려서 저장된 개념을 다시 뽑게 한다
+# terms: 11/26 첫 판, terms2: 11/28 흔한 말·서술어 거르기
+CONCEPTS_VERSION = "terms2"
 
 # 본문 표시(화면이 이 꼴을 찾아 색을 다르게 보인다)
 HAND_OPEN, HAND_CLOSE = "⟦손글씨: ", "⟧"
@@ -784,9 +787,9 @@ def ensure_concepts(session: Session, user_id: uuid.UUID) -> tuple[dict[uuid.UUI
     changed = False
     out: dict[uuid.UUID, list[str]] = {}
     for f, ft in rows:
-        if ft.concepts is None:
+        if ft.concepts is None or ft.concepts_method != CONCEPTS_VERSION:  # 규칙이 바뀌면 다시 뽑는다
             ft.concepts = concepts_of(ft.text or "", doc_freq, n, pairs=pairs) if (ft.text or "").strip() else []
-            ft.concepts_method = "terms"
+            ft.concepts_method = CONCEPTS_VERSION
             changed = True
         out[f.id] = list(ft.concepts or [])
     if changed:

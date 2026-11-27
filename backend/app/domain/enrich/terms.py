@@ -57,7 +57,7 @@ GENERIC_CONCEPTS = set(
     """구조 방법 정의 개념 설명 결과 과정 처음 마지막 기본 종류 특징 성질 원리 목적 이유 차이 비교 관계 형태 단계 순서
     다음 이전 위치 부분 전체 경우 조건 상태 값을 사용 이용 구현 적용 처리 계산 표현 변환 연산 함수 변수 데이터 자료 정보 시스템
     문제 풀이 답안 정답 보기 참고 요약 정리 학습 공부 주차 장 절 그림 표 식 예제 연습 실습 과제 보고서 발표 팀 프로젝트
-    정리하면 시간 공간""".split()
+    정리하면 시간 공간 먼저 모두 직접 하나 손글씨 빈칸 판독 불가 그림""".split()
 )
 _STOP_EN = set(
     """the and for with that this from are was were has have had not but you your our they them their what when where which who
@@ -224,10 +224,19 @@ def concepts_of(text: str, doc_freq: Mapping[str, int], n_docs: int, *, pairs: M
     min_tf = 2 if sum(tf.values()) >= 80 else 1
     scored: list[tuple[float, str]] = []
     for term, n in tf.items():
-        if n < min_tf or term in GENERIC_CONCEPTS:
+        if n < min_tf or term in GENERIC_CONCEPTS or _is_predicate(term):
             continue
         df = doc_freq.get(term, 0)
         idf = math.log((1 + n_docs) / (1 + df)) + 1.0
         scored.append(((1 + math.log(n)) * idf, term))
     scored.sort(key=lambda x: (-x[0], x[1]))
     return [t for _, t in scored[:limit]]
+
+
+# 11/28 시연 데이터 확인에서 찾음: 전사본은 말투가 그대로라 '나옵니다·됩니다·두세요' 같은 서술어가 개념 상위를 채워
+# 정작 '스택'이 밀려났다. 형태소 분석 없이 흔한 서술어 끝만 보고 개념에서 뺀다(사전·교정에는 남김)
+_PREDICATE_ENDINGS = ("니다", "세요", "어요", "아요", "해요", "에요", "예요", "다", "죠", "네요", "게요", "는데", "지만", "면서")
+
+
+def _is_predicate(term: str) -> bool:
+    return not term[:1].isascii() and term.endswith(_PREDICATE_ENDINGS)

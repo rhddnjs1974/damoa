@@ -556,6 +556,106 @@ def _artifact_specs() -> list[dict[str, Any]]:
 # ===========================================================================
 
 
+# --- 11/28 파일 처리 단계 시연 데이터 ---------------------------------------------------------------------------------
+# 녹음 전사본 하나(알고리즘 11주차, 출제 암시 카드 4장)와 손글씨까지 읽은 필기 PDF 하나(지난 학기 자료구조 5주차).
+# 둘 다 스택·재귀·큐·깊이 우선 탐색이 겹쳐 '연관 자료'에서 서로 이어진다(지난 학기 자료 꺼내 보기 시연).
+# 모든 문장·시각·카드는 이 파일에 적은 가상의 값이다(실제 강의 녹음·실제 필기 아님).
+_TRANSCRIPT_LINES = (
+    (5, "오늘은 11주차로 그래프 탐색, 깊이 우선 탐색과 너비 우선 탐색을 하겠습니다."),
+    (48, "깊이 우선 탐색은 스탭을 쓰거나 재귀로 구현합니다. 지난 학기 자료구조에서 배운 스탭 그대로예요."),
+    (131, "너비 우선 탐색은 큐를 씁니다. 시작점에서 가까운 정점부터 차례로 방문합니다."),
+    (402, "이 부분은 시험에 반드시 나옵니다. 인접 리스트로 구현했을 때 시간 복잡도가 오 브이 플러스 이라는 것을 꼭 외워 두세요."),
+    (655, "방문 표시를 안 하면 사이클에서 무한히 돕니다. 이건 헷갈리기 쉬우니 주의하세요."),
+    (1210, "위상 정렬은 깊이 우선 탐색의 종료 순서를 거꾸로 쓰면 됩니다. 중요하니까 다시 한 번 기억해 두세요."),
+    (1980, "이중 연결 요소는 참고만 하시면 됩니다. 시험에는 안 나옵니다."),
+    (2650, "다음 시간에는 최단 경로, 다익스트라를 하겠습니다."),
+)
+_TRANSCRIPT_CARDS = (
+    # (줄 번호, 중요도, 고친 문장, 이유, 개념)
+    (3, "high", "인접 리스트로 구현한 깊이·너비 우선 탐색의 시간 복잡도는 O(V + E)다. 꼭 외워 두라고 했다.",
+     "교수님이 \"시험에 반드시 나옵니다\", \"꼭 외워 두세요\"라고 말했다.", "그래프 탐색 시간 복잡도"),
+    (4, "mid", "방문 표시를 하지 않으면 사이클에서 무한히 돈다. 헷갈리기 쉬우니 주의하라고 했다.",
+     "교수님이 \"헷갈리기 쉬우니 주의하세요\"라고 강조했다.", "방문 표시"),
+    (5, "high", "위상 정렬은 깊이 우선 탐색의 종료 순서를 거꾸로 쓴 것이다.",
+     "교수님이 \"중요하니까 다시 한 번 기억해 두세요\"라고 말했다.", "위상 정렬"),
+    (6, "low", "이중 연결 요소는 참고만 하면 되고 시험에는 나오지 않는다.",
+     "교수님이 \"참고만 하시면 됩니다\", \"시험에는 안 나옵니다\"라고 말했다.", "이중 연결 요소"),
+)
+_HANDWRITTEN_PAGES = (
+    "--- 1쪽 ---",
+    "5주차. 스택과 큐 (빈칸 채우기 강의안)",
+    "1. 스택은 (⟦손글씨: 후입선출 LIFO⟧) 구조이다. push와 pop은 모두 맨 위에서 일어난다.",
+    "2. push와 pop의 시간 복잡도: ⟦손글씨: O(1)⟧",
+    "3. 재귀 호출은 시스템 스택에 쌓인다. 깊이 우선 탐색을 재귀로 쓰면 스택을 직접 쓰지 않아도 된다.",
+    "4. 큐는 먼저 넣은 것을 먼저 꺼낸다 (FIFO). 너비 우선 탐색에 쓴다.",
+    "5. 원형 큐에서 배열 끝 다음은 (⟦빈칸⟧).",
+    "⟦손글씨: 시험! 스택 vs 큐 비교, 재귀와 스택 관계 꼭 외우기⟧",
+)
+
+
+def _seed_enrich(session: Session, user: User, courses: dict[str, Course], specs: dict[str, Any], now: datetime, *,
+                 storage: str, storage_dir: Path | None) -> None:
+    from app.domain.models import LectureHighlight
+    from app.domain.services.uploads import _write_blob
+    from app.integrations.extract import extract_text
+
+    def stored(name: str, data: bytes) -> tuple[str | None, str]:
+        sha = hashlib.sha256(data).hexdigest()
+        key = _storage_key(sha, name) if storage == "local" else None
+        if key and storage_dir is not None:
+            _write_blob(storage_dir, key, data)
+        return key, sha
+
+    # 녹음 전사본(브라우저 Whisper가 만드는 꼴: "[mm:ss] 문장"). 원본에는 전사 오타(스탭), 본문은 과목 사전으로 고친 뒤
+    def stamp(sec: int) -> str:
+        return f"{sec // 60:02d}:{sec % 60:02d}" if sec < 3600 else f"{sec // 3600}:{sec % 3600 // 60:02d}:{sec % 60:02d}"
+
+    raw = "\n".join(f"[{stamp(t)}] {s}" for t, s in _TRANSCRIPT_LINES)
+    fixed = raw.replace("스탭", "스택")
+    algo = courses["algo"]
+    term_spec = specs[next(c.term for c in COURSES if c.key == "algo") or CURRENT_TERM]
+    when = min(_kst(_week1_monday(term_spec) + timedelta(days=10 * 7 + 2), 18, 10), now - timedelta(days=2))
+    name = "11주차 그래프 탐색 강의 전사본.txt"
+    key, sha = stored(name, raw.encode("utf-8"))
+    tr = File(user_id=user.id, origin=FileOrigin.USER_UPLOAD, source=Source.MANUAL, filename=name, content_type="text/plain",
+              size_bytes=len(raw.encode("utf-8")), storage_key=key, sha256=sha, course_id=algo.id, term_id=algo.term_id,
+              week_no=11, modified_at=when, created_at=when, updated_at=when)
+    session.add(tr)
+    session.flush()
+    session.add(FileText(file_id=tr.id, method="text", text=fixed, char_count=len(fixed), truncated=False, original_text=raw,
+                         enrich_kind="transcript", enrich_status="done", enriched_at=when, enrich_model=SYNTHETIC_MODEL,
+                         corrections=[{"from": "스탭", "to": "스택", "count": 2}], media_name="11주차 강의.m4a",
+                         media_seconds=4512.0))
+    for i, (line, importance, corrected, reason, concept) in enumerate(_TRANSCRIPT_CARDS):
+        t, sentence = _TRANSCRIPT_LINES[line]
+        session.add(LectureHighlight(user_id=user.id, file_id=tr.id, position=line, start_sec=float(t), importance=importance,
+                                     quote=sentence.replace("스탭", "스택"), corrected=corrected, reason=reason, concept=concept,
+                                     cues=[], method="ai", verdict="agree" if i == 0 else None,
+                                     verdict_at=when + timedelta(days=1) if i == 0 else None, created_at=when))
+
+    # 손글씨까지 읽은 필기(빈칸 강의안 PDF에 손으로 채운 것). 원본 PDF의 글자층에는 인쇄 글자만 있다
+    ds = courses["ds"]
+    ds_term = specs[next(c.term for c in COURSES if c.key == "ds") or CURRENT_TERM]
+    printed = [p for p in _HANDWRITTEN_PAGES[1:] if "⟦손글씨" not in p or "(" in p]
+    printed = [p.split("⟦")[0].rstrip("( ") + ("( )" if "⟦" in p else "") for p in printed]
+    pname = "5주차_스택과큐_빈칸강의안_필기.pdf"
+    pdata = render(pname, "pdf", printed)
+    extracted = extract_text(pname, pdata)
+    key, sha = stored(pname, pdata)
+    pwhen = _kst(_week1_monday(ds_term) + timedelta(days=4 * 7 + 3), 22, 0)
+    hw = File(user_id=user.id, origin=FileOrigin.USER_UPLOAD, source=Source.MANUAL, filename=pname,
+              content_type="application/pdf", size_bytes=len(pdata), storage_key=key, sha256=sha, course_id=ds.id,
+              term_id=ds.term_id, week_no=5, modified_at=pwhen, created_at=pwhen, updated_at=pwhen)
+    session.add(hw)
+    session.flush()
+    text = "\n".join(_HANDWRITTEN_PAGES)
+    session.add(FileText(file_id=hw.id, method=extracted.method, text=text, char_count=len(text), truncated=False,
+                         original_text=extracted.text, enrich_kind="handwriting", enrich_status="done", enriched_at=pwhen,
+                         enrich_model=SYNTHETIC_MODEL, enrich_pages_done=1, enrich_pages_total=1,
+                         blank_guesses=[{"context": "5. 원형 큐에서 배열 끝 다음은 (【?】).", "guess": "배열의 처음(인덱스 0)",
+                                         "confidence": "mid", "basis": "원형 큐는 끝 다음 위치가 처음으로 돌아간다(시연 합성 예시)"}]))
+
+
 def _ids(session: Session, query: sa.Select) -> list[uuid.UUID]:
     return list(session.scalars(query).all())
 
@@ -611,6 +711,9 @@ def wipe_demo_data(session: Session, user_id: uuid.UUID) -> dict[str, int]:
         delete("submission_files", sa.delete(SubmissionFile).where(SubmissionFile.submission_id.in_(submission_ids)))
     if file_ids:
         delete("submission_files", sa.delete(SubmissionFile).where(SubmissionFile.file_id.in_(file_ids)))
+        from app.domain.models import LectureHighlight
+
+        delete("lecture_highlights", sa.delete(LectureHighlight).where(LectureHighlight.file_id.in_(file_ids)))
         delete("file_texts", sa.delete(FileText).where(FileText.file_id.in_(file_ids)))
         # 백업본·이전 버전 연결(같은 사용자 파일끼리)을 먼저 끊는다
         session.execute(sa.update(File).where(File.user_id == user_id).values(superseded_by_id=None)
@@ -975,6 +1078,9 @@ def run_seed(
         found = {(p.file_a_id, p.file_b_id) for p in session.scalars(sa.select(SimilarPair).where(SimilarPair.user_id == user.id))}
         if found != expected:
             raise SeedError(f"유사 파일 쌍이 예상과 다릅니다(예상 {len(expected)}쌍, 찾음 {len(found)}쌍)")
+
+        # ---- 11/28 파일 처리 단계 시연 데이터(LLM·Whisper 호출 없음, 결과 꼴 그대로 넣은 합성 값) ----
+        _seed_enrich(session, user, courses, specs, now, storage=storage, storage_dir=storage_dir if write_files else None)
 
         # ---- AI 산출물(LLM 호출 없음) ----
         for index, spec in enumerate(_artifact_specs()):
