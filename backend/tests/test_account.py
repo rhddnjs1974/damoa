@@ -161,13 +161,6 @@ def test_only_pilot_code_set_still_accepts_pilots(anon_client: TestClient, monke
     assert _signup(anon_client, "p1@example.com", PILOT_CODE).status_code == 201
 
 
-def test_pilot_cannot_save_an_eclass_token(client: TestClient, session: Session, user: User) -> None:
-    user.cohort = UserCohort.PILOT
-    session.commit()
-    res = client.put("/api/lms/token", json={"token": "abc"})
-    assert res.status_code == 403 and "파일럿" in res.json()["detail"]["message"]
-
-
 # --- 비밀번호 바꾸기 ---------------------------------------------------------------------
 
 

@@ -7,10 +7,8 @@ import { Link, useSearchParams } from 'react-router-dom'
 import DraftSwitch from '../drafts/DraftSwitch.tsx'
 import { useDraft } from '../drafts/drafts.ts'
 import {
-  getMe,
   getSyncState,
   getTimeline,
-  isPilot,
   startSync,
   type TimelineCourse,
   type TimelineEntry,
@@ -239,9 +237,6 @@ function TimelinePage() {
   // 좌우로 넘기기 시안은 늘 오래된 연도가 왼쪽이라 순서 단추를 쓰지 않는다
   const newestFirst = !side && params.get('order') !== 'old'
   const timeline = useQuery({ queryKey: ['timeline'], queryFn: getTimeline })
-  // 앱 맨 위가 이미 읽어 둔 내 정보(같은 키). 파일럿 참가자는 eClass를 연결하지 않아(토큰 저장 403) 토큰·동기화 안내를 보이지 않는다
-  const me = useQuery({ queryKey: ['me'], queryFn: getMe, retry: false })
-  const pilot = me.data ? isPilot(me.data) : false
 
   // 주소의 다른 값(?view=credit 등)은 그대로 두고 하나만 바꾼다
   const setParam = (key: string, value: string | null) => {
@@ -259,14 +254,7 @@ function TimelinePage() {
   } else if (timeline.error) {
     body = <p className="status status-error">타임라인을 불러오지 못했습니다. {timeline.error.message}</p>
   } else if (timeline.data.course_count === 0) {
-    body = pilot ? (
-      <p className="placeholder">
-        eClass 연결 없이 쓰는 참가자라 학기 타임라인에 나올 과목이 없습니다. 자료는 홈에서 직접 올리거나{' '}
-        <Link to="/local">PC 로컬 폴더</Link>에서 골라 올려 주세요.
-      </p>
-    ) : (
-      <p className="placeholder">아직 가져온 과목이 없습니다. 설정에서 eClass 토큰을 넣고 동기화해 주세요.</p>
-    )
+    body = <p className="placeholder">아직 가져온 과목이 없습니다. 설정에서 eClass 토큰을 넣고 동기화해 주세요.</p>
   } else {
     const t = timeline.data
     const groups = byYear(orderEntries(t.entries, newestFirst))
@@ -310,7 +298,7 @@ function TimelinePage() {
     )
     body = (
       <>
-        {t.needs_full_sync && !pilot && <FullSyncNotice />}
+        {t.needs_full_sync && <FullSyncNotice />}
         {side ? <SideRail count={groups.length}>{years}</SideRail> : <ol className="tl">{years}</ol>}
       </>
     )

@@ -9,7 +9,7 @@
 - DELETE /api/lms/token     저장한 토큰 지우기
 
 11/20 6번 묶음: 가입은 개인정보 처리 안내 동의(privacy_agreed)가 있어야 받는다. SIGNUP_CODE면 팀원, PILOT_SIGNUP_CODE면
-파일럿 참가자(cohort=pilot). 파일럿 참가자는 eClass 토큰을 넣지 않는다(외부 참가자는 eClass 연결 없이 참여, Instructure 정책).
+파일럿 참가자(cohort=pilot). 11/28 회의 결정으로 파일럿 참가자도 팀원처럼 eClass 토큰을 넣는다(처음 11/20 결정 13은 연결 없이 참여였음).
 /api/auth/me는 privacy_required(지금 판 안내에 아직 동의하지 않음. 시연·시험 계정은 늘 false)를 준다. 비밀번호·탈퇴 등은
 app/api/account.py.
 
@@ -312,8 +312,7 @@ def save_token(
 ) -> LmsOut:
     """토큰이 실제로 되는지 eClass에 한 번 물어본 뒤 저장한다(틀린 토큰을 저장하지 않게)."""
     _, connection = lms
-    if lms[0].cohort == UserCohort.PILOT:  # 11/20 6번 묶음: 외부 참가자는 eClass 연결 없이 참여(Instructure 정책)
-        raise _bad("파일럿 참가자는 eClass를 연결하지 않고 씁니다", status.HTTP_403_FORBIDDEN)
+    # 11/28 팀 회의 결정: 파일럿 참가자도 eClass를 연결한다(11/20 결정 13을 바꿈. 파일럿 데이터는 토큰 포함 12/31에 지움)
     token = body.token.strip()
     if not token or any(c.isspace() for c in token):
         raise _bad("토큰에 공백이 들어 있습니다. eClass에서 복사한 값을 그대로 넣어 주세요")

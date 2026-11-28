@@ -4,8 +4,7 @@ import { deleteLmsToken, getSyncState, saveLmsToken, type Me } from '../api/clie
 import SyncPanel from '../components/SyncPanel.tsx'
 import { AnalyticsCard } from '../components/AnalyticsConsent.tsx'
 import StorageCard from '../components/StorageCard.tsx'
-import { AdminResetCard, DeleteAccountCard, EclassDataCard, PasswordCard, PilotEclassNote } from '../components/AccountCards.tsx' // 11/20 6번 묶음
-import { isPilot } from '../api/client.ts'
+import { AdminResetCard, DeleteAccountCard, EclassDataCard, PasswordCard } from '../components/AccountCards.tsx' // 11/20 6번 묶음
 import SyncVerifyCard from '../components/SyncVerifyCard.tsx' // 11/20 6번 묶음: M1 사람 확인(팀원만)
 import PricePlans from '../components/PricePlans.tsx' // 11/20 6번 묶음: 요금 안내 시안(결제 없음)
 import SearchTaskEntry from '../components/SearchTaskEntry.tsx'
@@ -102,15 +101,15 @@ function SettingsPage({ me }: { me: Me }) {
           {me.display_name} · {me.email}
         </p>
       </div>
-      {isPilot(me) ? <PilotEclassNote /> : <TokenCard me={me} />}
-      {/* 파일럿 참가자는 eClass를 연결하지 않으므로(토큰 저장 403) 동기화 칸과 '토큰을 먼저 넣어 주세요' 안내를 보이지 않는다 */}
-      {!isPilot(me) && <SyncPanel />}
+      {/* 11/28 회의 결정: 파일럿 참가자도 eClass를 연결한다 */}
+      <TokenCard me={me} />
+      <SyncPanel />
       <SyncVerifyCard />
       <StorageCard />
       <AnalyticsCard me={me} />
       {/* 11/20 6번 묶음: 계정 관리(비밀번호, eClass 데이터만 지우기, 탈퇴), 관리자만 재설정 코드 */}
       <PasswordCard />
-      <EclassDataCard me={me} />
+      <EclassDataCard />
       <DeleteAccountCard />
       {me.is_admin && <AdminResetCard />}
       <PricePlans where="settings" />

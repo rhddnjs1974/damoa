@@ -238,6 +238,18 @@ class ProbeAdapter:
         return LmsUser("1", "합성")
 
 
+def test_pilot_can_save_an_eclass_token(client: TestClient, session: Session) -> None:
+    """11/28 회의 결정: 파일럿 참가자도 eClass를 연결한다(11/20~11/28에는 403이었음)."""
+    from app.domain.models import UserCohort
+
+    user = session.scalars(sa.select(User)).one()
+    user.cohort = UserCohort.PILOT
+    session.commit()
+    fastapi_app.dependency_overrides[get_adapter_factory] = lambda: (lambda connection: ProbeAdapter(LmsUser("1", "합성")))
+    res = client.put("/api/lms/token", json={"token": "canvas-token-abc"})
+    assert res.status_code == 200 and res.json()["token_saved"] is True
+
+
 @pytest.mark.parametrize(
     ("result", "code"),
     [(LmsUser("1", "합성"), 200), (LmsAuthError("401"), 400), (LmsError("timeout"), 502)],

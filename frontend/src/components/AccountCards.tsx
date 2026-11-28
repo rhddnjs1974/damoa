@@ -8,27 +8,14 @@ import {
   deleteEclassData,
   DELETE_CONFIRM_TEXT,
   getEclassData,
-  isPilot,
   issueResetCode,
   type EclassData,
-  type Me,
   type ResetCode,
 } from '../api/client.ts'
 
 // 설정 화면의 계정 관리 카드(11/20 6번 묶음, 후보 5). 서버: backend/app/api/account.py
 
 // 파일럿 참가자는 eClass를 연결하지 않는다(외부 참가자, Instructure 정책). 토큰 카드 자리에 보인다
-export function PilotEclassNote() {
-  return (
-    <section className="card">
-      <h2>내 eClass 연결</h2>
-      <p className="muted">
-        파일럿 참가자는 eClass를 연결하지 않고 씁니다. 자료는 직접 올리거나 <Link to="/local">PC 로컬 폴더</Link>에서 골라 올려 주세요.
-      </p>
-    </section>
-  )
-}
-
 export function PasswordCard() {
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
@@ -105,7 +92,7 @@ function eclassSummary(d: EclassData): string {
   ].join(', ')
 }
 
-export function EclassDataCard({ me }: { me: Me }) {
+export function EclassDataCard() {
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const counts = useQuery({ queryKey: ['eclass-data'], queryFn: getEclassData, enabled: open })
@@ -117,7 +104,6 @@ export function EclassDataCard({ me }: { me: Me }) {
       void queryClient.invalidateQueries()
     },
   })
-  if (isPilot(me)) return null
   const d = counts.data
   return (
     <section className="card" aria-labelledby="eclass-data-title">
