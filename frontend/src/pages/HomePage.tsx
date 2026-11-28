@@ -19,6 +19,7 @@ import {
 } from '../api/client.ts'
 import ExpiryAlerts from '../components/ExpiryAlerts.tsx'
 import UploadDrop from '../components/UploadDrop.tsx'
+import GroupSuggestions from '../components/GroupSuggestions.tsx' // 11/28 분류 안 된 파일 묶음 → 새 프로젝트 제안
 import Icon from '../components/Icon.tsx'
 import { colorOf, courseColors, dday, isoDate, kstDate, monthRange, pad, shortDate, shortName } from '../ui/format.ts'
 import { useUpload } from '../upload/state.ts'
@@ -1136,6 +1137,7 @@ function HomePage({ me }: { me: Me }) {
       {thisMonth.error && <p className="status status-error">{thisMonth.error.message}</p>}
       {remove.error && <p className="status status-error">{remove.error.message}</p>}
       <UploadDrop />
+      <GroupSuggestions />
       {todayDraft && <HomeToday />}
       <HomeExpiry />
       <div className="home-top">

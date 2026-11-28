@@ -6784,3 +6784,89 @@ p.study-hint {
 .pjb-bar .tabs button {
   white-space: nowrap;
 }
+
+/* 11/28 분류 안 된 파일 묶음 '새 프로젝트로 만들까요?' 제안(components/GroupSuggestions.tsx). 홈 자료 올리기 막대 아래 */
+.group-suggest-title {
+  font-size: 1rem;
+  margin: 0 0 4px;
+}
+
+.group-suggest-lead {
+  margin: 0 0 8px;
+  font-size: 0.875rem;
+}
+
+.group-suggest-item {
+  border-top: 1px solid var(--border);
+  padding: 12px 0 4px;
+}
+
+.group-suggest-reason {
+  margin: 0 0 8px;
+}
+
+.group-suggest-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.group-suggest-name input {
+  min-width: 12rem;
+  flex: 0 1 18rem;
+}
+
+.group-suggest-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.group-suggest-chip {
+  font-size: 0.8125rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.group-suggest-chip[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-strong);
+}
+
+.group-suggest-files {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+
+.group-suggest-files li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.group-suggest-file {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.group-suggest-file .muted {
+  font-size: 0.8125rem;
+}
+
+.group-suggest-out .group-suggest-file a {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.group-suggest-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}

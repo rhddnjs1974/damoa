@@ -70,3 +70,7 @@ api_router.include_router(verification.router)
 from app.api import classify_ai  # noqa: E402
 
 api_router.include_router(classify_ai.router)
+# 11/28 팀 회의: 분류 안 된 파일 묶음을 '새 프로젝트로 만들까요?' 제안. 끝에 덧붙인다
+from app.api import group_suggest  # noqa: E402
+
+api_router.include_router(group_suggest.router)

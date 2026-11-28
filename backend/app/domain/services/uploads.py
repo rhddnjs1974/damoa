@@ -69,6 +69,7 @@ __all__ = [
     "Placement",
     "UploadInput",
     "UploadResult",
+    "apply_correction",
     "confirm_file",
     "correct_file",
     "ensure_local_blob",
@@ -525,6 +526,21 @@ def correct_file(
     과목만 정하고 주차를 비워 보내면, 그 과목 학기에서 이 날짜가 몇 주차인지로 주차를 채운다(학기 기간 밖이면 주차 미정).
     과목을 못 찾아 판단 창에서 과목만 고른 경우에도 놓은 날짜의 주차가 들어가게 한다(검토에서 찾음). 다른 파일에는 쓰지 않는다.
     """
+    event = apply_correction(session, user, file, course_id, week_no, drop_date=drop_date)
+    session.commit()
+    return event
+
+
+def apply_correction(
+    session: Session,
+    user: User,
+    file: File,
+    course_id: uuid.UUID | None,
+    week_no: int | None,
+    drop_date: date | None = None,
+) -> ClassificationEvent | None:
+    """correct_file과 같되 commit하지 않는다. 여러 파일을 한 트랜잭션으로 옮길 때 쓴다
+    (분류 안 된 파일 묶음으로 새 프로젝트 만들기, services/group_suggest.py). commit은 부른 쪽이 한다."""
     if file.user_id != user.id:
         raise ValueError("다른 사용자의 파일입니다")
     _check_week(week_no)
@@ -548,7 +564,7 @@ def correct_file(
             course = session.get(Course, course_id)
             file.term_id = course.term_id if course is not None else None
         release_item_if_moved(session, file)
-        session.commit()
+        session.flush()
         return None
     decide_classification(session, event, final_course_id=course_id, final_week=week_no)
     if event.method == ClassificationMethod.AI:  # AI 제안을 정함: 그 앞의 규칙 분류 기록도 같은 값으로(classify_ai.py)
@@ -558,7 +574,7 @@ def correct_file(
     if course_id is None:
         file.term_id = None
     release_item_if_moved(session, file)
-    session.commit()
+    session.flush()
     return event
 
 

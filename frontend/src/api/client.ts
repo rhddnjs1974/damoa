@@ -1769,3 +1769,46 @@ export type PricingMetric = {
 export function getPricingMetric(days: 7 | 30 | 90, scope: FeedbackScope): Promise<PricingMetric> {
   return fetchJson(`/api/metrics/pricing?days=${days}&scope=${scope}`)
 }
+
+// ---------------------------------------------------------------------------
+// 11/28 팀 회의: 분류 안 된 파일 묶음 '새 프로젝트로 만들까요?' 제안(backend/app/api/group_suggest.py)
+// 묶음 계산은 서버가 자체 규칙으로 한다(AI 안 씀). '이 제안 숨기기'는 브라우저에만 저장한다(components/GroupSuggestions.tsx)
+// ---------------------------------------------------------------------------
+
+export type GroupSuggestionFile = {
+  id: string
+  filename: string
+  created_at: string
+  modified_at: string | null
+  why: string
+}
+
+export type GroupSuggestion = {
+  key: string
+  basis: 'name' | 'concepts' | 'session'
+  reason: string
+  names: string[]
+  files: GroupSuggestionFile[]
+}
+
+export type GroupSuggestions = {
+  groups: GroupSuggestion[]
+  pool: number
+  elapsed_ms: number
+  min_files: number
+  concepts: 'ready' | 'filled' | 'skipped'
+}
+
+export function getGroupSuggestions(): Promise<GroupSuggestions> {
+  return fetchJson('/api/group-suggestions')
+}
+
+export type GroupProjectCreated = { project_id: string; course_id: string; title: string; moved: number }
+
+export function createGroupProject(input: { title: string; file_ids: string[]; removed_count?: number }): Promise<GroupProjectCreated> {
+  return fetchJson('/api/group-suggestions/project', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+}
