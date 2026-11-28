@@ -7081,3 +7081,13 @@ button.nav-add {
   margin: 0;
   padding-left: 20px;
 }
+
+/* 11/29 다듬기: 정리된 폴더 올리기 확인 단계에서 폴더가 많아도 '넣기' 단추가 창 아래에 늘 보이게 */
+.sf-dialog .sf-confirm > .fb-actions {
+  position: sticky;
+  bottom: -16px;
+  margin: 0 -16px -16px;
+  padding: 10px 16px 16px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}

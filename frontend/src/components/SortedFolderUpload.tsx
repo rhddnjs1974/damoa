@@ -49,7 +49,7 @@ function filteredCount(c: Collected): number {
 function weekNote(row: FolderRow, choice: string, useWeeks: boolean, isProject: boolean): string {
   if (choice === AUTO) return '자동 분류가 과목과 주차를 찾고, 판단 창에서 한 장씩 확인합니다'
   if (choice === UNSORTED) return "과목 없이 넣습니다. 나중에 '분류 안 된 파일 정리하기'에서 과목을 고를 수 있습니다"
-  if (isProject) return '프로젝트 과목이라 주차 없이 넣습니다'
+  if (isProject) return '프로젝트·모음이라 주차 없이 넣습니다'
   if (!useWeeks || row.weeks.length === 0) return '주차는 파일 이름·날짜로 찾습니다'
   const rest = row.unweeked > 0 ? `, 주차 폴더 밖 ${row.unweeked}개는 파일 이름·날짜로 찾습니다` : ''
   return `주차 폴더대로 ${weekLabel(row.weeks)}에 넣습니다${rest}`
@@ -147,7 +147,11 @@ function SortedFolderDialog({ onClose }: { onClose: () => void }) {
   const folderInput = useRef<HTMLInputElement>(null)
   const { busy, progress, sendSorted, setPanelOpen } = useUpload()
   const terms = useQuery({ queryKey: ['terms'], queryFn: getTerms })
-  const projectIds = useMemo(() => new Set((terms.data?.projects ?? []).map((p) => p.id)), [terms.data])
+  // 주차 없이 넣는 자리: 프로젝트 과목과 모음(11/29)
+  const projectIds = useMemo(
+    () => new Set([...(terms.data?.projects ?? []).map((p) => p.id), ...(terms.data?.collections ?? []).map((c) => c.id)]),
+    [terms.data],
+  )
   const [phase, setPhase] = useState<Phase>({ step: 'pick' })
   const [choices, setChoices] = useState<Record<string, string>>({})
   const [useWeeks, setUseWeeks] = useState(true)

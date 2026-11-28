@@ -374,3 +374,10 @@ def test_folder_matches_a_collection(api: TestClient, courses: dict[str, Course]
     res = api.post("/api/files/folder-match", json={"folders": ["정리/정보처리기사/3주차"]})
     assert res.status_code == 200, res.text
     assert cid in res.text
+
+
+def test_reason_particle_follows_final_consonant() -> None:
+    """11/29 '과(와)' 대신 받침에 맞는 조사."""
+    from app.domain.services.folder_match import _with
+
+    assert _with("데이터베이스시스템") == "과" and _with("정보처리기사") == "와" and _with("Data") == "와" and _with("OS") == "과"

@@ -269,12 +269,20 @@ def _settle(hits: list[CourseRef], hint: TermHint | None, reason: str) -> _Found
     return _Found(NONE, None, f"이름은 같지만 학기 폴더({hint.name})와 과목 학기가 다릅니다", tuple(hits), named=True)
 
 
+def _with(word: str) -> str:
+    """받침에 따라 '과'·'와'(11/29: '과(와)' 대신). 한글이 아니면 끝 글자가 모음 글자일 때 '와'."""
+    last = word.strip()[-1:] if word.strip() else ""
+    if "가" <= last <= "힣":
+        return "과" if (ord(last) - 0xAC00) % 28 else "와"
+    return "와" if last.lower() in "aeiouy" else "과"
+
+
 def _match(name: str, hint: TermHint | None, courses: Sequence[CourseRef]) -> _Found:
     ek, lk = exact_key(name), loose_key(name)
     if len(ek) >= MIN_KEY:
         exact = [c for c in courses if exact_key(c.name) == ek]
         if exact:
-            return _settle(exact, hint, f"폴더 이름 '{name}'과(와) 과목 이름이 같음")
+            return _settle(exact, hint, f"폴더 이름 '{name}'{_with(name)} 과목 이름이 같음")
     if len(lk) >= MIN_KEY:
         loose = [c for c in courses if loose_key(c.name) == lk]
         if loose:
