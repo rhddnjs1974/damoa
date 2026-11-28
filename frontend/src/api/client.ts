@@ -1769,3 +1769,28 @@ export type PricingMetric = {
 export function getPricingMetric(days: 7 | 30 | 90, scope: FeedbackScope): Promise<PricingMetric> {
   return fetchJson(`/api/metrics/pricing?days=${days}&scope=${scope}`)
 }
+
+// ---- 외부 AI에 넣을 자료 글 내보내기(11/28 팀 회의, docs/text-export.md). 서버에 새 데이터를 만들지 않음 -----------------
+
+export type TextExport = {
+  markdown: string
+  part: number // 1부터
+  parts: number // 전체 부 수(부마다 part_chars자까지)
+  files: number // 내보낸 파일 수(글 없는 파일 포함)
+  with_text: number
+  omitted: number // 부 수 상한 때문에 전부 또는 뒷부분을 넣지 못한 파일 수
+  ignored: number // 고른 파일 중 이 과목에 없어(지움·옛 판) 뺀 수
+  chars: number
+  part_chars: number
+  scope: 'course' | 'selected'
+  title: string
+}
+
+// fileIds가 없으면 과목 전체, 있으면 고른 파일만
+export function exportCourseText(courseId: string, input: { fileIds?: string[]; part?: number } = {}): Promise<TextExport> {
+  return fetchJson(`/api/courses/${courseId}/text-export`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ file_ids: input.fileIds ?? null, part: input.part ?? 1 }),
+  })
+}
