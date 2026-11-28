@@ -38,7 +38,19 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from app.domain.enrich.terms import GENERIC_CONCEPTS, normalize_term
-from app.domain.models import Course, File, FileOrigin, FileText, Project, ProjectKind, ProjectScope, User
+from app.domain.models import (
+    CollectionType,
+    Course,
+    CourseKind,
+    File,
+    FileOrigin,
+    FileText,
+    Project,
+    ProjectKind,
+    ProjectScope,
+    Source,
+    User,
+)
 from app.domain.models.projects import new_project_course
 from app.domain.services.metrics import log_event
 from app.domain.services.portfolio import TEMPLATES, clean_sections
@@ -376,6 +388,9 @@ def _describe(cand: _Candidate, members: set[int], items: Sequence[_Item], name_
         word = shown[main_names[0]]
         name_part = f"파일 이름에 '{word}'{_josa(word, '이', '가')} 공통{cover(name_count[main_names[0]])}"
     concept_part = ""
+    # 11/29 이름 근거로 이미 적은 낱말은 개념에서 다시 적지 않는다('캡스톤'이 공통, 개념 캡스톤이 공통)
+    shown_words = {normalize_term(shown[t]) for t in main_names}
+    main_concepts = [c for c in main_concepts if normalize_term(c) not in shown_words]
     if main_concepts:
         words = "·".join(main_concepts)
         k = min(concept_count[c] for c in main_concepts)
@@ -437,19 +452,7 @@ def create_group_project(
     removed_count: int | None = None,
 ) -> tuple[Project, int]:
     """프로젝트 과목을 만들고 파일을 옮긴다. 한 번만 commit한다(중간에 실패하면 아무것도 남지 않음). (프로젝트, 옮긴 수)."""
-    clean = (title or "").strip()
-    if not clean:
-        raise GroupProjectError("프로젝트 이름을 적어 주세요")
-    ids = list(dict.fromkeys(file_ids))
-    if not ids:
-        raise GroupProjectError("옮길 파일을 하나 이상 남겨 주세요")
-    if len(ids) > MAX_CREATE_FILES:
-        raise GroupProjectError(f"한 번에 {MAX_CREATE_FILES}개까지 옮길 수 있습니다")
-    files = list(session.scalars(sa.select(File).where(File.id.in_(ids), File.user_id == user.id)).all())
-    if len(files) != len(ids):
-        raise GroupProjectError("파일을 찾을 수 없습니다", 404)  # 남의 파일인지 없는 파일인지 알리지 않는다
-    if any(f.course_id is not None or f.superseded_by_id is not None or f.origin != FileOrigin.USER_UPLOAD for f in files):
-        raise GroupProjectError("이미 과목에 들어갔거나 옮길 수 없는 파일이 있습니다. 화면을 새로 고친 뒤 다시 해 주세요", 409)
+    clean, ids, files = _check_create(session, user, title, file_ids, "프로젝트")
 
     kind = kind or ProjectKind.TEAM_PROJECT
     template = next(t for t in TEMPLATES.values() if t.kind == kind)
@@ -470,3 +473,60 @@ def create_group_project(
         session.rollback()
         raise
     return project, len(ids)
+
+
+def _check_create(
+    session: Session, user: User, title: str, file_ids: Sequence[uuid.UUID], what: str
+) -> tuple[str, list[uuid.UUID], list[File]]:
+    """만들기 요청 검사(프로젝트·모음 같게). (다듬은 이름, 겹침 없앤 id, 파일)."""
+    clean = " ".join((title or "").split())
+    if not clean:
+        raise GroupProjectError(f"{what} 이름을 적어 주세요")
+    ids = list(dict.fromkeys(file_ids))
+    if not ids:
+        raise GroupProjectError("옮길 파일을 하나 이상 남겨 주세요")
+    if len(ids) > MAX_CREATE_FILES:
+        raise GroupProjectError(f"한 번에 {MAX_CREATE_FILES}개까지 옮길 수 있습니다")
+    files = list(session.scalars(sa.select(File).where(File.id.in_(ids), File.user_id == user.id)).all())
+    if len(files) != len(ids):
+        raise GroupProjectError("파일을 찾을 수 없습니다", 404)  # 남의 파일인지 없는 파일인지 알리지 않는다
+    if any(f.course_id is not None or f.superseded_by_id is not None or f.origin != FileOrigin.USER_UPLOAD for f in files):
+        raise GroupProjectError("이미 과목에 들어갔거나 옮길 수 없는 파일이 있습니다. 화면을 새로 고친 뒤 다시 해 주세요", 409)
+    return clean, ids, files
+
+
+def create_group_collection(
+    session: Session,
+    user: User,
+    title: str,
+    file_ids: Sequence[uuid.UUID],
+    *,
+    collection_type: CollectionType = CollectionType.OTHER,
+    removed_count: int | None = None,
+) -> tuple[Course, int]:
+    """11/29 묶음으로 모음을 만들고 파일을 옮긴다(회의 '프로젝트로 만들지 않은 분류'). 프로젝트 만들기와 같은 검사·기록,
+    한 번만 commit. 같은 이름의 모음이 이미 있으면 400(모음 API와 같은 규칙). (모음 과목, 옮긴 수)."""
+    clean, ids, files = _check_create(session, user, title, file_ids, "모음")
+    same = session.scalar(
+        sa.select(Course.id).where(
+            Course.user_id == user.id, Course.kind == CourseKind.COLLECTION, sa.func.lower(Course.name) == clean.lower()
+        ).limit(1)
+    )
+    if same is not None:
+        raise GroupProjectError("같은 이름의 모음이 이미 있습니다. 다른 이름을 적어 주세요")
+    try:
+        course = Course(user_id=user.id, source=Source.MANUAL, kind=CourseKind.COLLECTION,
+                        collection_type=collection_type, name=clean[:255])
+        session.add(course)
+        session.flush()
+        by_id = {f.id: f for f in files}
+        for fid in ids:
+            apply_correction(session, user, by_id[fid], course.id, None)
+        log_event(session, "classify.group_collection_created", user_id=user.id, props={
+            "files": len(ids), "removed": max(0, int(removed_count or 0)), "type": str(collection_type),
+        })
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return course, len(ids)

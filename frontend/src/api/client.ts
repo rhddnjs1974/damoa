@@ -1851,6 +1851,17 @@ export function getGroupSuggestions(): Promise<GroupSuggestions> {
 
 export type GroupProjectCreated = { project_id: string; course_id: string; title: string; moved: number }
 
+// 11/29 묶음으로 모음 만들기(프로젝트로 만들지 않는 분류)
+export type GroupCollectionCreated = { course_id: string; title: string; moved: number }
+export function createGroupCollection(input: {
+  title: string
+  file_ids: string[]
+  type: CollectionType
+  removed_count?: number
+}): Promise<GroupCollectionCreated> {
+  return fetchJson('/api/group-suggestions/collection', jsonInit('POST', input))
+}
+
 export function createGroupProject(input: { title: string; file_ids: string[]; removed_count?: number }): Promise<GroupProjectCreated> {
   return fetchJson('/api/group-suggestions/project', {
     method: 'POST',

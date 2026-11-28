@@ -1194,7 +1194,7 @@ function ProjectCourseView({
           <Link to="/projects">프로젝트</Link> / <span>{scope}</span>
         </nav>
         <h1>
-          {c.name} <SourceBadge kind="user" />
+          {c.name} <SourceBadge kind="made" />
         </h1>
         <div className="course-head-meta">
           <span className="pill">{scope}</span>
@@ -1264,7 +1264,7 @@ function CollectionCourseView({
           <span>모음</span> / <span>{label}</span>
         </nav>
         <h1>
-          {c.name} <SourceBadge kind="user" />
+          {c.name} <SourceBadge kind="made" />
         </h1>
         <div className="course-head-meta">
           <span className="pill">{label}</span>

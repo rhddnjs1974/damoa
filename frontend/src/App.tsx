@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { getMe, getSimilar, getSyncState, logout, startSync, syncProgressText, type Me } from './api/client.ts'
-import { SCOPE_LABEL, getProjects, type ProjectScope } from './api/client.ts' // 11/26 사이드바 '프로젝트' 묶음
+import { SCOPE_LABEL, getProjects, getTerms, type ProjectScope } from './api/client.ts' // 11/26 사이드바 '프로젝트' 묶음
 import AuthPage from './pages/AuthPage.tsx'
 import CourseDetailPage from './pages/CourseDetailPage.tsx'
 import HomePage from './pages/HomePage.tsx'
@@ -164,7 +164,11 @@ function Sidebar({ me, open, onClose }: { me: Me; open: boolean; onClose: () => 
   // 11/28: 프로젝트 과목 화면도 주소가 /courses/...라 '학기 타임라인'이 선택된 것처럼 보였다. 프로젝트면 켜지 않는다
   const location = useLocation()
   const projectList = useQuery({ queryKey: ['projects'], queryFn: getProjects, staleTime: 60_000 })
-  const onProject = (projectList.data ?? []).some((p) => location.pathname === `/courses/${p.course_id}`)
+  // 11/29 모음 화면도 같다
+  const navTerms = useQuery({ queryKey: ['terms'], queryFn: getTerms, staleTime: 60_000 })
+  const onProject =
+    (projectList.data ?? []).some((p) => location.pathname === `/courses/${p.course_id}`) ||
+    (navTerms.data?.collections ?? []).some((c) => location.pathname === `/courses/${c.id}`)
   const navClass = (to: string) => ({ isActive }: { isActive: boolean }) =>
     `nav-link${isActive && !(to === '/courses' && onProject) ? ' active' : ''}`
   return (

@@ -17,8 +17,9 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.db import get_session
-from app.domain.models import ProjectKind, ProjectScope, User
+from app.domain.models import CollectionType, ProjectKind, ProjectScope, User
 from app.domain.services.group_suggest import (
+    create_group_collection,
     MAX_CREATE_FILES,
     MIN_GROUP_FILES,
     GroupProjectError,
@@ -94,3 +95,30 @@ def create_from_group(
     except GroupProjectError as exc:
         raise HTTPException(status_code=exc.status, detail={"message": str(exc)}) from None
     return GroupProjectOut(project_id=project.id, course_id=project.course_id, title=project.title, moved=moved)
+
+
+class GroupCollectionIn(BaseModel):
+    """11/29 묶음으로 모음 만들기(프로젝트로 만들지 않는 분류)."""
+
+    title: str = Field(min_length=1, max_length=255)
+    file_ids: list[uuid.UUID] = Field(min_length=1, max_length=MAX_CREATE_FILES)
+    type: CollectionType = CollectionType.OTHER
+    removed_count: int | None = Field(default=None, ge=0, le=10_000)
+
+
+class GroupCollectionOut(BaseModel):
+    course_id: uuid.UUID
+    title: str
+    moved: int
+
+
+@router.post("/group-suggestions/collection", response_model=GroupCollectionOut, status_code=status.HTTP_201_CREATED)
+def create_collection_from_group(
+    body: GroupCollectionIn, session: Session = Depends(get_session), user: User = Depends(get_current_user)
+) -> GroupCollectionOut:
+    try:
+        course, moved = create_group_collection(session, user, body.title, body.file_ids, collection_type=body.type,
+                                                removed_count=body.removed_count)
+    except GroupProjectError as exc:
+        raise HTTPException(status_code=exc.status, detail={"message": str(exc)}) from None
+    return GroupCollectionOut(course_id=course.id, title=course.name, moved=moved)

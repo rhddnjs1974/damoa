@@ -6846,37 +6846,121 @@ button.nav-add {
   margin: 4px 0;
 }
 
-/* 11/28 분류 안 된 파일 묶음 '새 프로젝트로 만들까요?' 제안(components/GroupSuggestions.tsx). 홈 자료 올리기 막대 아래 */
-.group-suggest-title {
-  font-size: 1rem;
-  margin: 0 0 4px;
+/* 11/28 분류 안 된 파일 묶음 제안(components/GroupSuggestions.tsx). 홈 자료 올리기 막대 아래.
+   11/29 다듬기: 묶음마다 한 줄로 접어 두고 누르면 펼친다(홈을 덮지 않게) */
+.group-suggest {
+  padding-top: 14px;
+  padding-bottom: 10px;
 }
 
-.group-suggest-lead {
-  margin: 0 0 8px;
-  font-size: 0.875rem;
+.group-suggest-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-bottom: 6px;
+}
+
+.group-suggest-head .muted {
+  font-size: 0.8125rem;
+}
+
+.group-suggest-title {
+  font-size: 1rem;
+  margin: 0;
+}
+
+.group-suggest-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 
 .group-suggest-item {
   border-top: 1px solid var(--border);
-  padding: 12px 0 4px;
 }
 
-.group-suggest-reason {
-  margin: 0 0 8px;
+.group-suggest-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-.group-suggest-name {
+.group-suggest-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 2px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.group-suggest-toggle:hover strong {
+  text-decoration: underline;
+}
+
+.group-suggest-caret {
+  width: 1em;
+  color: var(--text-muted);
+}
+
+.group-suggest-toggle .pill {
+  flex: 0 0 auto;
+}
+
+.group-suggest-why {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+}
+
+.group-suggest-panel {
+  padding: 2px 0 12px 22px;
+}
+
+.group-suggest-files {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+}
+
+.group-suggest-files li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.group-suggest-file {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.group-suggest-out .group-suggest-file {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.group-suggest-form {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-bottom: 8px;
+  margin-top: 8px;
 }
 
-.group-suggest-name input {
-  min-width: 12rem;
-  flex: 0 1 18rem;
+.group-suggest-form input {
+  min-width: 10rem;
+  flex: 0 1 16rem;
 }
 
 .group-suggest-chips {
@@ -6897,39 +6981,25 @@ button.nav-add {
   color: var(--accent-strong);
 }
 
-.group-suggest-files {
-  list-style: none;
-  margin: 0 0 8px;
-  padding: 0;
-}
-
-.group-suggest-files li {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-  padding: 3px 0;
-}
-
-.group-suggest-file {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.group-suggest-file .muted {
+.group-suggest-note {
+  margin: 6px 0 8px;
   font-size: 0.8125rem;
-}
-
-.group-suggest-out .group-suggest-file a {
-  text-decoration: line-through;
-  color: var(--text-muted);
 }
 
 .group-suggest-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 4px;
+}
+
+@media (max-width: 720px) {
+  .group-suggest-why {
+    display: none;
+  }
+
+  .group-suggest-panel {
+    padding-left: 0;
+  }
 }
 
 /* ---- 이미 정리된 폴더 올리기(11/28 팀 회의 결정, components/SortedFolderUpload.tsx) ---- */

@@ -504,3 +504,33 @@ def test_speed_500_files(session: Session, user: User) -> None:
     assert result.pool == 300
     assert {g.names[0] for g in result.groups} >= {"로봇", "드론", "웹진", "봉사", "창업", "번역"}
     assert took < 3.0, f"{took:.2f}s"
+
+
+def test_create_collection_from_group(api: TestClient, session: Session, user: User) -> None:
+    """11/29 묶음으로 모음 만들기: 프로젝트와 같은 검사·분류 기록, 종류와 이름 겹침 확인."""
+    files = _capstone(session, user)
+    res = api.post("/api/group-suggestions/collection",
+                   json={"title": " 캡스톤  자료 ", "file_ids": [str(f.id) for f in files], "type": "STUDY"})
+    assert res.status_code == 201, res.text
+    out = res.json()
+    assert out["title"] == "캡스톤 자료" and out["moved"] == 3
+    course = session.get(Course, uuid.UUID(out["course_id"]))
+    assert course is not None and course.kind == CourseKind.COLLECTION and str(course.collection_type) == "STUDY"
+    for f in files:
+        session.refresh(f)
+        assert f.course_id == course.id and f.week_no is None
+        e = session.scalars(sa.select(ClassificationEvent).where(ClassificationEvent.file_id == f.id)).one()
+        assert e.final_course_id == course.id and e.accepted is False
+    log = session.scalars(sa.select(EventLog).where(EventLog.name == "classify.group_collection_created")).one()
+    assert log.props == {"files": 3, "removed": 0, "type": "STUDY"}
+    assert session.scalar(sa.select(sa.func.count()).select_from(Project)) == 0
+    assert [c["name"] for c in api.get("/api/terms").json()["collections"]] == ["캡스톤 자료"]
+
+    # 같은 이름은 400(파일은 그대로), 이미 들어간 파일은 409
+    fresh = add_file(session, user, "새_메모.txt", at=hours(100))
+    dup = api.post("/api/group-suggestions/collection", json={"title": "캡스톤 자료", "file_ids": [str(fresh.id)]})
+    assert dup.status_code == 400 and "같은 이름" in dup.json()["detail"]["message"]
+    session.refresh(fresh)
+    assert fresh.course_id is None
+    again = api.post("/api/group-suggestions/collection", json={"title": "다른 이름", "file_ids": [str(files[0].id)]})
+    assert again.status_code == 409
