@@ -1123,7 +1123,7 @@ function ProjectFilesShelf({ c, onOpen, selectedId }: { c: CourseDetail; onOpen:
       {(c.linked_files ?? []).length > 0 && <LinkedFiles c={c} onOpen={onOpen} />}
       {c.unweeked_files.length > 0 ? (
         <MyFiles files={c.unweeked_files} onOpen={onOpen} selectedId={selectedId} />
-      ) : (
+      ) : (c.linked_files ?? []).length > 0 ? null : (
         <p className="muted">
           아직 자료가 없습니다. 파일이나 폴더를 여기에 놓거나 '파일 올리기'로 넣으세요. 홈에 놓아도 이름·폴더·내용으로 이
           프로젝트를 찾아 넣습니다.
