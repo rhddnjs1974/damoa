@@ -37,6 +37,7 @@ import {
 } from '../api/client.ts'
 import { useAiTools } from '../ai/enabled.ts'
 import { CourseDownload } from '../download/BulkDownload.tsx' // 11/26 골라서 한꺼번에 내려받기
+import TextExport from '../textexport/TextExport.tsx' // 11/28 외부 AI에 넣을 글로 내보내기
 import { CourseSelect, WeekInput } from '../components/CourseSelect.tsx'
 import { useIsProjectCourse } from '../components/courseKind.ts'
 import DeleteFileButton from '../components/DeleteFileButton.tsx'
@@ -1067,6 +1068,7 @@ function CourseView({ courseId }: { courseId: string }) {
         )}
 
         <CourseDownload course={c} />
+        <TextExport course={c} />
         {!c.restricted && <RelatedCourses course={c} />}
 
         <section className="card">
@@ -1199,6 +1201,7 @@ function ProjectCourseView({
           <span className="muted">내가 올린 파일 {c.upload_count}개</span>
           <CourseSimilarLink courseId={c.id} />
         </div>
+        <TextExport course={c} />
         <section className="card">
           <div className="tabs" role="tablist" aria-label="프로젝트 내용">
             {tabs.map((t) => (
@@ -1269,6 +1272,7 @@ function CollectionCourseView({
           <CourseSimilarLink courseId={c.id} />
           <CollectionHeadActions key={`${c.name}-${c.collection_type ?? ''}`} c={c} />
         </div>
+        <TextExport course={c} />
         <section className="card">
           <div className="tabs" role="tablist" aria-label="모음 내용">
             {(

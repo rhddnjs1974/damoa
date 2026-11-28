@@ -130,3 +130,14 @@ def test_collection_is_a_classification_candidate(api: TestClient, session: Sess
     assert f["course_id"] == cid and f["week_no"] is None
     count = session.scalar(sa.select(sa.func.count()).select_from(File).where(File.course_id == uuid.UUID(cid)))
     assert count == 2
+
+
+def test_collection_text_export(api: TestClient, session: Session, user: User) -> None:
+    """11/29 외부 AI용 내보내기를 모음에서도: 주차 없이 늘어놓고 머리에 모음 종류를 적는다."""
+    cid = api.post("/api/collections", json={"name": "정보처리기사", "type": "EXAM"}).json()["id"]
+    _upload(api, "3주차 요약.txt", "데이터베이스 정규화 요약", course_id=cid, week_no="3")
+    res = api.post(f"/api/courses/{cid}/text-export", json={})
+    assert res.status_code == 200, res.text
+    md = res.json()["markdown"]
+    assert "모음, 자격증·시험" in md and "없음(모음)" in md and "데이터베이스 정규화 요약" in md
+    assert "주차 없음" not in md and "3주차 (" not in md

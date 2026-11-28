@@ -73,6 +73,17 @@ class CollectionType(StrEnum):
     OTHER = "OTHER"  # 기타(자유 모음)
 
 
+# 화면·내보내기에 쓰는 모음 종류 이름(이 순서가 사이드바·목록 순서)
+COLLECTION_TYPE_LABEL: dict[CollectionType, str] = {
+    CollectionType.STUDY: "개인 공부",
+    CollectionType.EXAM: "자격증·시험",
+    CollectionType.CLUB: "동아리",
+    CollectionType.ACTIVITY: "대외활동",
+    CollectionType.CAREER: "취업 준비",
+    CollectionType.OTHER: "기타",
+}
+
+
 class ProjectScope(StrEnum):
     """프로젝트 과목의 학교 안·밖 구분(11/26). 화면에서 나눠 보일 뿐 분류·과목 화면·검색 처리는 같다."""
 

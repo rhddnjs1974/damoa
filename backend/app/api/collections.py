@@ -22,20 +22,12 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.db import get_session
 from app.domain.models import CollectionType, Course, CourseKind, File, Source, User
+from app.domain.models.enums import COLLECTION_TYPE_LABEL
 
 router = APIRouter(tags=["collections"])
 
 # 한 사람이 만들 수 있는 모음 수(정한 값). 사이드바와 과목 고르기가 길어지지 않게
 MAX_COLLECTIONS = 50
-
-COLLECTION_TYPE_LABEL: dict[CollectionType, str] = {
-    CollectionType.STUDY: "개인 공부",
-    CollectionType.EXAM: "자격증·시험",
-    CollectionType.CLUB: "동아리",
-    CollectionType.ACTIVITY: "대외활동",
-    CollectionType.CAREER: "취업 준비",
-    CollectionType.OTHER: "기타",
-}
 
 
 class CollectionIn(BaseModel):

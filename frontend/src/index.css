@@ -6834,3 +6834,14 @@ button.nav-add {
 .link-button.danger {
   color: var(--error);
 }
+
+/* 11/28 외부 AI에 넣을 글로 내보내기(textexport/TextExport.tsx). 접는 칸과 목록은 한꺼번에 내려받기(.bulk-download)를 같이 쓴다 */
+.text-export > summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: var(--fs-2);
+}
+
+.text-export-status p {
+  margin: 4px 0;
+}

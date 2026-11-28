@@ -74,3 +74,8 @@ api_router.include_router(classify_ai.router)
 from app.api import collections  # noqa: E402
 
 api_router.include_router(collections.router)
+
+# 11/28 팀 회의: 외부 AI에 넣을 자료 글 내보내기(docs/text-export.md). 끝에 덧붙인다
+from app.api import text_export  # noqa: E402
+
+api_router.include_router(text_export.router)
