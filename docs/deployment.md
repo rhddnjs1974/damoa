@@ -216,6 +216,12 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
 - 남긴 것: 시험 계정에 시험 녹음 파일(`lecture-test.wav`, 3.6MB)이 평범한 파일로 남아 있다. 화면이 같은 출처에서 녹음을 받게 하려고 올린 것이다(내장 브라우저가 https 화면에서 이 PC의 주소로 받는 것을 막음).
 - 아직 못 본 것: 실제 Claude로 필기 인식·출제 암시 판단(스테이징에 API 키 없음), 일괄 내려받기(수업 과목이 없는 시험 계정), 휴대폰 화면.
 
+## 11/29 스테이징 배포(파일럿 eClass, 모음)
+
+커밋 00697a0(82eff3b 파일럿 eClass 연결 + 00697a0 모음). 서버가 뜨며 마이그레이션 `a9b0c1d2e3f4`(courses.collection_type)를 올렸다.
+- 로그인 없이: `/api/health` ok(db ok, 0.69~0.82초), `POST /api/collections` 401, `/api/privacy`의 판 `2026-11-29`.
+- 자동 시험(스테이징 시험 계정): `home.spec.ts`·`upload.spec.ts` 11개 통과(44.8초). 판이 바뀌어 로그인 뒤 다시 동의 화면이 나오고, 시험이 동의한 뒤 이어 감.
+
 ## 아직 확인하지 못한 것
 
 - GitHub 자동 배포: Vercel 계정에 GitHub 로그인 연결이 없어 연결하지 못함. 지금은 `vercel deploy --prod`로 올린다
