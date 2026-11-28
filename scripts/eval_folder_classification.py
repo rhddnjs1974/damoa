@@ -51,6 +51,8 @@
                     CLASSIFY_LLM_MODEL을 쓰고, 호출마다 ai_usage_logs에 feature='classify.eval'로 남는다(서비스 한 달 예산에
                     들어감, 하루 횟수에는 안 들어감). 이번 달 남은 예산이 어림 상한보다 적으면 부르지 않는다
   --ai-max 100      --ai에서 부를 파일 수 상한(정한 값). 넘으면 앞에서부터 이만큼만 묻는다
+  --bands           규칙이 과목을 고른 파일을 확신도 구간별로 나눠 정답·틀림을 센다(11/28, 11/25 회의의 자동 적용 기준
+                    85%·95% 논의용). '확신 X 이상만 자동 적용'했을 때 적용되는 파일 수와 그중 틀린 파일 수도 낸다
 """
 
 from __future__ import annotations
@@ -124,6 +126,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ai", action="store_true")
     parser.add_argument("--yes", action="store_true")
     parser.add_argument("--ai-max", type=int, default=100)
+    parser.add_argument("--bands", action="store_true")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
@@ -326,6 +329,8 @@ def main(argv: list[str] | None = None) -> int:
             print("분류 안 한 것(정답 과목 | 파일 | 본문·1위 후보):")
             for truth, rel, note in r["unclassified"]:
                 print(f"  {truth} | {rel} | {note}")
+        if args.bands:
+            print_bands(samples, r["records"])
         if ai_runner is not None:
             ai_runner(r["records"])
     return 0
@@ -334,6 +339,41 @@ def main(argv: list[str] | None = None) -> int:
 # ---------------------------------------------------------------------------
 # --ai: 확신이 낮은 파일만 AI로(11/20 6번 묶음)
 # ---------------------------------------------------------------------------
+
+
+BAND_EDGES = (0.0, 0.4, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95, 1.0)
+THRESHOLDS = (0.5, 0.7, 0.8, 0.85, 0.9, 0.95)
+
+
+def band_counts(samples: list[dict], records: list[tuple[int, Any]]) -> tuple[list[tuple[str, int, int]], list[tuple[float, int, int]]]:
+    """(구간 이름, 정답, 틀림) 목록과 (기준, 그 이상 파일 수, 그중 틀림) 목록. 분류 안 한 파일은 자동 적용 대상이 아니라 뺀다."""
+    truth = {s["idx"]: s["truth"] for s in samples}
+    placed = [(r.confidence, r.course_id == truth[i]) for i, r in records if r.course_id is not None]
+    bands: list[tuple[str, int, int]] = []
+    for k, lo in enumerate(BAND_EDGES[:-1]):
+        hi = BAND_EDGES[k + 1]
+        last = k == len(BAND_EDGES) - 2
+        inside = [ok for c, ok in placed if lo <= c and (c <= hi if last else c < hi)]
+        bands.append((f"{lo:.2f}~{hi:.2f}" + ("" if last else " 미만"), sum(inside), len(inside) - sum(inside)))
+    above = [(t, sum(1 for c, _ in placed if c >= t), sum(1 for c, ok in placed if c >= t and not ok)) for t in THRESHOLDS]
+    return bands, above
+
+
+def print_bands(samples: list[dict], records: list[tuple[int, Any]]) -> None:
+    bands, above = band_counts(samples, records)
+    n = len(records)
+    print("확신도 구간별(과목을 고른 파일만):")
+    print("| 구간 | 정답 | 틀림 | 틀림 비율 |")
+    print("| --- | --- | --- | --- |")
+    for name, ok, bad in bands:
+        rate = f"{bad / (ok + bad):.1%}" if ok + bad else "-"
+        print(f"| {name} | {ok} | {bad} | {rate} |")
+    print(f"확신 X 이상만 자동 적용하면(전체 {n}개 중):")
+    print("| 기준 | 자동 적용 | 그중 틀림 | 틀림 비율 | 나머지(사용자 확인) |")
+    print("| --- | --- | --- | --- | --- |")
+    for t, cnt, bad in above:
+        rate = f"{bad / cnt:.1%}" if cnt else "-"
+        print(f"| {t:.2f} | {cnt} | {bad} | {rate} | {n - cnt} |")
 
 
 def ai_targets(records: list[tuple[int, Any]], low: float) -> list[int]:

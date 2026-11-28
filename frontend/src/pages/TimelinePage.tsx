@@ -2,8 +2,10 @@
 // 화면 기본은 최신 학기가 위(11/19, 팀원 피드백). '오래된순'(?order=old)으로 바꿀 수 있다. 서버는 오래된 순으로 준다.
 // '학점 과목만'은 eClass가 주지 않는 정보라 다모아가 판단한다(분반 규칙 + 사용자가 과목 화면에서 고침).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import DraftSwitch from '../drafts/DraftSwitch.tsx'
+import { useDraft } from '../drafts/drafts.ts'
 import {
   getMe,
   getSyncState,
@@ -187,10 +189,55 @@ function FullSyncNotice() {
   )
 }
 
+// 회의 시안 '좌우로 넘기기'(11/25 회의 김민성 제안, 키 timeline 값 side). 연도 묶음을 가로로 놓고 오래된 연도가 왼쪽이다.
+// 연도 한 칸씩 넘기는 단추와 가로 스크롤(터치 밀기, Shift+휠, 칸에 초점을 두고 방향키) 둘 다 된다. 처음에는 이번 학기 연도 칸을 보인다
+function SideRail({ children, count }: { children: ReactNode; count: number }) {
+  const rail = useRef<HTMLOListElement>(null)
+  const [edge, setEdge] = useState({ start: true, end: false })
+  useEffect(() => {
+    const el = rail.current
+    if (!el) return
+    const update = () =>
+      setEdge({ start: el.scrollLeft <= 2, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 2 })
+    const current = el.querySelector<HTMLElement>('[data-current="1"]')
+    el.scrollLeft = current ? current.offsetLeft : el.scrollWidth
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    el.addEventListener('scroll', update, { passive: true })
+    return () => {
+      ro.disconnect()
+      el.removeEventListener('scroll', update)
+    }
+  }, [count])
+  const step = (dir: 1 | -1) => {
+    const el = rail.current
+    const col = el?.querySelector<HTMLElement>(':scope > li')
+    if (!el || !col) return
+    el.scrollBy({ left: dir * (col.offsetWidth + 16), behavior: 'smooth' })
+  }
+  return (
+    <>
+      <div className="tl-side-nav">
+        <button type="button" disabled={edge.start} onClick={() => step(-1)}>
+          ◀ 이전 연도
+        </button>
+        <button type="button" disabled={edge.end} onClick={() => step(1)}>
+          다음 연도 ▶
+        </button>
+      </div>
+      <ol className="tl tl-side" ref={rail} tabIndex={0} aria-label="연도별 학기(왼쪽이 오래된 연도)">
+        {children}
+      </ol>
+    </>
+  )
+}
+
 function TimelinePage() {
   const [params, setParams] = useSearchParams()
   const creditOnly = params.get('view') === 'credit'
-  const newestFirst = params.get('order') !== 'old'
+  const side = useDraft('timeline') === 'side'
+  // 좌우로 넘기기 시안은 늘 오래된 연도가 왼쪽이라 순서 단추를 쓰지 않는다
+  const newestFirst = !side && params.get('order') !== 'old'
   const timeline = useQuery({ queryKey: ['timeline'], queryFn: getTimeline })
   // 앱 맨 위가 이미 읽어 둔 내 정보(같은 키). 파일럿 참가자는 eClass를 연결하지 않아(토큰 저장 403) 토큰·동기화 안내를 보이지 않는다
   const me = useQuery({ queryKey: ['me'], queryFn: getMe, retry: false })
@@ -225,12 +272,14 @@ function TimelinePage() {
     const groups = byYear(orderEntries(t.entries, newestFirst))
     const undated = t.undated.filter((u) => !creditOnly || visible(u, true).length > 0)
     const undatedHidden = t.undated.reduce((n, u) => n + u.courses.length - visible(u, creditOnly).length, 0)
-    body = (
+    const years = (
       <>
-        {t.needs_full_sync && !pilot && <FullSyncNotice />}
-        <ol className="tl">
           {groups.map((g) => (
-            <li key={g.year} className="tl-year">
+            <li
+              key={g.year}
+              className="tl-year"
+              data-current={g.entries.some((e) => e.kind === 'term' && e.term.is_current) ? '1' : undefined}
+            >
               <h2 className="tl-year-head">{g.year}</h2>
               <ol className="tl-terms">
                 {g.entries.map((e, i) =>
@@ -257,7 +306,12 @@ function TimelinePage() {
               )}
             </li>
           )}
-        </ol>
+      </>
+    )
+    body = (
+      <>
+        {t.needs_full_sync && !pilot && <FullSyncNotice />}
+        {side ? <SideRail count={groups.length}>{years}</SideRail> : <ol className="tl">{years}</ol>}
       </>
     )
   }
@@ -265,6 +319,7 @@ function TimelinePage() {
   const t = timeline.data
   return (
     <div className="page">
+      <DraftSwitch draftKey="timeline" />
       <h1>학기 타임라인</h1>
       {t && t.course_count > 0 && (
         <p className="lead">
@@ -289,14 +344,16 @@ function TimelinePage() {
               학점 과목만
             </button>
           </div>
-          <div className="segmented" role="group" aria-label="학기 순서">
-            <button type="button" aria-pressed={newestFirst} onClick={() => setOrder(true)}>
-              최신순
-            </button>
-            <button type="button" aria-pressed={!newestFirst} onClick={() => setOrder(false)}>
-              오래된순
-            </button>
-          </div>
+          {!side && (
+            <div className="segmented" role="group" aria-label="학기 순서">
+              <button type="button" aria-pressed={newestFirst} onClick={() => setOrder(true)}>
+                최신순
+              </button>
+              <button type="button" aria-pressed={!newestFirst} onClick={() => setOrder(false)}>
+                오래된순
+              </button>
+            </div>
+          )}
         </div>
       </div>
       <p className="muted tl-hint">

@@ -487,3 +487,28 @@ def test_eval_ai_targets_and_table() -> None:
     calls, chars, usd, known = ev.preview_cost(["가" * 1000, "나" * 1000], "claude-haiku-5-5")
     assert calls == 2 and chars > 2000 and known and 0 < usd < 0.01
     assert ev.preview_cost(["가"], "모르는-모델")[3] is False
+
+
+def test_eval_confidence_bands() -> None:
+    """--bands(11/28): 과목을 고른 파일만 확신도 구간에 넣고, '확신 X 이상만 자동 적용'의 적용 수·틀림 수를 센다."""
+    ev = _eval_module()
+    a, b = uuid.uuid4(), uuid.uuid4()
+    samples = [{"idx": i, "truth": a} for i in range(5)]
+    records = [
+        (0, SimpleNamespace(course_id=a, confidence=1.0)),  # 맨 위 구간은 1.0을 포함
+        (1, SimpleNamespace(course_id=a, confidence=0.85)),  # 경계값은 위 구간
+        (2, SimpleNamespace(course_id=b, confidence=0.84)),  # 틀림
+        (3, SimpleNamespace(course_id=b, confidence=0.3)),  # 틀림
+        (4, SimpleNamespace(course_id=None, confidence=0.0)),  # 분류 안 함: 구간에 넣지 않음
+    ]
+    bands, above = ev.band_counts(samples, records)
+    by_name = {name: (ok, bad) for name, ok, bad in bands}
+    assert by_name["0.95~1.00"] == (1, 0)
+    assert by_name["0.85~0.90 미만"] == (1, 0)
+    assert by_name["0.80~0.85 미만"] == (0, 1)
+    assert by_name["0.00~0.40 미만"] == (0, 1)
+    assert sum(ok + bad for _, ok, bad in bands) == 4
+    rows = {t: (cnt, bad) for t, cnt, bad in above}
+    assert rows[0.85] == (2, 0)
+    assert rows[0.8] == (3, 1)
+    assert rows[0.95] == (1, 0)

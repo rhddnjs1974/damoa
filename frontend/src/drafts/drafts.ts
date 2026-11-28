@@ -13,6 +13,7 @@ export type DraftKey =
   | 'projects'
   | 'public-profile'
   | 'home-today'
+  | 'timeline'
   | 'logo'
   | 'tool-vocab'
   | 'tool-visual'
@@ -49,6 +50,20 @@ export const DRAFTS: DraftDef[] = [
     path: '/',
     where: '홈',
     options: [NOW, { value: 'today', label: '오늘 할 일', note: '오늘·내일 마감, 정리할 파일, 유사 파일, 다가오는 시험을 맨 위 한 칸에 모은다' }],
+  },
+  {
+    key: 'timeline',
+    title: '학기 타임라인 넘기는 방향',
+    path: '/courses',
+    where: '학기 타임라인',
+    options: [
+      NOW,
+      {
+        value: 'side',
+        label: '좌우로 넘기기',
+        note: '오래된 학기가 왼쪽, 최신 학기가 오른쪽. 연도마다 한 칸이고 화살표 단추나 가로 스크롤로 넘긴다. 처음에는 이번 학기 연도를 보인다(11/25 회의 김민성 제안)',
+      },
+    ],
   },
   {
     key: 'logo',
