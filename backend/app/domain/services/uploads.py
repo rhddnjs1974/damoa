@@ -333,8 +333,8 @@ def store_uploads(
             sha256=sha,
             course_id=course.id if course is not None else None,
             term_id=course.term_id if course is not None else None,
-            # 프로젝트 과목에는 주차가 없다(11/26)
-            week_no=suggestion.week_no if course is not None and not course.is_project else None,
+            # 프로젝트 과목(11/26)·모음(11/29)에는 주차가 없다
+            week_no=suggestion.week_no if course is not None and not course.is_user_made else None,
             # 유사 파일 정리함에서 어느 쪽이 최신인지 보여 준다. 믿기 어려운 값(2000년 이전·미래)은 버린다
             modified_at=item.modified_at if _file_date(item.modified_at, now) == item.modified_at else None,
         )
@@ -435,7 +435,7 @@ def _classify_free(
 def _bare_candidate(course: Course) -> CourseCandidate:
     """분류 후보에서 빠진 본인 과목(기간이 지나 제한된 과목, 보관한 프로젝트)을 자리 정하기에만 쓰는 꼴. 학기 정보는 없다."""
     return CourseCandidate(id=course.id, name=course.name, base_name=course.name, term_name=None, term_start=None, term_end=None,
-                           is_project=course.is_project)
+                           is_project=course.is_user_made)
 
 
 def _in_course_unweeked(course_id: uuid.UUID, course_name: str) -> Suggestion:
@@ -535,10 +535,10 @@ def correct_file(
         course = session.get(Course, course_id)
         if course is None or course.user_id != user.id:
             raise ValueError("과목을 찾을 수 없습니다")
-    if course is not None and course.is_project:
-        week_no = None  # 프로젝트 과목에는 주차가 없다(11/26)
+    if course is not None and course.is_user_made:
+        week_no = None  # 프로젝트 과목(11/26)·모음(11/29)에는 주차가 없다
     event = latest_event(session, file)
-    if drop_date is not None and week_no is None and course is not None and not course.is_project and event is not None:
+    if drop_date is not None and week_no is None and course is not None and not course.is_user_made and event is not None:
         if event.experiment_tag == DROP_DATE_TAG:
             week_no = _week_of_course_on(session, course, drop_date)
     if event is None:

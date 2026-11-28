@@ -197,7 +197,26 @@ export type TermsResponse = {
   terms: Term[]
   course_count: number // 수업 과목 수
   projects: ProjectCourse[]
+  collections?: CollectionCourse[] // 11/29 모음
 }
+
+// ---- 모음(11/29, 11/28 팀 회의 '과목·프로젝트 말고도 여러 가지를 담기') ----
+export type CollectionType = 'STUDY' | 'EXAM' | 'CLUB' | 'ACTIVITY' | 'CAREER' | 'OTHER'
+export type CollectionCourse = { id: string; name: string; type: CollectionType; type_label: string; file_count: number }
+// 서버 app/api/collections.py COLLECTION_TYPE_LABEL과 같은 순서·이름
+export const COLLECTION_TYPES: { value: CollectionType; label: string; example: string }[] = [
+  { value: 'STUDY', label: '개인 공부', example: '알고리즘 스터디' },
+  { value: 'EXAM', label: '자격증·시험', example: '정보처리기사' },
+  { value: 'CLUB', label: '동아리', example: '밴드 동아리' },
+  { value: 'ACTIVITY', label: '대외활동', example: '서포터즈 7기' },
+  { value: 'CAREER', label: '취업 준비', example: '자기소개서' },
+  { value: 'OTHER', label: '기타', example: '읽을거리' },
+]
+export const createCollection = (body: { name: string; type: CollectionType }): Promise<CollectionCourse> =>
+  fetchJson('/api/collections', jsonInit('POST', body))
+export const patchCollection = (id: string, body: { name?: string; type?: CollectionType }): Promise<CollectionCourse> =>
+  fetchJson(`/api/collections/${id}`, jsonInit('PATCH', body))
+export const deleteCollection = (id: string): Promise<void> => fetchJson(`/api/collections/${id}`, { method: 'DELETE' })
 
 export function getTerms(): Promise<TermsResponse> {
   return fetchJson<TermsResponse>('/api/terms')
@@ -511,9 +530,11 @@ export type CourseWeek = {
 export type CourseDetail = {
   id: string
   name: string
-  kind: 'LECTURE' | 'PROJECT' // 11/26 프로젝트 과목이면 주차 없이 자료 목록과 포트폴리오 칸을 보인다
+  kind: 'LECTURE' | 'PROJECT' | 'COLLECTION' // 11/26 프로젝트 과목, 11/29 모음이면 주차 없이 자료 목록을 보인다
   project_id: string | null
   project_scope: ProjectScope | null
+  collection_type?: CollectionType | null
+  collection_type_label?: string | null
   term_name: string | null
   is_current: boolean
   term_id: string | null

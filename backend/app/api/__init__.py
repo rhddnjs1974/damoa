@@ -70,3 +70,7 @@ api_router.include_router(verification.router)
 from app.api import classify_ai  # noqa: E402
 
 api_router.include_router(classify_ai.router)
+# 11/29 모음(11/28 팀 회의). 끝에 덧붙인다
+from app.api import collections  # noqa: E402
+
+api_router.include_router(collections.router)

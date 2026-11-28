@@ -53,6 +53,7 @@ import { safeFileName } from '../export/names.ts'
 import { refreshAfterDecision, useUpload, type DropTarget } from '../upload/state.ts'
 import { placeHint, useDropZone } from '../upload/zone.ts'
 import { ProjectPanel } from './ProjectPage.tsx'
+import { CollectionHeadActions } from '../components/Collections.tsx' // 11/29 모음
 
 const STATE_LABEL: Record<string, string> = {
   SUBMITTED: '제출 완료',
@@ -1018,6 +1019,7 @@ function CourseView({ courseId }: { courseId: string }) {
   if (course.isPending) return <p className="page placeholder">불러오는 중…</p>
   if (course.error || !c) return <p className="page status status-error">과목을 불러오지 못했습니다. {course.error?.message}</p>
   if (c.kind === 'PROJECT') return <ProjectCourseView c={c} onOpen={open} selected={selected} onClose={close} />
+  if (c.kind === 'COLLECTION') return <CollectionCourseView c={c} onOpen={open} selected={selected} onClose={close} />
 
   // ?week=가 없거나 비었으면 Number가 0을 주어 0주차(오리엔테이션)가 골라졌다. 값이 있고 정수일 때만 쓴다
   const rawWeek = params.get('week')
@@ -1225,6 +1227,89 @@ function ProjectCourseView({
               <div className="pj-embedded">
                 <ProjectPanel projectId={c.project_id} />
               </div>
+            )}
+            {tab === 'highlights' && <CourseHighlights courseId={c.id} />}
+          </div>
+        </section>
+      </div>
+      {selected && <FilePreview key={selected.id} file={selected} onClose={onClose} />}
+    </div>
+  )
+}
+
+// ---------------- 모음(11/29) ----------------
+
+// 모음 화면: 주차·기간·포트폴리오 칸 없이 자료 목록과 출제 암시. 놓거나 고르면 이 모음에 넣는다
+function CollectionCourseView({
+  c,
+  onOpen,
+  selected,
+  onClose,
+}: {
+  c: CourseDetail
+  onOpen: Open
+  selected: FileItem | null
+  onClose: () => void
+}) {
+  const [tab, setTab] = useState<'files' | 'highlights'>('files')
+  const { over, zone } = useDropZone({ courseId: c.id }, `놓으면 ${c.name}에 넣습니다`)
+  const label = c.collection_type_label ?? '모음'
+  return (
+    <div className={`page course-page${selected ? ' with-preview' : ''}`}>
+      <div className="course-main">
+        <nav className="crumbs" aria-label="위치">
+          <span>모음</span> / <span>{label}</span>
+        </nav>
+        <h1>
+          {c.name} <SourceBadge kind="user" />
+        </h1>
+        <div className="course-head-meta">
+          <span className="pill">{label}</span>
+          <span className="muted">내가 올린 파일 {c.upload_count}개</span>
+          <CourseSimilarLink courseId={c.id} />
+          <CollectionHeadActions key={`${c.name}-${c.collection_type ?? ''}`} c={c} />
+        </div>
+        <section className="card">
+          <div className="tabs" role="tablist" aria-label="모음 내용">
+            {(
+              [
+                ['files', `자료 ${c.unweeked_files.length}`],
+                ['highlights', '출제 암시'],
+              ] as const
+            ).map(([key, text]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                id={`ctab-${key}`}
+                aria-selected={tab === key}
+                aria-controls={`cpanel-${key}`}
+                className={tab === key ? 'active' : ''}
+                onClick={() => setTab(key)}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+          <div role="tabpanel" id={`cpanel-${tab}`} aria-labelledby={`ctab-${tab}`}>
+            {tab === 'files' && (
+              <>
+                <section className={`cw-block${over ? ' drop-on' : ''}`} aria-label="모음 자료" {...zone}>
+                  <div className="pf-head">
+                    <h3>자료 {c.unweeked_files.length}</h3>
+                    <PickButton target={{ courseId: c.id }} label="파일 올리기" />
+                  </div>
+                  {c.unweeked_files.length > 0 ? (
+                    <MyFiles files={c.unweeked_files} onOpen={onOpen} selectedId={selected?.id ?? null} />
+                  ) : (
+                    <p className="muted">
+                      아직 자료가 없습니다. 파일이나 폴더를 여기에 놓거나 '파일 올리기'로 넣으세요. 홈에 놓아도 이름·폴더·내용으로
+                      이 모음을 찾아 넣습니다.
+                    </p>
+                  )}
+                </section>
+                <OldVersionsShelf courseId={c.id} />
+              </>
             )}
             {tab === 'highlights' && <CourseHighlights courseId={c.id} />}
           </div>

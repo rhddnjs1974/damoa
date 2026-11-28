@@ -248,8 +248,8 @@ def set_credit(
 ) -> CreditOut:
     user, _ = lms
     course = _own_course(session, user, course_id)
-    if course.kind == CourseKind.PROJECT:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "프로젝트에는 학점 표시가 없습니다"})
+    if course.kind != CourseKind.LECTURE:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "프로젝트와 모음에는 학점 표시가 없습니다"})
     course.is_credit = body.is_credit
     session.commit()
     credit, by = credit_of(course)

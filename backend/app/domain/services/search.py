@@ -164,9 +164,11 @@ def _count(session: Session, query: sa.Select[tuple[object, ...]]) -> int:
 
 
 def _term_name(course: Course, term: Term | None) -> str | None:
-    """결과에 붙일 학기 이름. 직접 만든 프로젝트 과목(11/26)은 학기 대신 '프로젝트'."""
+    """결과에 붙일 학기 이름. 직접 만든 프로젝트 과목(11/26)은 학기 대신 '프로젝트', 모음(11/29)은 '모음'."""
     if course.is_project:
         return "프로젝트"
+    if course.is_user_made:
+        return "모음"
     return term.name if term else None
 
 

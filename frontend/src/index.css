@@ -6784,3 +6784,53 @@ p.study-hint {
 .pjb-bar .tabs button {
   white-space: nowrap;
 }
+
+/* 11/29 모음: 사이드바 '새 모음' 단추와 만들기 칸, 모음 화면 머리의 바꾸기·지우기 */
+button.nav-add {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+.col-new {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.col-new select,
+.col-new input {
+  width: 100%;
+  min-width: 0;
+}
+
+.col-new-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.col-actions {
+  display: inline-flex;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.col-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.link-button.danger {
+  color: var(--error);
+}

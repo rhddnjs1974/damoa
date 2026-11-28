@@ -24,6 +24,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.api.collections import COLLECTION_TYPE_LABEL, CollectionOut, list_collections
 from app.api.deps import get_lms
 from app.api.files import FileOut, file_out
 from app.db import get_session
@@ -107,6 +108,7 @@ class TermsOut(BaseModel):
     terms: list[TermOut]
     course_count: int  # 수업 과목 수
     projects: list[ProjectCourseOut] = []
+    collections: list[CollectionOut] = []  # 11/29 모음(app/api/collections.py)
 
 
 def project_courses(session: Session, user: User) -> list[ProjectCourseOut]:
@@ -209,7 +211,8 @@ def list_terms(
     ]
     if by_term.get(None):
         out.append(TermOut(id=None, name=NO_TERM_NAME, year=None, season=None, is_current=False, courses=by_term[None]))
-    return TermsOut(terms=out, course_count=len(courses), projects=project_courses(session, user))
+    return TermsOut(terms=out, course_count=len(courses), projects=project_courses(session, user),
+                    collections=list_collections(session, user))
 
 
 # ---------------------------------------------------------------------------
@@ -277,6 +280,9 @@ class CourseDetailOut(BaseModel):
     kind: str = "LECTURE"
     project_id: uuid.UUID | None = None
     project_scope: str | None = None
+    # 11/29 모음이면 종류(STUDY 등)와 그 이름. 모음도 주차 없이 자료 목록만 채운다
+    collection_type: str | None = None
+    collection_type_label: str | None = None
     term_name: str | None
     is_current: bool
     # 11/16 A안
@@ -323,6 +329,7 @@ def course_detail(
     terms = session.scalars(sa.select(Term).where(Term.user_id == user.id)).all()
     current = pick_current_term([(t.id, t.start_at, t.end_at, t.sort_key) for t in terms], utcnow())
     is_project = course.kind == CourseKind.PROJECT
+    user_made = course.is_user_made  # 프로젝트 과목·모음(11/29): 주차·eClass 없음
     project_id = (
         session.scalar(sa.select(Project.id).where(Project.course_id == course.id, Project.user_id == user.id))
         if is_project else None
@@ -448,7 +455,7 @@ def course_detail(
         if file.module_item_id is not None and file.module_item_id in item_outs:
             # 강의안 항목에 붙인 내 필기는 그 항목 바로 아래에(주차 칸에 한 번 더 넣지 않는다)
             item_outs[file.module_item_id].notes.append(file_out(session, file))
-        elif file.week_no is not None and not is_project:
+        elif file.week_no is not None and not user_made:
             week(file.week_no).files.append(file_out(session, file))
         else:
             unweeked.append(file_out(session, file))
@@ -483,6 +490,8 @@ def course_detail(
         kind=str(course.kind),
         project_id=project_id,
         project_scope=str(course.project_scope) if course.project_scope is not None else None,
+        collection_type=str(course.collection_type) if course.collection_type is not None else None,
+        collection_type_label=COLLECTION_TYPE_LABEL[course.collection_type] if course.collection_type is not None else None,
         term_name=term.name if term is not None else None,
         is_current=term is not None and term.id == current,
         term_id=course.term_id,
@@ -491,11 +500,11 @@ def course_detail(
         is_past=term is not None and current_sort is not None and term.id != current and term.sort_key < current_sort,
         is_credit=credit,
         credit_by=credit_by,
-        restricted=not is_project and (is_restricted(course) or (
+        restricted=not user_made and (is_restricted(course) or (
             not details_synced and (course.external_id or "") in _restricted_course_ids(session, user)
         )),
         html_url=course.html_url,
-        details_synced=details_synced or is_project,  # 프로젝트 과목은 eClass에서 가져올 것이 없다
+        details_synced=details_synced or user_made,  # 프로젝트 과목·모음은 eClass에서 가져올 것이 없다
         upload_count=upload_count,
         current_term_year=next((t.year for t in terms if t.id == current), None),
         today=today,

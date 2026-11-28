@@ -131,6 +131,6 @@ from app.domain.models.highlights import LectureHighlight  # noqa: E402  (11/26 
 
 __all__ += ["LectureHighlight"]
 # 11/26 프로젝트를 과목과 동급으로(courses.kind, courses.project_scope). 다른 갈래와 겹치지 않게 끝에 덧붙인다
-from app.domain.models.enums import CourseKind, ProjectScope  # noqa: E402
+from app.domain.models.enums import CollectionType, CourseKind, ProjectScope  # noqa: E402
 
-__all__ += ["CourseKind", "ProjectScope"]
+__all__ += ["CollectionType", "CourseKind", "ProjectScope"]

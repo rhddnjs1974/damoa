@@ -204,6 +204,9 @@ def load_candidates(
         if c.kind == CourseKind.PROJECT:
             candidates.append(project_candidate(c, projects[c.id], file_texts[c.id]))
             continue
+        if c.kind == CourseKind.COLLECTION:
+            candidates.append(collection_candidate(c, file_texts[c.id]))
+            continue
         term = terms.get(c.term_id) if c.term_id is not None else None
         window = windows.get(term.id) if term is not None else None
         base = split_section(c.name)[0] or c.name
@@ -257,6 +260,22 @@ def project_candidate(course: Course, project: Project, texts: Sequence[str] = (
         term_end=end,
         is_project=True,
         profile_text=join_texts([course.name, project.summary or "", project.role or "", *body, *texts]),
+    )
+
+
+def collection_candidate(course: Course, texts: Sequence[str] = ()) -> CourseCandidate:
+    """모음 후보(11/29). 프로젝트 과목처럼 주차가 없고, 기간도 없다(늘 열려 있음). 근거는 이름과 이미 넣은 파일의 글.
+
+    기간이 없으면 contains가 거짓이라 '학기 안' 가산을 받지 않는다. 이름·글·폴더 이름 근거로만 점수를 받는다."""
+    return CourseCandidate(
+        id=course.id,
+        name=course.name,
+        base_name=course.name.strip(),
+        term_name="모음",
+        term_start=None,
+        term_end=None,
+        is_project=True,  # 주차를 매기지 않고, 흔한 말뿐인 이름은 이름 근거로 쓰지 않는다(프로젝트와 같은 처리)
+        profile_text=join_texts([course.name, *texts]),
     )
 
 

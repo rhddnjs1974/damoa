@@ -21,6 +21,7 @@ import MetricsPage from './pages/MetricsPage.tsx'
 import LocalFolderPage from './pages/LocalFolderPage.tsx'
 import VerifyPage from './pages/VerifyPage.tsx'
 import VerifyNav from './components/VerifyNav.tsx'
+import { CollectionNav } from './components/Collections.tsx' // 11/29 사이드바 '모음' 묶음
 import DraftsNav from './drafts/DraftsNav.tsx' // 11/21 8번 묶음 회의 시안(팀원만)
 import DraftsPage from './drafts/DraftsPage.tsx'
 import Brand from './drafts/Brand.tsx' // 왼쪽 위 로고(로고 시안을 고르면 바뀜)
@@ -229,6 +230,7 @@ function Sidebar({ me, open, onClose }: { me: Me; open: boolean; onClose: () => 
         </NavLink>
       ))}
       <ProjectNav />
+      <CollectionNav />
       <div className="sidebar-bottom">
         <div className="nav-group">자료 연결</div>
         <EclassCard me={me} />

@@ -264,8 +264,9 @@ def load_options(session: Session, user: User, now: datetime | None = None) -> l
                 weeks[course_id].append((int(week_no), str(name)[:TITLE_CHARS]))
     return [
         CourseOption(
-            c.id, c.name, "프로젝트" if c.is_project else terms[c.term_id].name if c.term_id in terms else None,
-            tuple(weeks[c.id]), is_project=c.is_project,
+            c.id, c.name,
+            "프로젝트" if c.is_project else "모음" if c.is_user_made else terms[c.term_id].name if c.term_id in terms else None,
+            tuple(weeks[c.id]), is_project=c.is_user_made,  # 모음도 주차를 받지 않는다(11/29)
         )
         for c in picked
     ]

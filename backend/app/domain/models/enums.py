@@ -55,6 +55,22 @@ class CourseKind(StrEnum):
 
     LECTURE = "LECTURE"
     PROJECT = "PROJECT"
+    # 11/29 모음(11/28 팀 회의 '과목·프로젝트 말고도 여러 가지를 담기', 최재원 선택 '종류 몇 개 + 자유 모음 둘 다').
+    # 사용자가 이름을 짓는 자료 칸. 프로젝트와 달리 포트폴리오 내용(projects 행)·기간·상태가 없고, 종류(collection_type)만 있다
+    COLLECTION = "COLLECTION"
+
+
+class CollectionType(StrEnum):
+    """모음의 종류(11/29, 정한 값). 화면에서 묶어 보이고 아이콘을 다르게 할 뿐 분류·과목 화면 처리는 같다.
+
+    OTHER는 종류를 정하지 않은 자유 모음(이름만)."""
+
+    STUDY = "STUDY"  # 개인 공부
+    EXAM = "EXAM"  # 자격증·시험
+    CLUB = "CLUB"  # 동아리
+    ACTIVITY = "ACTIVITY"  # 대외활동
+    CAREER = "CAREER"  # 취업 준비
+    OTHER = "OTHER"  # 기타(자유 모음)
 
 
 class ProjectScope(StrEnum):

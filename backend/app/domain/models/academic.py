@@ -20,6 +20,7 @@ from app.domain.models.base import (
     enum_type,
 )
 from app.domain.models.enums import (
+    CollectionType,
     CourseKind,
     ModuleItemKind,
     ProjectScope,
@@ -91,6 +92,7 @@ class Course(IdMixin, TimestampMixin, Base):
         enum_type(CourseKind), default=CourseKind.LECTURE, server_default=CourseKind.LECTURE.value
     )
     project_scope: Mapped[ProjectScope | None] = mapped_column(enum_type(ProjectScope))  # 프로젝트 과목만
+    collection_type: Mapped[CollectionType | None] = mapped_column(enum_type(CollectionType))  # 11/29 모음만
     name: Mapped[str] = mapped_column(sa.String(255))  # 원문. 예: "이산수학 01분반"
     course_code: Mapped[str | None] = mapped_column(sa.String(100))
     section: Mapped[str | None] = mapped_column(sa.String(20))  # "01분반". normalize로 추출
@@ -126,6 +128,11 @@ class Course(IdMixin, TimestampMixin, Base):
     @property
     def is_project(self) -> bool:
         return self.kind == CourseKind.PROJECT
+
+    @property
+    def is_user_made(self) -> bool:
+        """사용자가 직접 만든 자료 칸(프로젝트 과목, 모음). 주차·학기가 없고 eClass에서 가져올 것이 없다."""
+        return self.kind != CourseKind.LECTURE
 
 
 class CourseModule(IdMixin, TimestampMixin, Base):

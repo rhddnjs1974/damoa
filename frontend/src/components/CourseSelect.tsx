@@ -5,9 +5,11 @@ const SCOPES: ProjectScope[] = ['SCHOOL', 'EXTERNAL']
 
 // 과목 고르기: 이번 학기를 맨 위에, 나머지는 학기별로(올리기 판단 창, 과목 화면 옮기기, 로컬 폴더 후보).
 // 11/26: 직접 만든 프로젝트 과목은 학기 묶음 뒤에 '학교 프로젝트'·'학교 밖 활동'으로(보관한 프로젝트는 뺀다)
+// 11/29: 모음은 맨 끝 '모음' 묶음에(이름 뒤에 종류)
 export function CourseSelect({ value, onChange, label = '과목' }: { value: string; onChange: (v: string) => void; label?: string }) {
   const terms = useQuery({ queryKey: ['terms'], queryFn: getTerms })
   const projects = terms.data?.projects ?? []
+  const collections = terms.data?.collections ?? []
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
       <option value="">과목 없음(분류 안 함)</option>
@@ -36,6 +38,15 @@ export function CourseSelect({ value, onChange, label = '과목' }: { value: str
           </optgroup>
         )
       })}
+      {collections.length > 0 && (
+        <optgroup label="모음">
+          {collections.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.type === 'OTHER' ? c.name : `${c.name} (${c.type_label})`}
+            </option>
+          ))}
+        </optgroup>
+      )}
     </select>
   )
 }

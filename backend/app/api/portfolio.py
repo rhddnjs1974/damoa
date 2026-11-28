@@ -213,7 +213,7 @@ def _own_course_or_none(session: Session, user: User, course_id: uuid.UUID | Non
     course = session.get(Course, course_id)
     if course is None or course.user_id != user.id:
         raise _bad("고른 과목이 없습니다")
-    if course.kind == CourseKind.PROJECT:
+    if course.kind != CourseKind.LECTURE:
         raise _bad("연결 과목에는 수업 과목만 고를 수 있습니다")
     return course
 
