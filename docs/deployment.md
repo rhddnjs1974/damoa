@@ -222,6 +222,14 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
 - 로그인 없이: `/api/health` ok(db ok, 0.69~0.82초), `POST /api/collections` 401, `/api/privacy`의 판 `2026-11-29`.
 - 자동 시험(스테이징 시험 계정): `home.spec.ts`·`upload.spec.ts` 11개 통과(44.8초). 판이 바뀌어 로그인 뒤 다시 동의 화면이 나오고, 시험이 동의한 뒤 이어 감.
 
+## 11/29 운영 배포(기능 동결)
+
+11/28 회의 결정대로 최재원이 '운영에 배포 후 팀원이 운영에서 점검'을 골라, 커밋 9fa9416을 `vercel deploy --prod`로 올렸다(배포 `damoa-48dy464fq`, 빌드 26초). 바로 전 운영 배포는 11/21의 `damoa-ob32iz5ox`(되돌릴 때 그 배포를 다시 운영으로. 단 마이그레이션은 되돌려지지 않는다).
+- 들어간 것: 11/21 뒤 커밋 전부(프로젝트 = 과목, 파일 처리, 여러 곳에 속하게, 일괄 내려받기, 거르기, 타임라인 시안), 11/29 파일럿 eClass 연결, 모음, 외부 AI용 글 내보내기, 이미 정리된 폴더 올리기, 새 프로젝트로 묶기 제안. 운영 DB 마이그레이션 4개(`e6f7a8b9c0d1`, `e7f8a9b0c1d2`, `f8a9b0c1d2e3`, `a9b0c1d2e3f4`).
+- 확인(로그인하지 않고): `/api/health` ok(0.71~0.76초), 화면 번들 이름이 스테이징과 같음(`index-CGz1Kvv4.js`), `/api/terms`·`/api/group-suggestions`·`POST /api/collections` 401, 없는 계정 로그인 401, `/api/privacy` 판 `2026-11-29`(문의 연락처 null).
+- 스테이징 자동 시험: `home`·`upload`·`download-bundle`·`decision` 19개 중 15개 통과, 1개 건너뜀, 3개 실패. 실패 3개는 스테이징 시험 계정에 수업 과목이 없고 시험이 만든 프로젝트만 있어 파일이 프로젝트(주차 없음)로 들어간 탓이다. 같은 시험이 합성 수업 과목이 있는 내 PC DB에서는 5개 모두 통과했다(같은 커밋).
+- 남은 것: 운영에 `PILOT_SIGNUP_CODE`·`PRIVACY_CONTACT`가 없어 파일럿 가입은 닫혀 있다. 운영 `ANTHROPIC_API_KEY`는 11/17에 넣은 값이라 살아 있는지 로그인 없이는 볼 수 없다(팀원 점검에서 필기 인식이 되는지로 본다).
+
 ## 아직 확인하지 못한 것
 
 - GitHub 자동 배포: Vercel 계정에 GitHub 로그인 연결이 없어 연결하지 못함. 지금은 `vercel deploy --prod`로 올린다
