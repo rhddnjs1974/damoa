@@ -156,9 +156,10 @@ export function FeedbackButton({
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button type="button" className={className} onClick={() => setOpen(true)} aria-haspopup="dialog">
+      <button type="button" className={className} onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={label}>
         {icon && <Icon name="feedback" size={16} />}
-        {label}
+        {/* 11/29 휴대폰 위쪽 막대에서는 글자를 숨기고 아이콘만(aria-label은 그대로) */}
+        <span className="fb-open-label">{label}</span>
       </button>
       {open && <FeedbackDialog initialKind={kind} onClose={() => setOpen(false)} />}
     </>

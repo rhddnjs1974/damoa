@@ -55,6 +55,7 @@ import { refreshAfterDecision, useUpload, type DropTarget } from '../upload/stat
 import { placeHint, useDropZone } from '../upload/zone.ts'
 import { ProjectPanel } from './ProjectPage.tsx'
 import { CollectionHeadActions } from '../components/Collections.tsx' // 11/29 모음
+import { collectionExample } from '../api/client.ts'
 
 const STATE_LABEL: Record<string, string> = {
   SUBMITTED: '제출 완료',
@@ -1306,10 +1307,13 @@ function CollectionCourseView({
                   {c.unweeked_files.length > 0 ? (
                     <MyFiles files={c.unweeked_files} onOpen={onOpen} selectedId={selected?.id ?? null} />
                   ) : (
-                    <p className="muted">
-                      아직 자료가 없습니다. 파일이나 폴더를 여기에 놓거나 '파일 올리기'로 넣으세요. 홈에 놓아도 이름·폴더·내용으로
-                      이 모음을 찾아 넣습니다.
-                    </p>
+                    <div className="muted col-empty">
+                      <p>아직 자료가 없습니다. 파일이나 폴더를 여기에 놓거나 '파일 올리기'로 넣으세요.</p>
+                      {collectionExample(c.collection_type) && <p>넣을 만한 것: {collectionExample(c.collection_type)}</p>}
+                      <p>
+                        파일 이름이나 폴더 이름에 &apos;{c.name}&apos;이 들어 있으면 홈에 놓아도 자동 분류가 이 모음을 찾아 제안합니다.
+                      </p>
+                    </div>
                   )}
                 </section>
                 <OldVersionsShelf courseId={c.id} />

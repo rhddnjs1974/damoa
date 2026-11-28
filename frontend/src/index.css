@@ -7091,3 +7091,43 @@ button.nav-add {
   background: var(--surface);
   border-top: 1px solid var(--border);
 }
+
+/* 11/29 빈 모음 화면 안내 */
+.col-empty p {
+  margin: 0 0 4px;
+}
+
+/* 11/29 다듬기: 휴대폰 위쪽 막대를 두 줄로. 첫 줄은 메뉴·학기·의견 보내기(아이콘만), 둘째 줄은 검색·설정·로그아웃.
+   이름·이메일·동그라미는 숨긴다(설정 화면 맨 위에 이름과 이메일이 있다) */
+@media (max-width: 760px) {
+  .topbar {
+    gap: 8px;
+    padding: 8px 12px;
+  }
+
+  .topbar .fb-open {
+    order: 1;
+    margin-left: auto;
+  }
+
+  .topbar .fb-open .fb-open-label {
+    display: none;
+  }
+
+  .topbar .search {
+    order: 2;
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+
+  .topbar .user-menu {
+    order: 3;
+    gap: 6px;
+    margin-left: 0;
+  }
+
+  .topbar .user-menu > div,
+  .topbar .user-menu > .avatar {
+    display: none;
+  }
+}

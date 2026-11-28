@@ -212,6 +212,19 @@ export const COLLECTION_TYPES: { value: CollectionType; label: string; example: 
   { value: 'CAREER', label: '취업 준비', example: '자기소개서' },
   { value: 'OTHER', label: '기타', example: '읽을거리' },
 ]
+// 11/29 다듬기: 빈 모음 화면에 종류별로 넣을 만한 것을 보인다(정한 예시)
+const COLLECTION_EXAMPLES: Partial<Record<CollectionType, string>> = {
+  STUDY: '강의 영상 정리, 책 요약, 문제 풀이 노트',
+  EXAM: '기출 정리, 오답 노트, 접수 확인서·성적표',
+  CLUB: '회의록, 발표 자료, 활동 사진',
+  ACTIVITY: '활동 보고서, 수료증, 결과물',
+  CAREER: '자기소개서, 이력서, 면접 준비 노트',
+}
+
+export function collectionExample(type: CollectionType | null | undefined): string | null {
+  return (type && COLLECTION_EXAMPLES[type]) || null
+}
+
 export const createCollection = (body: { name: string; type: CollectionType }): Promise<CollectionCourse> =>
   fetchJson('/api/collections', jsonInit('POST', body))
 export const patchCollection = (id: string, body: { name?: string; type?: CollectionType }): Promise<CollectionCourse> =>
