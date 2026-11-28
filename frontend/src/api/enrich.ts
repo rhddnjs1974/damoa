@@ -55,7 +55,15 @@ export type RelatedFile = {
   earlier: boolean
 }
 
-export type PendingFile = { file_id: string; filename: string; status: string; pages_done: number; pages_total: number | null }
+// kind: handwriting(필기 인식) | transcript(전사본 본문 AI 교정, 11/28)
+export type PendingFile = {
+  file_id: string
+  filename: string
+  kind: 'handwriting' | 'transcript'
+  status: string
+  pages_done: number
+  pages_total: number | null
+}
 
 const json = (body: unknown): RequestInit => ({
   method: 'POST',
@@ -96,6 +104,11 @@ export function markTranscript(
   mediaSeconds: number | null,
 ): Promise<{ processing: Processing; highlights: Highlight[] }> {
   return fetchJson(`/api/files/${fileId}/transcript`, json({ media_name: mediaName, media_seconds: mediaSeconds }))
+}
+
+// 전사본 본문 AI 교정 한 걸음(조각 하나). 다 고치면 서버가 출제 암시 카드를 다시 만든다(11/28)
+export function transcriptStep(fileId: string): Promise<{ processing: Processing; highlights: Highlight[] }> {
+  return fetchJson(`/api/files/${fileId}/transcript/step`, { method: 'POST' })
 }
 
 export function rebuildHighlights(fileId: string): Promise<{ processing: Processing; highlights: Highlight[] }> {

@@ -2,7 +2,7 @@
 // 사진은 이 브라우저에서 긴 변 2000px JPEG로 줄인 사본을 보낸다(Claude 사진 크기 상한과 배포 서버 요청 상한 4.5MB 때문).
 // 원본은 그대로 둔다. 아이폰 HEIC는 이 브라우저가 열 수 있을 때만(사파리) 줄여 보낸다.
 import { fileContentUrl } from '../api/client.ts'
-import { handwritingStep, type Processing } from '../api/enrich.ts'
+import { handwritingStep, transcriptStep, type Processing } from '../api/enrich.ts'
 
 const IMAGE_SUFFIXES = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.heic', '.heif', '.bmp']
 const MAX_SIDE = 2000
@@ -64,4 +64,19 @@ export async function runHandwriting(
     if (p.status === 'done' || p.status === 'failed' || p.status === 'skipped') return p
   }
   throw new Error('필기 인식이 끝나지 않았습니다')
+}
+
+// 전사본 본문 AI 교정(11/28 결정). 조각마다 한 번씩 부르고, 마지막 걸음에서 서버가 출제 암시 카드를 다시 만든다
+export async function runTranscriptFix(
+  fileId: string,
+  onStep?: (p: Processing) => void,
+  signal?: AbortSignal,
+): Promise<Processing> {
+  for (let guard = 0; guard < 200; guard++) {
+    if (signal?.aborted) throw new DOMException('멈춤', 'AbortError')
+    const { processing } = await transcriptStep(fileId)
+    onStep?.(processing)
+    if (processing.status === 'done' || processing.status === 'failed') return processing
+  }
+  throw new Error('전사본 고치기가 끝나지 않았습니다')
 }

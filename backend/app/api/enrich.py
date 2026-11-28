@@ -242,6 +242,23 @@ def mark_transcript(file_id: uuid.UUID, body: TranscriptIn, session: Session = D
     return TranscriptOut(processing=_out(session, file, ft, client, note), highlights=[_hl(c) for c in cards])
 
 
+@router.post("/files/{file_id}/transcript/step", response_model=TranscriptOut)
+def transcript_step(file_id: uuid.UUID, session: Session = Depends(get_session), user: User = Depends(get_current_user),
+                    client: LlmClient | None = Depends(get_enrich_client)) -> TranscriptOut:
+    """전사본 본문 AI 교정 한 걸음(11/28 최재원 결정). 다 고치면 출제 암시 카드를 다시 만든다."""
+    if client is None:
+        raise HTTPException(status_code=503, detail={"message": "AI 처리가 꺼져 있습니다"})
+    file = _own_file(session, user, file_id)
+    try:
+        ft, cards, note = svc.run_transcript_step(session, user, file, client, limits=_limits(session, user))
+    except svc.EnrichError as exc:
+        raise _fail(exc) from None
+    if not cards and ft.enrich_status == "done":
+        cards = list(session.scalars(sa.select(LectureHighlight).where(LectureHighlight.file_id == file.id)
+                                     .order_by(LectureHighlight.position)).all())
+    return TranscriptOut(processing=_out(session, file, ft, client, note), highlights=[_hl(c) for c in cards])
+
+
 @router.post("/files/{file_id}/highlights/rebuild", response_model=TranscriptOut)
 def rebuild_highlights(file_id: uuid.UUID, session: Session = Depends(get_session), user: User = Depends(get_current_user),
                        client: LlmClient | None = Depends(get_enrich_client)) -> TranscriptOut:
@@ -341,6 +358,7 @@ def related_open(body: RelatedOpenIn, session: Session = Depends(get_session), u
 class PendingOut(BaseModel):
     file_id: uuid.UUID
     filename: str
+    kind: str  # handwriting(필기 인식) | transcript(전사본 AI 교정, 11/28)
     status: str
     pages_done: int
     pages_total: int | None
@@ -349,14 +367,14 @@ class PendingOut(BaseModel):
 @router.get("/processing/pending", response_model=list[PendingOut])
 def pending(session: Session = Depends(get_session), user: User = Depends(get_current_user),
             client: LlmClient | None = Depends(get_enrich_client)) -> list[PendingOut]:
-    """필기 인식을 기다리는 내 파일(화면이 이어서 처리한다). AI가 꺼져 있으면 비어 있다."""
+    """처리를 기다리는 내 파일(필기 인식, 전사본 AI 교정). 화면이 이어서 처리한다. AI가 꺼져 있으면 비어 있다."""
     if client is None:
         return []
     rows = session.execute(
         sa.select(File, FileText).join(FileText, FileText.file_id == File.id)
-        .where(File.user_id == user.id, File.superseded_by_id.is_(None), FileText.enrich_kind == "handwriting",
+        .where(File.user_id == user.id, File.superseded_by_id.is_(None), FileText.enrich_kind.in_(["handwriting", "transcript"]),
                FileText.enrich_status.in_(["pending", "running"]))
         .order_by(File.created_at.desc()).limit(50)
     ).all()
-    return [PendingOut(file_id=f.id, filename=f.filename, status=ft.enrich_status or "pending",
+    return [PendingOut(file_id=f.id, filename=f.filename, kind=ft.enrich_kind or "handwriting", status=ft.enrich_status or "pending",
                        pages_done=ft.enrich_pages_done or 0, pages_total=ft.enrich_pages_total) for f, ft in rows]

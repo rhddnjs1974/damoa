@@ -63,7 +63,12 @@ export function ProcessedText({ text }: { text: string }) {
 }
 
 function statusText(p: Processing): string | null {
-  if (p.kind === 'transcript') return p.media_seconds ? `강의 녹음 전사본(${formatTime(p.media_seconds)})` : '강의 녹음 전사본'
+  if (p.kind === 'transcript') {
+    const label = p.media_seconds ? `강의 녹음 전사본(${formatTime(p.media_seconds)})` : '강의 녹음 전사본'
+    if (p.status === 'pending' || p.status === 'running') return `${label}, AI가 오타를 고치는 중(${p.pages_done}/${p.pages_total ?? '?'}조각)`
+    if (p.status === 'failed') return `${label}, 오타 고치기 실패: ${p.error ?? ''}`
+    return label
+  }
   if (p.kind !== 'handwriting') return null
   if (p.status === 'pending') return '손글씨까지 읽을 차례입니다'
   if (p.status === 'running') return `손글씨까지 읽는 중(${p.pages_done}/${p.pages_total ?? '?'}쪽)`
@@ -107,7 +112,10 @@ export function ProcessingBar({ fileId, filename, compact }: { fileId: string; f
       return (await rebuildHighlights(fileId)).processing
     },
     onError: (e) => setError(e instanceof Error ? e.message : String(e)),
-    onSettled: refresh,
+    onSettled: () => {
+      refresh()
+      void queryClient.invalidateQueries({ queryKey: ['processing-pending'] }) // 전사본으로 보면 AI 교정이 이어진다
+    },
   })
   const p = q.data
   if (!p) return q.error ? <p className="status status-error">{q.error.message}</p> : null

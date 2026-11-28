@@ -208,24 +208,64 @@ def test_recognized_text_reclassifies_an_unclassified_photo(api: TestClient, fak
     assert ev.suggested_course_id == course.id and ev.decided_at is None
 
 
-def test_transcript_cards_keep_original_quotes(api: TestClient, fake: FakeLlmClient, session: Session) -> None:
-    lines = ["[00:05] 오늘은 스택을 배웁니다."] + [f"[{i:02d}:00] 평범한 설명 {i}입니다." for i in range(1, 12)]
-    lines.insert(3, "[01:30] 이건 시험에 반드시 나옵니다. 스택의 push와 pop을 꼭 외워 두세요.")
-    text = "\n".join(lines)
+def test_transcript_is_corrected_by_ai_then_cards_are_rebuilt(api: TestClient, fake: FakeLlmClient, session: Session,
+                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    """11/28 결정: 전사본으로 표시하면 규칙 카드를 먼저 보이고, 본문 AI 교정을 조각마다 한 뒤 카드를 AI로 다시 만든다."""
+    from app.domain.services import enrich as svc
+
+    monkeypatch.setattr(svc, "TRANSCRIPT_CHUNK_CHARS", 60)  # 조각을 여럿으로 나눠 이어 하기를 시험
+    lines = ["[00:05] 오늘은 스탭을 배웁니다."] + [f"[{i:02d}:00] 평범한 설명 {i}입니다." for i in range(1, 6)]
+    lines.insert(3, "[01:30] 이건 시험에 반드시 나옵니다. 스탭의 push와 pop을 꼭 외워 두세요.")
+    text = chr(10).join(lines)
     f = _upload(api, "3주차 녹음 전사본.txt", text.encode())
-    fake.reply = json.dumps({"items": [{"id": 0, "importance": "high", "corrected": "스택의 push와 pop을 외우기",
-                                        "reason": "교수님이 반드시 나온다고 함", "concept": "스택"},
-                                       {"id": 99, "importance": "high", "corrected": "x", "reason": "x", "concept": "x"}]},
-                            ensure_ascii=False)
     res = api.post(f"/api/files/{f['id']}/transcript", json={"media_name": "3주차.m4a", "media_seconds": 4500})
     assert res.status_code == 200, res.text
     body = res.json()
-    assert body["processing"]["kind"] == "transcript" and body["processing"]["media_seconds"] == 4500
-    cards = body["highlights"]
+    p = body["processing"]
+    assert p["kind"] == "transcript" and p["status"] == "pending" and p["media_seconds"] == 4500 and p["pages_total"] > 1
+    assert body["highlights"] and all(c["method"] == "rule" for c in body["highlights"])
+    assert [x["kind"] for x in api.get("/api/processing/pending").json()] == ["transcript"]
+
+    def fix_reply(**kwargs: object) -> None:
+        prompt = str(kwargs.get("prompt") or "")
+        rows = [json.loads(ln) for ln in prompt.splitlines() if ln.startswith('{"i"')]
+        fake.reply = json.dumps({"lines": [{"i": r["i"], "text": r["text"].replace("스탭", "스택")} for r in rows]},
+                                ensure_ascii=False)
+
+    original_complete = fake.complete
+
+    def complete(prompt: str, **kwargs: object):  # noqa: ANN202
+        if "받아 적은 글" in prompt:
+            fix_reply(prompt=prompt)
+        else:
+            fake.reply = json.dumps({"items": [{"id": 0, "importance": "high", "corrected": "스택의 push와 pop을 외우기",
+                                                "reason": "교수님이 반드시 나온다고 함", "concept": "스택"}]}, ensure_ascii=False)
+        return original_complete(prompt, **kwargs)
+
+    monkeypatch.setattr(fake, "complete", complete)
+    for _ in range(20):
+        step = api.post(f"/api/files/{f['id']}/transcript/step")
+        assert step.status_code == 200, step.text
+        if step.json()["processing"]["status"] == "done":
+            break
+    done = step.json()
+    assert "스탭" not in done["processing"]["text"] and "[01:30] 이건 시험에" in done["processing"]["text"]
+    assert done["processing"]["original_text"] == text
+    assert {"from": "스탭을", "to": "스택을", "count": 1, "by": "ai"} in done["processing"]["corrections"]
+    cards = done["highlights"]
     assert len(cards) == 1 and cards[0]["method"] == "ai" and cards[0]["start_sec"] == 90.0
-    assert all(line in text for line in cards[0]["quote"].split(chr(10)))  # 근거는 전사본 원래 문장
+    assert all(line in done["processing"]["text"] for line in cards[0]["quote"].split(chr(10)))
     v = api.post(f"/api/highlights/{cards[0]['id']}/verdict", json={"verdict": "agree"}).json()
     assert v["verdict"] == "agree"
+    logs = session.scalars(sa.select(AiUsageLog).where(AiUsageLog.feature == "enrich.transcript")).all()
+    assert len(logs) == done["processing"]["pages_total"]
+
+
+def test_ai_line_that_changes_too_much_is_ignored() -> None:
+    from app.domain.services.enrich import _fix_line
+
+    assert _fix_line("[00:05] 스탭을 배웁니다.", "[00:09] 스택을 배웁니다.") == "[00:05] 스택을 배웁니다."
+    assert _fix_line("[00:05] 스탭을 배웁니다.", "스택이라는 자료구조를 아주 길게 설명하며 새 내용을 더한 문장입니다.") == "[00:05] 스탭을 배웁니다."
 
 
 def test_transcript_without_ai_uses_rules(api: TestClient) -> None:

@@ -161,6 +161,7 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
             if (files[0]) await markTranscript(files[0].id, name, Math.round(result.seconds))
           }
           await mutateAsync({ files: [picked], target: { ...(target ?? {}), after } })
+          void queryClient.invalidateQueries({ queryKey: ['processing-pending'] }) // 전사본 본문 AI 교정이 이어진다(11/28)
           setNotice(`'${name}'을(를) 글자로 받아 적어 올렸습니다(${Math.round(result.elapsedMs / 1000)}초 걸림). 녹음 원본은 올리지 않았습니다.`)
         } catch (err) {
           if (err instanceof DOMException && err.name === 'AbortError') break
@@ -173,7 +174,7 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
       audioRunning.current = false
       setTranscribing(null)
     }
-  }, [mutateAsync])
+  }, [mutateAsync, queryClient])
 
   const cancelTranscribe = useCallback(() => {
     audioQueue.current = []

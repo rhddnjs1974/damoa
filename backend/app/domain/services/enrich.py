@@ -688,8 +688,155 @@ def mark_transcript(session: Session, user: User, file: File, *, media_name: str
         if corrections:
             _set_text(ft, fixed)
             ft.corrections = [c.as_dict() for c in corrections]
+    if client is not None:
+        # 11/28 최재원 결정: 본문 전체를 AI로 한 번 더 고친다(짧은 전공 낱말 오타). 조각마다 화면이 /transcript/step을 부르고,
+        # 다 고치면 출제 암시 카드를 AI로 다시 만든다. 그동안은 규칙 카드를 먼저 보인다
+        chunks = transcript_chunks(ft.text or "")
+        ft.enrich_status = "pending"
+        ft.enrich_pages_done = 0
+        ft.enrich_pages_total = len(chunks)
+        ft.enrich_partial = None
+        session.commit()
+        cards, _ = build_highlights(session, user, file, None, limits=limits, dictionary=dictionary)
+        return _text_row(session, file), cards, "AI가 전사본 오타를 고치는 중입니다. 다 고치면 출제 암시 카드를 다시 만듭니다"
     session.commit()
     cards, note = build_highlights(session, user, file, client, limits=limits, dictionary=dictionary)
+    return _text_row(session, file), cards, note
+
+
+# --- 전사본 본문 AI 교정(11/28 최재원 결정) ------------------------------------------------------------------------
+
+FEATURE_TRANSCRIPT = "enrich.transcript"
+TRANSCRIPT_CHUNK_CHARS = 3_000  # 한 번에 고치는 글자 수(정한 값). 출력도 비슷한 길이라 300초 안에 넉넉히 끝나게
+TRANSCRIPT_MAX_OUTPUT = 8_000
+_STAMP = re.compile(r"^\s*\[(?:\d{1,2}:)?\d{1,2}:\d{2}(?:\.\d+)?\]\s*")
+
+_TRANSCRIPT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "lines": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"i": {"type": "integer"}, "text": {"type": "string"}},
+                "required": ["i", "text"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["lines"],
+    "additionalProperties": False,
+}
+
+
+def transcript_chunks(text: str, size: int | None = None) -> list[list[str]]:
+    """줄을 나누지 않고 size(기본 TRANSCRIPT_CHUNK_CHARS) 글자 안팎으로 묶는다. 빈 전사본도 조각 하나."""
+    size = size or TRANSCRIPT_CHUNK_CHARS
+    chunks: list[list[str]] = [[]]
+    count = 0
+    for line in text.splitlines():
+        if chunks[-1] and count + len(line) > size:
+            chunks.append([])
+            count = 0
+        chunks[-1].append(line)
+        count += len(line) + 1
+    return chunks
+
+
+def _fix_line(original: str, proposed: str) -> str:
+    """AI가 고친 줄을 받아들일지. 시각 표시는 늘 원래 것을 쓰고, 길이가 크게 달라지면(내용을 더하거나 뺐다고 봄) 원래 줄."""
+    stamp = _STAMP.match(original)
+    head = stamp.group(0) if stamp else ""
+    body = original[len(head):]
+    new = _STAMP.sub("", proposed.strip()) if head else proposed.strip()
+    if not new or not body.strip():
+        return original
+    if not 0.6 <= len(new) / max(1, len(body)) <= 1.5:
+        return original
+    return head + new
+
+
+def _word_changes(before: str, after: str) -> list[tuple[str, str]]:
+    import difflib
+
+    a, b = before.split(), after.split()
+    out: list[tuple[str, str]] = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(a=a, b=b, autojunk=False).get_opcodes():
+        if op == "replace" and i2 - i1 <= 3 and j2 - j1 <= 3:
+            out.append((" ".join(a[i1:i2]), " ".join(b[j1:j2])))
+    return out
+
+
+def run_transcript_step(session: Session, user: User, file: File, client: LlmClient, *, limits: EnrichLimits,
+                        now: datetime | None = None) -> tuple[FileText, list[LectureHighlight], str | None]:
+    """전사본 본문 AI 교정 한 걸음(조각 하나). 다 되면 본문을 바꾸고 출제 암시 카드를 AI로 다시 만든다."""
+    now = now or utcnow()
+    ft = _text_row(session, file)
+    if ft.enrich_kind != "transcript" or ft.enrich_status not in ("pending", "running", "failed"):
+        raise EnrichError("전사본을 고칠 차례가 아닙니다", 409)
+    chunks = transcript_chunks(ft.text or "")
+    total = len(chunks)
+    done = min(ft.enrich_pages_done or 0, total)
+    if ft.enrich_status == "failed":
+        done = 0
+        ft.enrich_partial = None
+    ft.enrich_pages_total = total
+    if done < total:
+        lines = chunks[done]
+        dictionary = course_dictionary(session, user.id, file.course_id, file.id)
+        numbered = "\n".join(json.dumps({"i": i, "text": ln}, ensure_ascii=False) for i, ln in enumerate(lines))
+        prompt = (
+            "아래는 대학 강의 녹음을 기계가 자동으로 받아 적은 글의 일부입니다. 줄마다 받아 적기 오타만 고쳐 주세요.\n"
+            "- 잘못 들은 전공 낱말을 바로잡습니다(예: 스탭 → 스택, 귤 → 큐, '오 일' → O(1)). 띄어쓰기도 고칩니다.\n"
+            "- 내용을 더하거나 빼거나 요약하지 않습니다. 말투도 그대로 둡니다. 줄 번호 i와 줄 수를 바꾸지 않습니다.\n"
+            "- [mm:ss] 같은 시각 표시는 그대로 둡니다. 고칠 것이 없으면 원래 줄을 그대로 돌려줍니다.\n"
+            f"- 이 과목 자료에 자주 나오는 낱말: {_hint_terms(dictionary)}\n\n{numbered}"
+        )
+        row = _reserve(session, user, client, FEATURE_TRANSCRIPT, len(prompt) + 500, TRANSCRIPT_MAX_OUTPUT, limits)
+        try:
+            result = call_llm(session, client, feature=FEATURE_TRANSCRIPT, user_id=user.id, prompt=prompt,
+                              max_output_tokens=TRANSCRIPT_MAX_OUTPUT, json_schema=_TRANSCRIPT_SCHEMA, effort="low")
+        except LlmError as exc:
+            _release(session, row)
+            ft = _text_row(session, file)
+            ft.enrich_status = "failed"
+            ft.enrich_error = _llm_message(exc)
+            session.commit()
+            raise EnrichError(ft.enrich_error, 502) from None
+        _release(session, row)
+        try:
+            proposed = {int(x["i"]): str(x["text"]) for x in json.loads(result.text)["lines"] if isinstance(x, dict)}
+        except (ValueError, KeyError, TypeError):
+            proposed = {}  # 읽지 못하면 이 조각은 원래대로 둔다(돈을 낸 다른 조각까지 버리지 않게)
+        fixed = [_fix_line(ln, proposed[i]) if i in proposed else ln for i, ln in enumerate(lines)]
+        ft = _text_row(session, file)
+        piece = "\n".join(fixed)
+        ft.enrich_partial = piece if ft.enrich_partial is None else f"{ft.enrich_partial}\n{piece}"
+        ft.enrich_pages_done = done + 1
+        ft.enrich_model = result.model
+        ft.enrich_status = "running"
+        session.commit()
+        if done + 1 < total:
+            return ft, [], None
+    # 다 고침: 본문을 바꾸고(처음 본문은 original_text에 남아 있음) 바뀐 낱말을 교정 기록에 더한 뒤 카드를 다시 만든다
+    ft = _text_row(session, file)
+    before = ft.text or ""
+    after = ft.enrich_partial if ft.enrich_partial is not None else before
+    changes: dict[tuple[str, str], int] = {}
+    for b_line, a_line in zip(before.splitlines(), after.splitlines(), strict=False):
+        for pair in _word_changes(b_line, a_line):
+            changes[pair] = changes.get(pair, 0) + 1
+    if after != before:
+        keep = ft.corrections or []
+        _set_text(ft, after)
+        ft.corrections = keep + [{"from": a, "to": b, "count": n, "by": "ai"} for (a, b), n in
+                                 sorted(changes.items(), key=lambda kv: -kv[1])[:80]]
+    ft.enrich_status = "done"
+    ft.enrich_error = None
+    ft.enrich_partial = None
+    ft.enriched_at = now
+    session.commit()
+    cards, note = build_highlights(session, user, file, client, limits=limits)
     return _text_row(session, file), cards, note
 
 

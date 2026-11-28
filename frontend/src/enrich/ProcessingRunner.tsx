@@ -6,9 +6,9 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/client.ts'
 import { getPendingProcessing } from '../api/enrich.ts'
 import { useUpload } from '../upload/state.ts'
-import { runHandwriting } from './runner.ts'
+import { runHandwriting, runTranscriptFix } from './runner.ts'
 
-type Run = { name: string; done: number; total: number | null } | null
+type Run = { name: string; kind: 'handwriting' | 'transcript'; done: number; total: number | null } | null
 
 export default function ProcessingRunner() {
   const queryClient = useQueryClient()
@@ -36,9 +36,12 @@ export default function ProcessingRunner() {
     void (async () => {
       try {
         for (const f of list) {
-          setRun({ name: f.filename, done: f.pages_done, total: f.pages_total })
+          setRun({ name: f.filename, kind: f.kind, done: f.pages_done, total: f.pages_total })
           try {
-            await runHandwriting(f.file_id, f.filename, (p) => setRun({ name: f.filename, done: p.pages_done, total: p.pages_total }), signal)
+            const step = (p: { pages_done: number; pages_total: number | null }) =>
+              setRun({ name: f.filename, kind: f.kind, done: p.pages_done, total: p.pages_total })
+            if (f.kind === 'transcript') await runTranscriptFix(f.file_id, step, signal)
+            else await runHandwriting(f.file_id, f.filename, step, signal)
           } catch (err) {
             if (err instanceof DOMException && err.name === 'AbortError') return
             skip.current.add(f.file_id)
@@ -48,6 +51,8 @@ export default function ProcessingRunner() {
             }
           }
           void queryClient.invalidateQueries({ queryKey: ['processing', f.file_id] })
+          void queryClient.invalidateQueries({ queryKey: ['highlights', f.file_id] })
+          void queryClient.invalidateQueries({ queryKey: ['course-highlights'] })
           void queryClient.invalidateQueries({ queryKey: ['course'] })
           void queryClient.invalidateQueries({ queryKey: ['files', 'unclassified'] })
         }
@@ -62,7 +67,7 @@ export default function ProcessingRunner() {
   if (stopped) {
     return (
       <div className="en-runner" role="status">
-        필기 인식을 멈췄습니다: {stopped}{' '}
+        파일 처리를 멈췄습니다: {stopped}{' '}
         <button type="button" className="link-button" onClick={() => setStopped(null)}>
           닫기
         </button>
@@ -72,8 +77,8 @@ export default function ProcessingRunner() {
   if (!run) return null
   return (
     <div className="en-runner" role="status" aria-live="polite">
-      손글씨까지 읽는 중: {run.name}
-      {run.total && run.total > 1 ? ` (${run.done}/${run.total}쪽)` : ''}
+      {run.kind === 'transcript' ? '전사본 오타를 고치는 중' : '손글씨까지 읽는 중'}: {run.name}
+      {run.total && run.total > 1 ? ` (${run.done}/${run.total}${run.kind === 'transcript' ? '조각' : '쪽'})` : ''}
     </div>
   )
 }
