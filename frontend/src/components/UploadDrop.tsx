@@ -6,6 +6,7 @@ import { useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { getUnclassifiedFiles } from '../api/client.ts'
 import { useUpload } from '../upload/state.ts'
 import Icon from './Icon.tsx'
+import SortedFolderUpload from './SortedFolderUpload.tsx'
 
 function UploadDrop() {
   const { busy, progress, decisions, setPanelOpen, dropFrom, pick } = useUpload()
@@ -49,6 +50,8 @@ function UploadDrop() {
           <button type="button" onClick={() => folderInput.current?.click()} disabled={busy}>
             폴더 고르기
           </button>
+          {/* 11/28: 과목별로 정리해 둔 폴더는 폴더 이름으로 과목을 짝지어 확인한 뒤 한 번에 넣는다 */}
+          <SortedFolderUpload disabled={busy} />
         </div>
         <input ref={fileInput} type="file" multiple hidden onChange={onPick} />
         <input ref={folderInput} type="file" hidden onChange={onPick} {...{ webkitdirectory: '' }} />

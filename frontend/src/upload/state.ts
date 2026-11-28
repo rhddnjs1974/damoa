@@ -3,6 +3,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { createContext, useContext } from 'react'
 import type { FileItem, UploadResult, UploadTarget } from '../api/client.ts'
 import type { ModelKey, TranscribeProgress } from '../enrich/transcribe.ts'
+import type { SortedOutcome, SortedPlan } from './sorted.ts'
 
 // job: 한 번 놓기(또는 고르기)마다 하나. 폴더를 여러 요청으로 나눠 올려도 같은 job이다
 export type Uploaded = { result: UploadResult; path: string; job: number }
@@ -44,6 +45,8 @@ export type UploadState = {
   cancelTranscribe: () => void
   audioModel: ModelKey
   setAudioModel: (m: ModelKey) => void
+  // 이미 정리된 폴더 올리기(11/28): 정한 자리로 넣고, 자동 분류를 고른 파일은 지금처럼 판단 창으로, 녹음은 받아 적기 줄로 보낸다
+  sendSorted: (plan: SortedPlan) => Promise<SortedOutcome>
 }
 
 // 놓은 자리(과목 화면 주차 칸·강의안 항목·과제 카드, 달력 날짜 칸). after: 올린 요청마다 결과 파일로 이어서 할 일

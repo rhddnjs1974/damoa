@@ -8,6 +8,9 @@
 - DELETE /api/files/{id}           내 파일 지우기(옛 판도 함께, 11/19 결정 11)
 - GET   /api/storage               내가 쓴 용량과 큰 파일 20개(설정 화면, 11/19 결정 11)
 - GET   /api/metrics/classification  자동 분류 수정률
+- POST  /api/files/folder-match     이미 정리된 폴더 올리기(11/28): 폴더 이름을 내 과목에 짝지어 돌려줌(저장 안 함).
+                                    올릴 때 파일마다 assigned(과목·주차, 과목 없음 = 분류 안 됨)를 붙이면 분류하지 않고 그 자리에 넣는다
+                                    (두 경로 모두, 내 과목인지 확인, 분류 기록 안 남김)
 
 올릴 때 자리 정하기(11/19 4번 묶음): course_id(과목 카드), course_id + week_no(과목 화면 주차 칸),
 drop_date(달력 날짜 칸: 과목은 자동, 주차는 날짜로). Blob 등록(/api/files/register)도 같은 칸을 받는다.
@@ -77,9 +80,11 @@ from app.domain.services.my_files import (
     unreferenced_keys,
 )
 from app.domain.services.local_folder import millis
+from app.domain.services.folder_match import MAX_MATCH_FOLDERS, CourseRef, load_course_refs, match_folders
 from app.domain.services.uploads import (
     MAX_FILES_PER_REQUEST,
     MAX_UPLOAD_BYTES,
+    Assigned,
     Placement,
     UploadInput,
     UploadResult,
@@ -254,6 +259,19 @@ class PlacementIn(BaseModel):
         return Placement(self.course_id, self.week_no, self.suggested_course_id, self.suggested_week, self.confidence)
 
 
+class AssignedIn(BaseModel):
+    """이미 정리된 폴더 올리기(11/28)에서 사용자가 확인한 자리. course_id가 없으면 '분류 안 됨으로 넣기'.
+
+    과목은 서버가 내 과목인지 다시 본다(남의 과목이면 400). 분류 기록을 남기지 않는다(사용자가 정한 자리, M2에서 빠짐).
+    """
+
+    course_id: uuid.UUID | None = None
+    week_no: int | None = None
+
+    def to_domain(self) -> Assigned:
+        return Assigned(self.course_id, self.week_no)
+
+
 class BlobItemIn(BaseModel):
     pathname: str = Field(max_length=900)
     filename: str = Field(max_length=500)
@@ -261,6 +279,7 @@ class BlobItemIn(BaseModel):
     modified_at: int | None = None  # 브라우저의 File.lastModified(밀리초)
     relative_path: str | None = Field(default=None, max_length=2000)
     placement: PlacementIn | None = None
+    assigned: AssignedIn | None = None
 
 
 class BlobRegisterIn(BaseModel):
@@ -568,7 +587,8 @@ def register_blob_files(
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": f"'{item.filename}': {exc}"}) from None
             when = millis(item.modified_at)  # 이상한 값(음수·아주 큰 값)이면 모름으로(11/16 검토: 500이 나던 것)
             inputs.append(UploadInput(item.filename, item.content_type, data, when, item.relative_path or None,
-                                      item.placement.to_domain() if item.placement is not None else None))
+                                      item.placement.to_domain() if item.placement is not None else None,
+                                      item.assigned.to_domain() if item.assigned is not None else None))
             keys.append(BLOB_KEY_PREFIX + item.pathname)
         try:
             results = store_uploads(session, user, inputs, storage_dir, course_id=body.course_id, stored_keys=keys,
@@ -587,6 +607,7 @@ def upload_files(
     placement: Annotated[list[str] | None, Form()] = None,
     week_no: Annotated[int | None, Form()] = None,
     drop_date: Annotated[date | None, Form()] = None,
+    assigned: Annotated[list[str] | None, Form()] = None,
     session: Session = Depends(get_session),
     lms: tuple[User, LmsConnection] = Depends(get_lms),
     storage_dir: Path = Depends(get_storage_dir),
@@ -600,6 +621,8 @@ def upload_files(
     placement: 로컬 폴더 후보에서 승인한 자리(파일마다 JSON 한 줄, 없으면 빈 문자열). files와 같은 순서.
     week_no: course_id와 함께 주면 과목 화면 주차 칸에 놓은 것. 그 과목·주차로 고정(자동 분류 기록 안 함).
     drop_date: 달력 날짜 칸에 놓은 날짜(YYYY-MM-DD). 과목은 자동 분류, 주차는 그 날짜의 학기 주차(기록 남김, M2).
+    assigned: 이미 정리된 폴더 올리기에서 확인한 자리(파일마다 JSON 한 줄 {"course_id", "week_no"}, 없으면 빈 문자열).
+    files와 같은 순서. 분류하지 않고 그 자리에 넣는다(기록 안 함). Blob 등록의 items[].assigned와 같다.
     """
     user, _ = lms
     if os.environ.get("VERCEL"):
@@ -619,6 +642,7 @@ def upload_files(
     stamps = modified_at or []
     paths = relative_path or []
     places = placement or []
+    assigns = assigned or []
     inputs: list[UploadInput] = []
     for index, upload in enumerate(files):
         data = upload.file.read(MAX_UPLOAD_BYTES + 1)
@@ -635,7 +659,12 @@ def upload_files(
             place = PlacementIn.model_validate_json(raw).to_domain() if raw else None
         except ValueError:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "승인한 자리의 꼴이 맞지 않습니다"}) from None
-        inputs.append(UploadInput(upload.filename or "", upload.content_type, data, when, path or None, place))
+        raw_assigned = assigns[index] if index < len(assigns) else ""
+        try:
+            fixed = AssignedIn.model_validate_json(raw_assigned).to_domain() if raw_assigned else None
+        except ValueError:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "정한 자리의 꼴이 맞지 않습니다"}) from None
+        inputs.append(UploadInput(upload.filename or "", upload.content_type, data, when, path or None, place, fixed))
     _room_or_413(session, user, sum(len(item.data) for item in inputs), limit)
 
     try:
@@ -667,6 +696,67 @@ def _result_out(session: Session, r: UploadResult) -> UploadResultOut:
         if r.duplicate_of is not None
         else None,
         similar=[SimilarHintOut(pair_id=h.pair_id, file_id=h.file_id, filename=h.filename, kind=h.kind) for h in r.similar],
+    )
+
+
+class FolderMatchIn(BaseModel):
+    """이미 정리된 폴더 올리기(11/28): 화면이 읽은 파일들의 폴더 경로(파일 이름 뺀 부분, 폴더에 들지 않은 파일은 "")."""
+
+    folders: list[Annotated[str, Field(max_length=2000)]] = Field(max_length=MAX_MATCH_FOLDERS)
+
+
+class MatchCourseOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    kind: str  # lecture 수업 과목 / project 직접 만든 프로젝트 과목
+    term_name: str | None
+
+
+class FolderGroupOut(BaseModel):
+    key: str  # 과목 폴더 경로. 폴더에 들지 않은 파일은 ""
+    status: str  # matched 짝지음 / ambiguous 같은 이름 과목이 여럿 / none 짝 없음
+    course: MatchCourseOut | None
+    reason: str
+    candidates: list[MatchCourseOut]  # 짝 없음·여럿일 때 고를 만한 과목(자동으로 짝짓지 않음)
+    term_hint: str | None  # 위에 있던 학기 폴더 이름
+
+
+class FolderPlaceOut(BaseModel):
+    path: str  # 받은 폴더 경로 그대로
+    group: str  # FolderGroupOut.key
+    week_no: int | None  # 주차 폴더에서 읽은 주차
+    week_reason: str | None
+
+
+class FolderMatchOut(BaseModel):
+    groups: list[FolderGroupOut]
+    folders: list[FolderPlaceOut]
+
+
+def _course_ref_out(c: CourseRef) -> MatchCourseOut:
+    return MatchCourseOut(id=c.id, name=c.name, kind="project" if c.is_project else "lecture", term_name=c.term_name)
+
+
+@router.post("/files/folder-match", response_model=FolderMatchOut)
+def folder_match(
+    body: FolderMatchIn,
+    session: Session = Depends(get_session),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
+) -> FolderMatchOut:
+    """폴더 이름을 내 과목에 짝지어 돌려준다(저장하지 않음). 규칙은 services/folder_match.py, docs/classification.md.
+
+    화면은 이 짝을 보이고 사용자가 확인·고친 뒤 파일마다 assigned를 붙여 /api/files 또는 /api/files/register로 올린다.
+    폴더 이름은 짝을 찾는 데만 쓰고 남기지 않는다.
+    """
+    user, _ = lms
+    plan = match_folders(body.folders, load_course_refs(session, user.id))
+    return FolderMatchOut(
+        groups=[
+            FolderGroupOut(key=g.key, status=g.status, course=_course_ref_out(g.course) if g.course else None, reason=g.reason,
+                           candidates=[_course_ref_out(c) for c in g.candidates], term_hint=g.term_hint)
+            for g in plan.groups
+        ],
+        folders=[FolderPlaceOut(path=f.path, group=f.group, week_no=f.week_no, week_reason=f.week_reason) for f in plan.folders],
     )
 
 

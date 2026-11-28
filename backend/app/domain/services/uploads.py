@@ -10,6 +10,8 @@
   분류 기록을 남기지 않고(M2에서 빠짐), 날짜 칸은 과목을 자동으로 정하므로 기록을 남긴다(M2에 들어감, 방식 drop_date).
   놓은 날짜는 파일 하나의 학기 기간·마감 근처 근거와 주차에만 쓴다. 같이 올린 파일·이전 파일과 견주는 수정 시각 근거는
   실제 수정 시각으로 본다(검토에서 찾음: 모든 파일을 같은 정오로 보면 '수정 시각이 가까운 파일' 근거가 늘 켜졌다).
+- 이미 정리된 폴더 올리기(11/28 팀 회의): 파일마다 assigned(사용자가 확인한 과목·주차, 과목 없음 = 분류 안 됨). 과목 카드처럼
+  사용자가 정한 자리라 분류 기록을 남기지 않는다(M2에서 빠짐). 짝 맞추기는 services/folder_match.py.
 """
 
 from __future__ import annotations
@@ -58,7 +60,7 @@ from app.domain.models import (
 from app.domain.normalize.term import MAX_WEEK_NO, MIN_WEEK_NO
 from app.domain.services.course_weeks import week_of_day
 from app.domain.services.enrich import plan_on_upload
-from app.domain.services.metrics import decide_classification, record_classification
+from app.domain.services.metrics import decide_classification, log_event, record_classification
 from app.domain.services.similar_files import NewPair, PairHint, find_new_pairs_safely, hints_for
 from app.domain.services.skip_rules import SKIP_LABEL, upload_skip_reason
 from app.integrations.extract import extract_text
@@ -66,6 +68,8 @@ from app.integrations.extract import extract_text
 __all__ = [
     "MAX_FILES_PER_REQUEST",
     "MAX_UPLOAD_BYTES",
+    "SORTED_FOLDER_EVENT",
+    "Assigned",
     "Placement",
     "UploadInput",
     "UploadResult",
@@ -85,6 +89,9 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 LOCAL_FOLDER_TAG = "local_folder"  # 로컬 폴더 후보에서 승인해 올린 파일의 분류 기록(classification_events.experiment_tag)
 DROP_DATE_TAG = "drop_date"  # 달력 날짜 칸에 놓아 올린 파일의 분류 기록(과목은 자동, 주차는 날짜로)
+# 이미 정리된 폴더 올리기(11/28). 사용자가 정한 자리라 classification_events에 남기지 않고(M2에서 빠짐), 쓰임만 요청마다
+# event_logs에 수로 남긴다(파일·폴더·과목 이름은 남기지 않음)
+SORTED_FOLDER_EVENT = "upload.sorted_folder"
 # 날짜 칸에 놓을 수 있는 날짜 범위(달력이 잘못된 값을 보내도 학기 계산이 엉뚱해지지 않게)
 MIN_DROP_DATE = date(2000, 1, 1)
 MAX_DROP_DATE = date(2100, 12, 31)
@@ -106,6 +113,18 @@ class Placement:
 
 
 @dataclass(frozen=True)
+class Assigned:
+    """이미 정리된 폴더 올리기(11/28 팀 회의)에서 사용자가 확인한 자리. 사용자가 정한 자리라 분류 기록을 남기지 않는다.
+
+    course_id: 폴더와 짝지은 과목(사용자가 확인·고친 것). None이면 '분류 안 됨으로 넣기'(과목 없이 저장).
+    week_no: 주차 폴더에서 읽은 주차. 없으면 과목 카드에 놓을 때처럼 이름·날짜로 주차를 찾는다(프로젝트 과목은 주차 없음).
+    """
+
+    course_id: uuid.UUID | None
+    week_no: int | None = None
+
+
+@dataclass(frozen=True)
 class UploadInput:
     filename: str
     content_type: str | None
@@ -113,6 +132,7 @@ class UploadInput:
     modified_at: datetime | None = None  # 브라우저가 알려 준 파일 수정 시각
     relative_path: str | None = None  # 폴더를 끌어 놓았을 때 브라우저가 알려 준 상대 경로("proj01/report_images/a.png")
     placement: Placement | None = None  # 로컬 폴더 후보에서 승인한 자리. 있으면 다시 분류하지 않고 그 자리에 넣는다
+    assigned: Assigned | None = None  # 이미 정리된 폴더 올리기에서 확인한 자리. 있으면 분류하지 않고 기록도 남기지 않는다
 
 
 @dataclass
@@ -230,6 +250,8 @@ def store_uploads(
     자동 분류이므로 기록을 남긴다(experiment_tag=drop_date).
     course_id는 본인 과목이면 분류 후보에서 빠진 과목(기간이 지나 eClass가 id만 주는 과목)도 받는다. 학기 정보가
     없으므로 주차를 찾지 않고 주차 미정으로 넣는다(week_no를 함께 주면 그 주차).
+    파일마다 assigned가 있으면(이미 정리된 폴더 올리기) 분류하지 않고 그 자리에 넣으며 분류 기록을 남기지 않는다.
+    한 요청은 모두 assigned이거나 모두 아니어야 하고, course_id·week_no·drop_date·placement와 함께 줄 수 없다(_check_assigned).
     """
     if stored_keys is not None and len(stored_keys) != len(uploads):
         raise ValueError("stored_keys는 파일 수와 같아야 합니다")
@@ -265,6 +287,7 @@ def store_uploads(
         if target is None:
             target = _bare_candidate(courses[course_id])
 
+    sorted_folder = _check_assigned(uploads, courses, placed=target is not None or drop_date is not None)
     for item in uploads:
         if item.placement is not None:
             if target is not None or drop_date is not None:
@@ -282,7 +305,10 @@ def store_uploads(
         BatchFile(name, extracted.text, _file_date(item.modified_at, now), folder_of(item.relative_path), len(item.data))
         for name, extracted, item in zip(filenames, extractions, uploads, strict=True)
     ]
-    if target is not None and week_no is not None:
+    if sorted_folder:
+        by_candidate = {c.id: c for c in candidates}
+        suggestions = [_assigned_place(f, item.assigned, by_candidate, courses) for f, item in zip(batch, uploads, strict=True)]
+    elif target is not None and week_no is not None:
         suggestions = [_in_week(target.id, target.name, week_no) for _ in batch]
     elif target is not None and bare:
         suggestions = [_in_course_unweeked(target.id, target.name) for _ in batch]
@@ -370,6 +396,8 @@ def store_uploads(
                 experiment_tag=LOCAL_FOLDER_TAG,
             )
             decide_classification(session, event, final_course_id=file.course_id, final_week=file.week_no, decided_at=now)
+        elif item.assigned is not None:
+            pass  # 이미 정리된 폴더: 사용자가 정한 자리라 분류 기록을 만들지 않는다(과목 카드에 놓은 파일과 같음, M2에서 빠짐)
         elif target is None:
             event = record_classification(
                 session,
@@ -382,6 +410,14 @@ def store_uploads(
                 experiment_tag=DROP_DATE_TAG if drop_date is not None else None,
             )
         results.append(UploadResult(file, extracted.method, extracted.char_count, event, suggestion, duplicate, drop_date))
+    if sorted_folder:
+        placed_courses = {r.file.course_id for r in results if r.file.course_id is not None}
+        log_event(session, SORTED_FOLDER_EVENT, user_id=user.id, props={
+            "files": len(results),
+            "courses": len(placed_courses),
+            "unsorted": sum(1 for r in results if r.file.course_id is None),
+            "with_week": sum(1 for item in uploads if item.assigned is not None and item.assigned.week_no is not None),
+        })
     session.commit()
     # 9절: 올릴 때 묻지 않는다. 유사한 쌍만 정리함에 쌓아 두고, 실패해도 올리기는 그대로 둔다
     new_pairs = find_new_pairs_safely(session, user.id)
@@ -493,6 +529,52 @@ def _placed(placement: Placement | None, courses: dict[uuid.UUID, Course]) -> Su
         week_reason=None,
         ranking=[],
     )
+
+
+def _check_assigned(uploads: Sequence[UploadInput], courses: dict[uuid.UUID, Course], *, placed: bool) -> bool:
+    """이미 정리된 폴더 올리기(assigned)인 요청인지 보고 값을 확인한다. 한 요청은 모두 assigned이거나 모두 아니어야 한다.
+
+    과목은 이 사용자의 과목이어야 한다(남의 과목 id면 '고른 과목이 없습니다'로 거절, 11/28 요구). 놓은 자리(과목 카드·주차 칸·
+    날짜 칸)나 로컬 폴더 후보의 승인한 자리와 함께 줄 수 없다(어느 쪽이 정한 자리인지 섞이지 않게).
+    """
+    marked = [item.assigned is not None for item in uploads]
+    if not any(marked):
+        return False
+    if not all(marked):
+        raise ValueError("정리된 폴더로 넣는 파일과 자동 분류할 파일은 따로 보내야 합니다")
+    if placed or any(item.placement is not None for item in uploads):
+        raise ValueError("정리된 폴더로 넣는 파일에는 놓은 자리나 승인한 자리를 함께 줄 수 없습니다")
+    for item in uploads:
+        a = item.assigned
+        assert a is not None
+        _check_week(a.week_no)
+        if a.course_id is None and a.week_no is not None:
+            raise ValueError("과목 없이 주차만 정할 수 없습니다")
+        if a.course_id is not None and a.course_id not in courses:
+            raise ValueError("고른 과목이 없습니다")
+    return True
+
+
+def _assigned_place(
+    f: BatchFile, assigned: Assigned | None, candidates: dict[uuid.UUID, CourseCandidate], courses: dict[uuid.UUID, Course]
+) -> Suggestion:
+    """정리된 폴더에서 확인한 자리를 응답용 제안 꼴로. 주차를 주지 않았으면 과목 카드처럼 이름·폴더·날짜로 찾는다.
+
+    근거 문장은 '직접 놓았습니다'로 끝낸다(판단 창이 이 꼴을 보고 확신도를 숨긴다, DecisionPanel isManual).
+    """
+    assert assigned is not None
+    if assigned.course_id is None:
+        return Suggestion(None, None, None, 0.0, 0.0, ["정리된 폴더 올리기에서 분류 안 됨으로 직접 놓았습니다"], None, [])
+    course = courses[assigned.course_id]
+    reason = f"정리된 폴더를 {course.name}에 짝지어 직접 놓았습니다"
+    if assigned.week_no is not None and not course.is_project:
+        return Suggestion(course.id, course.name, assigned.week_no, 1.0, 0.0, [reason], "주차 폴더 이름", [])
+    candidate = candidates.get(course.id)
+    if candidate is None:
+        # 후보에서 빠진 과목(기간이 지나 제한된 과목, 보관한 프로젝트): 학기 정보가 없어 주차 미정
+        return Suggestion(course.id, course.name, None, 1.0, 0.0, [reason], None, [])
+    placed = place_in_course(f.filename, f.file_date, candidate, f.folder)
+    return replace(placed, reasons=[reason])
 
 
 def latest_event(session: Session, file: File) -> ClassificationEvent | None:
