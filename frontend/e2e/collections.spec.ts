@@ -1,0 +1,89 @@
+import { expect, test, type Page } from '@playwright/test'
+import { signIn } from './auth.ts'
+
+// 11/29 모음(11/28 팀 회의 '여러 가지를 담기')과 분류 안 된 파일 묶음 제안의 '새 모음으로 만들기'.
+// 시험이 만든 모음은 끝에서 지운다(넣은 파일은 '분류 안 된 파일'로 돌아가 남는다).
+
+function stamp(): string {
+  return new Date().toISOString().replace(/[-:.TZ]/g, '').slice(6)
+}
+
+// 이번 시험에서만 쓰는 한글 낱말(이전 실행의 파일과 묶이지 않게)
+function oddWord(): string {
+  const n = Date.now()
+  return Array.from({ length: 3 }, (_, i) => String.fromCharCode(0xac00 + ((n >> (i * 7)) % 11172))).join('')
+}
+
+async function terms(page: Page) {
+  return page.evaluate(async () => (await fetch('/api/terms')).json() as Promise<{ collections?: { id: string; name: string }[] }>)
+}
+
+test('사이드바에서 모음을 만들고, 이름·종류를 바꾸고, 지운다', async ({ page }) => {
+  await signIn(page)
+  const name = `시험모음 ${stamp()}`
+  await page.getByRole('button', { name: '새 모음' }).click()
+  await page.getByLabel('모음 종류').selectOption('EXAM')
+  await page.getByLabel('모음 이름').fill(name)
+  await page.getByRole('button', { name: '만들기' }).click()
+  await expect(page).toHaveURL(/\/courses\//)
+  await expect(page.locator('h1')).toContainText(name)
+  await expect(page.locator('h1')).toContainText('직접 만듦')
+  await expect(page.getByRole('navigation', { name: '위치' })).toContainText('자격증·시험')
+  await expect(page.getByText('넣을 만한 것: 기출 정리')).toBeVisible()
+  // 모음 화면에서는 '학기 타임라인'이 선택된 것처럼 보이지 않는다
+  await expect(page.getByRole('link', { name: '학기 타임라인' })).not.toHaveClass(/active/)
+
+  await page.getByRole('button', { name: '이름·종류 바꾸기' }).click()
+  await page.getByLabel('모음 종류').last().selectOption('CLUB')
+  await page.getByLabel('모음 이름').last().fill(`${name} 바뀜`)
+  await page.getByRole('button', { name: '저장' }).click()
+  await expect(page.locator('h1')).toContainText(`${name} 바뀜`)
+  await expect(page.getByRole('navigation', { name: '위치' })).toContainText('동아리')
+
+  page.once('dialog', (d) => void d.accept())
+  await page.getByRole('button', { name: '모음 지우기' }).click()
+  await expect(page).toHaveURL(/\/$/)
+  expect((await terms(page)).collections?.some((c) => c.name.startsWith(name))).toBe(false)
+})
+
+test('분류 안 된 파일 묶음을 새 모음으로 만든다', async ({ page }) => {
+  await signIn(page)
+  const word = oddWord()
+  const registered = page.waitForResponse(
+    (r) => /\/api\/files(\/register)?$/.test(r.url()) && r.request().method() === 'POST',
+    { timeout: 120_000 },
+  )
+  await page
+    .getByRole('region', { name: '자료 올리기' })
+    .locator('input[type=file][multiple]')
+    .setInputFiles(
+      // 다른 파일과 겹치는 낱말(회의록·메모 등)을 넣지 않는다: 겹치면 더 큰 묶음으로 먼저 들어간다
+      [1, 2, 3].map((i) => ({
+        name: `${word}${i}.txt`,
+        mimeType: 'text/plain',
+        buffer: Buffer.from(`${word} ${word}`, 'utf-8'),
+      })),
+    )
+  expect((await registered).status()).toBe(201)
+  // 자동 분류가 어느 과목에도 넣지 못했을 때만 묶음 제안이 나온다(시험 계정 과목과 겹치지 않는 낱말)
+  await page.goto('/')
+  const card = page.getByRole('region', { name: '분류 안 된 파일을 묶어 정리할까요?' })
+  const row = card.getByRole('button', { name: new RegExp(word) })
+  await expect(row).toBeVisible({ timeout: 30_000 })
+  await row.click()
+  await card.getByRole('button', { name: '새 모음' }).click()
+  await card.getByLabel('모음 종류').selectOption('STUDY')
+  const create = card.getByRole('button', { name: /새 모음으로 만들기\(파일 3개\)/ })
+  await create.click()
+  await expect(card.getByRole('status')).toContainText('모음을 만들고 파일 3개를 넣었습니다')
+
+  const made = (await terms(page)).collections?.find((c) => c.name.includes(word))
+  expect(made).toBeTruthy()
+  await page.goto(`/courses/${made!.id}`)
+  await expect(page.locator('h1')).toContainText(word)
+  await expect(page.getByRole('tab', { name: '자료 3' })).toBeVisible()
+  // 뒷정리: 모음만 지운다(파일은 분류 안 된 파일로 돌아감)
+  await page.evaluate(async (id) => {
+    await fetch(`/api/collections/${id}`, { method: 'DELETE' })
+  }, made!.id)
+})
