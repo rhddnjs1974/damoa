@@ -53,17 +53,19 @@ test('분류 안 된 파일 묶음을 새 모음으로 만든다', async ({ page
     (r) => /\/api\/files(\/register)?$/.test(r.url()) && r.request().method() === 'POST',
     { timeout: 120_000 },
   )
-  await page
-    .getByRole('region', { name: '자료 올리기' })
-    .locator('input[type=file][multiple]')
-    .setInputFiles(
-      // 다른 파일과 겹치는 낱말(회의록·메모 등)을 넣지 않는다: 겹치면 더 큰 묶음으로 먼저 들어간다
-      [1, 2, 3].map((i) => ({
-        name: `${word}${i}.txt`,
-        mimeType: 'text/plain',
-        buffer: Buffer.from(`${word} ${word}`, 'utf-8'),
-      })),
-    )
+  // 파일 수정 시각을 오래전(2020-03-02)으로 둔다. 방금 만든 시험 파일끼리는 수정 시각이 같아서, 바로 전에 다른 과목에 넣은
+  // 시험 파일의 '수정 시각이 가까운 파일' 근거(확신 0.4)에 끌려가 분류 안 된 파일이 되지 않는다(11/29 스테이징에서 찾음).
+  // 다른 파일과 겹치는 낱말(회의록·메모 등)도 넣지 않는다: 겹치면 더 큰 묶음으로 먼저 들어간다
+  const dataTransfer = await page.evaluateHandle((word) => {
+    const dt = new DataTransfer()
+    for (const i of [1, 2, 3]) {
+      dt.items.add(new File([`${word} ${word}`], `${word}${i}.txt`, { type: 'text/plain', lastModified: Date.UTC(2020, 2, 2) }))
+    }
+    return dt
+  }, word)
+  const zone = page.getByRole('region', { name: '자료 올리기' })
+  await zone.dispatchEvent('dragover', { dataTransfer })
+  await zone.dispatchEvent('drop', { dataTransfer })
   expect((await registered).status()).toBe(201)
   // 자동 분류가 어느 과목에도 넣지 못했을 때만 묶음 제안이 나온다(시험 계정 과목과 겹치지 않는 낱말)
   await page.goto('/')
