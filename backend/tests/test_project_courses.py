@@ -425,3 +425,23 @@ def test_project_course_files_feed_the_profile(session: Session, user: User, lec
     pc = next(c for c in candidates if c.is_project)
     assert "임베딩" in pc.profile_text
     assert session.scalar(sa.select(sa.func.count()).select_from(ProjectFile)) == 0
+
+
+def test_file_shows_in_its_course_and_in_linked_project(api: TestClient, session: Session, user: User, lecture: Course) -> None:
+    """11/28 최재원 결정 '여러 곳에 속하게': 수업 과목 파일을 프로젝트에 연결하면 두 화면에 모두 보인다(옮기지 않음)."""
+    res = api.post("/api/files", files=[("files", ("명제논리_보고서.txt", "명제 술어 증명 보고서".encode(), "text/plain"))],
+                   data={"course_id": str(lecture.id), "week_no": "2"})
+    assert res.status_code == 201, res.text
+    fid = res.json()["results"][0]["file"]["id"]
+    p = api.post("/api/projects", json={"title": "논리 회로 팀 프로젝트"}).json()
+    assert api.post(f"/api/projects/{p['id']}/files", json={"file_id": fid}).status_code == 200
+
+    proj = api.get(f"/api/courses/{p['course_id']}").json()
+    assert [f["id"] for f in proj["linked_files"]] == [fid] and proj["linked_files"][0]["course_name"] == "이산수학 01분반"
+    assert proj["unweeked_files"] == []
+    lec = api.get(f"/api/courses/{lecture.id}").json()
+    assert lec["file_projects"][fid][0]["name"] == "논리 회로 팀 프로젝트"
+    assert any(f["id"] == fid for w in lec["weeks"] for f in w["files"])  # 원래 과목·주차에 그대로
+
+    assert api.delete(f"/api/projects/{p['id']}/files/{fid}").status_code == 200
+    assert api.get(f"/api/courses/{p['course_id']}").json()["linked_files"] == []

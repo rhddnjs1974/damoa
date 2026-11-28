@@ -6703,3 +6703,14 @@ p.study-hint {
   width: 100%;
   max-width: 320px;
 }
+
+/* 11/28 프로젝트: 다른 과목에서 연결한 자료 */
+.pj-linked {
+  margin: 8px 0 12px;
+  padding: 8px 10px;
+  border: 1px dashed var(--accent-line);
+  border-radius: 6px;
+}
+.pj-linked h4 {
+  margin: 0 0 6px;
+}

@@ -531,6 +531,9 @@ export type CourseDetail = {
   weeks: CourseWeek[]
   sections: { name: string; items: CourseItem[] }[]
   unweeked_files: FileItem[]
+  // 11/28 '여러 곳에 속하게': 프로젝트 과목이면 다른 과목에서 연결한 파일, 수업 과목이면 파일마다 연결된 프로젝트
+  linked_files?: FileItem[]
+  file_projects?: Record<string, { project_id: string; course_id: string; name: string }[]>
   assignments: CourseAssignment[]
 }
 

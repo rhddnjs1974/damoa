@@ -39,6 +39,7 @@ from app.domain.models import (
     LmsConnection,
     ModuleItem,
     Project,
+    ProjectFile,
     ProjectScope,
     Submission,
     SubmissionFile,
@@ -295,6 +296,17 @@ class CourseDetailOut(BaseModel):
     sections: list[SectionOut]
     unweeked_files: list[FileOut]
     assignments: list[AssignmentOut]
+    # 11/28 최재원 결정 '여러 곳에 속하게': 파일은 원래 과목에 두고 프로젝트에도 보인다(연결은 project_files).
+    # linked_files: 프로젝트 과목 화면에서, 다른 과목에 있는 파일 중 이 프로젝트에 연결한 것(원래 과목 이름은 course_name)
+    # file_projects: 수업 과목 화면에서, 이 과목 파일이 연결된 프로젝트(파일 id → 프로젝트들)
+    linked_files: list[FileOut] = []
+    file_projects: dict[str, list[ProjectRefOut]] = {}
+
+
+class ProjectRefOut(BaseModel):
+    project_id: uuid.UUID
+    course_id: uuid.UUID
+    name: str
 
 
 @router.get("/courses/{course_id}", response_model=CourseDetailOut)
@@ -441,6 +453,25 @@ def course_detail(
         else:
             unweeked.append(file_out(session, file))
 
+    linked_files: list[FileOut] = []
+    file_projects: dict[str, list[ProjectRefOut]] = {}
+    if is_project and project_id is not None:
+        rows = session.scalars(
+            sa.select(File).join(ProjectFile, ProjectFile.file_id == File.id)
+            .where(ProjectFile.project_id == project_id, File.user_id == user.id,
+                   sa.or_(File.course_id.is_(None), File.course_id != course.id))
+            .order_by(ProjectFile.position, File.created_at)
+        ).all()
+        linked_files = [file_out(session, f) for f in rows]
+    elif files:
+        refs = session.execute(
+            sa.select(ProjectFile.file_id, Project.id, Project.course_id, Course.name)
+            .join(Project, Project.id == ProjectFile.project_id).join(Course, Course.id == Project.course_id)
+            .where(Project.user_id == user.id, ProjectFile.file_id.in_([f.id for f in files]))
+        ).all()
+        for fid, pid, cid, name in refs:
+            file_projects.setdefault(str(fid), []).append(ProjectRefOut(project_id=pid, course_id=cid, name=name))
+
     credit, credit_by = credit_of(course)
     details_synced = (course.external_id or "") in _synced_course_ids(session, user)
     current_sort = next((t.sort_key for t in terms if t.id == current), None)
@@ -469,6 +500,8 @@ def course_detail(
         weeks=[weeks[k] for k in sorted(weeks)],
         sections=sections,
         unweeked_files=unweeked,
+        linked_files=linked_files,
+        file_projects=file_projects,
         assignments=[
             AssignmentOut(
                 id=a.id,

@@ -11,6 +11,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import {
+  removeProjectFile,
   attachToAssignment,
   detachFromAssignment,
   fileContentUrl,
@@ -41,6 +42,8 @@ import { useIsProjectCourse } from '../components/courseKind.ts'
 import DeleteFileButton from '../components/DeleteFileButton.tsx'
 import FilePreview from '../components/FilePreview.tsx'
 import CourseHighlights from '../enrich/CourseHighlights.tsx'
+import ProjectLink from '../components/ProjectLink.tsx'
+import { FileProjectsContext } from '../components/fileProjects.ts'
 import RelatedCourses from '../components/RelatedCourses.tsx'
 import SourceBadge from '../components/SourceBadge.tsx'
 import { courseLink, involvesCourse } from '../similar/groups.ts'
@@ -204,7 +207,7 @@ function MyFiles({ files, onOpen, selectedId }: { files: FileItem[]; onOpen: Ope
       {files.map((f) => (
         <li key={f.id}>
           <FileChip file={f} onOpen={onOpen} selected={selectedId === f.id} /> <SourceBadge kind="user" />
-          {f.version_count > 0 && <Versions file={f} />} <MoveFile file={f} /> <DeleteFileButton file={f} />
+          {f.version_count > 0 && <Versions file={f} />} <MoveFile file={f} /> <ProjectLink file={f} /> <DeleteFileButton file={f} />
         </li>
       ))}
     </ul>
@@ -1029,6 +1032,7 @@ function CourseView({ courseId }: { courseId: string }) {
   ]
 
   return (
+    <FileProjectsContext.Provider value={c.file_projects ?? {}}>
     <div className={`page course-page${selected ? ' with-preview' : ''}`}>
       <div className="course-main">
         <nav className="crumbs" aria-label="위치">
@@ -1101,6 +1105,7 @@ function CourseView({ courseId }: { courseId: string }) {
       </div>
       {selected && <FilePreview key={selected.id} file={selected} onClose={close} />}
     </div>
+    </FileProjectsContext.Provider>
   )
 }
 
@@ -1115,6 +1120,7 @@ function ProjectFilesShelf({ c, onOpen, selectedId }: { c: CourseDetail; onOpen:
         <h3>자료 {c.unweeked_files.length}</h3>
         <PickButton target={{ courseId: c.id }} label="파일 올리기" />
       </div>
+      {(c.linked_files ?? []).length > 0 && <LinkedFiles c={c} onOpen={onOpen} />}
       {c.unweeked_files.length > 0 ? (
         <MyFiles files={c.unweeked_files} onOpen={onOpen} selectedId={selectedId} />
       ) : (
@@ -1124,6 +1130,36 @@ function ProjectFilesShelf({ c, onOpen, selectedId }: { c: CourseDetail; onOpen:
         </p>
       )}
     </section>
+  )
+}
+
+// 11/28 '여러 곳에 속하게': 다른 과목에 있는 파일을 이 프로젝트에 연결한 것. 원래 과목에 그대로 있고 여기서는 연결만 끊는다
+function LinkedFiles({ c, onOpen }: { c: CourseDetail; onOpen: Open }) {
+  const queryClient = useQueryClient()
+  const unlink = useMutation({
+    mutationFn: (fileId: string) => removeProjectFile(c.project_id ?? '', fileId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['course'] })
+      void queryClient.invalidateQueries({ queryKey: ['projects'] })
+    },
+  })
+  const files = c.linked_files ?? []
+  return (
+    <div className="pj-linked">
+      <h4>다른 과목에서 연결한 자료 {files.length}</h4>
+      <ul className="file-list plain">
+        {files.map((f) => (
+          <li key={f.id}>
+            <FileChip file={f} onOpen={onOpen} selected={false} />{' '}
+            <span className="muted">{[f.term_name, f.course_name, f.week_no !== null ? `${f.week_no}주차` : null].filter(Boolean).join(' · ')}</span>{' '}
+            <button type="button" className="link-button" disabled={unlink.isPending} onClick={() => unlink.mutate(f.id)}>
+              연결 끊기
+            </button>
+          </li>
+        ))}
+      </ul>
+      {unlink.error && <p className="status status-error">{unlink.error.message}</p>}
+    </div>
   )
 }
 
