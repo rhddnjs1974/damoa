@@ -463,11 +463,13 @@ def course_detail(
             .order_by(ProjectFile.position, File.created_at)
         ).all()
         linked_files = [file_out(session, f) for f in rows]
-    elif files:
+    if files:
+        # 프로젝트 과목의 파일도 다른 프로젝트에 연결할 수 있다(11/28 스테이징 확인에서 찾음: 이름표가 안 보였음). 자기 자신은 뺀다
         refs = session.execute(
             sa.select(ProjectFile.file_id, Project.id, Project.course_id, Course.name)
             .join(Project, Project.id == ProjectFile.project_id).join(Course, Course.id == Project.course_id)
-            .where(Project.user_id == user.id, ProjectFile.file_id.in_([f.id for f in files]))
+            .where(Project.user_id == user.id, ProjectFile.file_id.in_([f.id for f in files]),
+                   Project.course_id != course.id)
         ).all()
         for fid, pid, cid, name in refs:
             file_projects.setdefault(str(fid), []).append(ProjectRefOut(project_id=pid, course_id=cid, name=name))

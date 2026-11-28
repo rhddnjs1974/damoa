@@ -445,3 +445,15 @@ def test_file_shows_in_its_course_and_in_linked_project(api: TestClient, session
 
     assert api.delete(f"/api/projects/{p['id']}/files/{fid}").status_code == 200
     assert api.get(f"/api/courses/{p['course_id']}").json()["linked_files"] == []
+
+
+def test_project_file_linked_to_another_project_shows_tag(api: TestClient, session: Session, user: User) -> None:
+    a = api.post("/api/projects", json={"title": "가 프로젝트"}).json()
+    b = api.post("/api/projects", json={"title": "나 프로젝트"}).json()
+    res = api.post("/api/files", files=[("files", ("발표.txt", "발표 자료".encode(), "text/plain"))],
+                   data={"course_id": a["course_id"]})
+    fid = res.json()["results"][0]["file"]["id"]
+    assert api.post(f"/api/projects/{b['id']}/files", json={"file_id": fid}).status_code == 200
+    a_detail = api.get(f"/api/courses/{a['course_id']}").json()
+    assert [r["name"] for r in a_detail["file_projects"][fid]] == ["나 프로젝트"]
+    assert [f["id"] for f in api.get(f"/api/courses/{b['course_id']}").json()["linked_files"]] == [fid]
