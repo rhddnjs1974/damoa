@@ -3,10 +3,11 @@
 // 폴더 읽기 → 30개씩 나눠 올리기 → 결과 카드. 읽거나 올리는 동안에는 새로 놓기를 막는다.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
-import { getConfig, uploadFiles, uploadViaBlob, type FileItem } from '../api/client.ts'
+import { getConfig, uploadFiles, uploadSorted, uploadViaBlob, type FileItem } from '../api/client.ts'
 import { markTranscript } from '../api/enrich.ts'
 import { isAudio, MODELS, transcribe, type ModelKey, type TranscribeProgress } from '../enrich/transcribe.ts'
 import { chunks, collectDropped, collectPicked, entriesOf, skippedNotice, type Collected, type PickedFile } from './collect.ts'
+import type { SortedOutcome, SortedPlan } from './sorted.ts'
 import {
   outcomeOf,
   refreshAfterDecision,
@@ -131,7 +132,8 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
     // 올리다 실패하면 창을 연다(다른 화면으로 옮겨 접혀 있어도 오류를 보게)
     onError: () => setPanelOpen(true),
   })
-  const busy = reading || upload.isPending
+  const [sortedRunning, setSortedRunning] = useState(false) // 이미 정리된 폴더 올리기가 정한 자리로 넣는 중
+  const busy = reading || upload.isPending || sortedRunning
   const mutate = upload.mutate
 
   // 녹음은 하나씩: 받아 적기 → 글자 파일 올리기(놓은 자리 그대로) → 전사본 표시(사전 교정·출제 암시 카드)
@@ -180,6 +182,54 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
     audioQueue.current = []
     audioAbort.current?.abort()
   }, [])
+
+  // 이미 정리된 폴더 올리기(11/28). 정한 자리로 넣는 파일은 판단 창에 올리지 않는다(사용자가 이미 짝을 확인했다).
+  // 서버도 분류 기록을 남기지 않는다. 도중에 실패하면 거기서 멈추고, 자동 분류·녹음도 보내지 않는다(결과 화면이 남은 수를 알린다)
+  const sendSorted = useCallback(
+    async (plan: SortedPlan): Promise<SortedOutcome> => {
+      const outcome: SortedOutcome = { placed: [], auto: 0, audio: 0, error: null, left: 0 }
+      const total = plan.assigned.length
+      let done = 0
+      setSortedRunning(true)
+      try {
+        if (total > 0) {
+          setProgress({ done: 0, total })
+          const config = await queryClient.ensureQueryData(configQuery)
+          const blobMode = config.upload_mode === 'blob'
+          for (const part of chunks(plan.assigned, blobMode ? config.max_request_bytes : Infinity)) {
+            const data = await uploadSorted(part, userId, blobMode)
+            outcome.placed.push(...data.results.map((r) => r.file))
+            done += part.length
+            setProgress({ done, total })
+          }
+        }
+      } catch (err) {
+        outcome.error = err instanceof Error ? err.message : String(err)
+        outcome.left = total - done
+      } finally {
+        setProgress(null)
+        setSortedRunning(false)
+        refreshAfterDecision(queryClient)
+        void queryClient.invalidateQueries({ queryKey: ['processing-pending'] }) // 사진·스캔 PDF는 필기 인식 차례로
+      }
+      if (outcome.error) return outcome
+      if (plan.auto.length > 0) {
+        mutate({ files: plan.auto }) // 지금처럼 자동 분류, 판단 창에서 확인
+        outcome.auto = plan.auto.length
+      }
+      if (plan.audio.length > 0) {
+        audioQueue.current.push(
+          ...plan.audio.map(({ picked, courseId, week }) => ({ picked, target: courseId ? { courseId, week } : undefined })),
+        )
+        void pumpAudio()
+        outcome.audio = plan.audio.length
+      }
+      return outcome
+    },
+    // configQuery는 바뀌지 않는 상수다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mutate, pumpAudio, queryClient, userId],
+  )
 
   const send = useCallback(
     (collected: Collected, target?: DropTarget) => {
@@ -251,10 +301,11 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
       cancelTranscribe,
       audioModel,
       setAudioModel,
+      sendSorted,
     }),
     [
       busy, notice, progress, upload.error, batches, decisions, placed, record, panelOpen, dropFrom, pick, dropHint,
-      transcribing, cancelTranscribe, audioModel, setAudioModel,
+      transcribing, cancelTranscribe, audioModel, setAudioModel, sendSorted,
     ],
   )
   return <UploadContext.Provider value={value}>{children}</UploadContext.Provider>

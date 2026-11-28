@@ -1858,3 +1858,59 @@ export function createGroupProject(input: { title: string; file_ids: string[]; r
     body: JSON.stringify(input),
   })
 }
+
+// ---- 이미 정리된 폴더 올리기(11/28 팀 회의 결정) -----------------------------------------
+// 과목별 폴더로 정리해 둔 자료: 서버가 폴더 이름을 내 과목에 짝지어 주고(/api/files/folder-match, 저장 안 함),
+// 사용자가 짝을 확인·고친 뒤 파일마다 assigned를 붙여 올린다. 사용자가 정한 자리라 서버는 분류 기록을 남기지 않는다.
+
+export type MatchCourse = { id: string; name: string; kind: 'lecture' | 'project'; term_name: string | null }
+export type FolderMatchStatus = 'matched' | 'ambiguous' | 'none'
+// key: 과목 폴더 경로(폴더에 들지 않은 파일은 ''). candidates: 짝 없음·여럿일 때 고를 만한 과목(자동으로 짝짓지 않음)
+export type FolderGroup = {
+  key: string
+  status: FolderMatchStatus
+  course: MatchCourse | null
+  reason: string
+  candidates: MatchCourse[]
+  term_hint: string | null
+}
+export type FolderPlace = { path: string; group: string; week_no: number | null; week_reason: string | null }
+export type FolderMatch = { groups: FolderGroup[]; folders: FolderPlace[] }
+
+// folders: 파일마다 폴더 부분(파일 이름 뺀 경로, 폴더에 들지 않은 파일은 ''). 같은 경로는 한 번만 보낸다
+export function matchFolders(folders: string[]): Promise<FolderMatch> {
+  return fetchJson('/api/files/folder-match', jsonInit('POST', { folders }))
+}
+
+// 정한 자리. course_id가 null이면 '분류 안 됨으로 넣기'. week_no가 null이면 서버가 이름·날짜로 주차를 찾는다
+export type Assigned = { course_id: string | null; week_no: number | null }
+export type SortedFile = { file: File; path: string; assigned: Assigned }
+
+// 내 PC(서버로 직접)와 배포 서버(Blob에 올린 뒤 등록) 두 방식. 묶음 나누기는 부르는 쪽(upload/UploadContext.tsx)이 한다
+export async function uploadSorted(files: SortedFile[], userId: string, blobMode: boolean): Promise<{ results: UploadResult[] }> {
+  if (!blobMode) {
+    const form = new FormData()
+    for (const { file, path, assigned } of files) {
+      form.append('files', file, file.name)
+      form.append('modified_at', String(file.lastModified))
+      form.append('relative_path', path.includes('/') ? path : '')
+      form.append('assigned', JSON.stringify(assigned))
+    }
+    return fetchJson('/api/files', { method: 'POST', body: form })
+  }
+  await checkStorageRoom(files.map(({ file }) => file.size)) // 1인 저장 상한(uploadViaBlob과 같음)
+  const items = []
+  for (const { file, path, assigned } of files) {
+    const safe = file.name.replace(/[^\w.\-가-힣]/g, '_').slice(-120) || 'file'
+    const blob = await putBlob(blobPath(userId, safe), file, file.size > 8 * 1024 * 1024)
+    items.push({
+      pathname: blob.pathname,
+      filename: file.name,
+      content_type: file.type || null,
+      modified_at: file.lastModified,
+      relative_path: path.includes('/') ? path : '',
+      assigned,
+    })
+  }
+  return fetchJson('/api/files/register', jsonInit('POST', { items }))
+}

@@ -6931,3 +6931,83 @@ button.nav-add {
   gap: 8px;
   margin-top: 4px;
 }
+
+/* ---- 이미 정리된 폴더 올리기(11/28 팀 회의 결정, components/SortedFolderUpload.tsx) ---- */
+.sf-dialog {
+  width: min(calc(100vw - 32px), 760px);
+  overflow-y: auto;
+}
+
+.sf-drop {
+  margin: 0;
+}
+
+.sf-confirm,
+.sf-done {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sf-confirm > p,
+.sf-done > p {
+  margin: 0;
+}
+
+.sf-weeks {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+}
+
+.sf-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sf-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.sf-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sf-folder {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.sf-row-pick select {
+  width: 100%;
+  max-width: 100%;
+}
+
+.sf-cands,
+.sf-note {
+  margin: 0;
+  font-size: var(--fs-1);
+}
+
+.sf-cands .link-button {
+  margin-right: 8px;
+}
+
+.sf-summary {
+  margin: 0;
+  padding-left: 20px;
+}

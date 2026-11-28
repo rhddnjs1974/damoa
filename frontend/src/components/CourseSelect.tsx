@@ -6,13 +6,32 @@ const SCOPES: ProjectScope[] = ['SCHOOL', 'EXTERNAL']
 // 과목 고르기: 이번 학기를 맨 위에, 나머지는 학기별로(올리기 판단 창, 과목 화면 옮기기, 로컬 폴더 후보).
 // 11/26: 직접 만든 프로젝트 과목은 학기 묶음 뒤에 '학교 프로젝트'·'학교 밖 활동'으로(보관한 프로젝트는 뺀다)
 // 11/29: 모음은 맨 끝 '모음' 묶음에(이름 뒤에 종류)
-export function CourseSelect({ value, onChange, label = '과목' }: { value: string; onChange: (v: string) => void; label?: string }) {
+// leading: 맨 위 '과목 없음' 대신 넣을 고르개(11/28 이미 정리된 폴더 올리기의 '자동 분류로 보내기'·'분류 안 됨으로 넣기')
+export function CourseSelect({
+  value,
+  onChange,
+  label = '과목',
+  leading,
+}: {
+  value: string
+  onChange: (v: string) => void
+  label?: string
+  leading?: { value: string; label: string }[]
+}) {
   const terms = useQuery({ queryKey: ['terms'], queryFn: getTerms })
   const projects = terms.data?.projects ?? []
   const collections = terms.data?.collections ?? []
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
-      <option value="">과목 없음(분류 안 함)</option>
+      {leading ? (
+        leading.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))
+      ) : (
+        <option value="">과목 없음(분류 안 함)</option>
+      )}
       {terms.data?.terms.map((term) => (
         <optgroup key={term.id ?? 'none'} label={term.is_current ? `${term.name} (이번 학기)` : term.name}>
           {term.courses
