@@ -231,6 +231,13 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
 - 문의 연락처: 최재원 결정으로 `PRIVACY_CONTACT`에 최재원 이메일을 넣고 다시 배포했다. `/api/privacy`의 contact에 나온다.
 - 파일럿 가입 코드: 최재원 요청으로 Claude가 무작위 20자 코드를 만들어 `PILOT_SIGNUP_CODE`에 넣고 다시 배포했다(값은 Claude 작업 폴더에만, 저장소에 적지 않음). 계정을 만들지 않는 요청(코드는 맞고 이메일 형식이 틀린 가입)이 '이메일 주소 형식이 아닙니다'에서 멈춰, 코드 검사와 '파일럿 가입 받는 중' 검사를 통과함을 확인했다. 파일럿이 끝나면 지운다. 운영 `ANTHROPIC_API_KEY`는 11/17에 넣은 값이라 살아 있는지 로그인 없이는 볼 수 없다(팀원 점검에서 필기 인식이 되는지로 본다).
 
+## 11/29 오전 운영 배포(화면 다듬기)
+
+최재원 요청으로 팀원 점검 전에 11/29 새벽 화면 다듬기(커밋 ec16436~317daac, `docs/ux-2026-11-29.md`)를 운영에 올렸다(배포 `damoa-htxoq8rtx`, 10:57 시작, Ready). 바로 전 운영 배포는 `damoa-48dy464fq`. 새 마이그레이션은 없다.
+- `vercel deploy --prod --yes`만으로는 'Not authorized'로 멈췄고, `--scope team_jatMGEBwbGEHKM7uzZHnQUF7`를 붙이니 올라갔다(로그인 계정은 그대로).
+- 확인(로그인하지 않고): `/api/health` 200, `GET /api/group-suggestions`·`POST /api/group-suggestions/collection` 401(새 경로가 있음), 화면 번들 `index-DoMVTiRK.js`에 '새 모음으로'·'직접 만듦'·'주차 없이 넣습니다' 문구가 들어 있음. 배포 뒤 요청 기록에 오류 없음.
+- 점검표 Claude 문서의 묶기 제안·모음·폴더 올리기·휴대폰 항목을 새 화면에 맞춰 고쳤다.
+
 ## 아직 확인하지 못한 것
 
 - GitHub 자동 배포: Vercel 계정에 GitHub 로그인 연결이 없어 연결하지 못함. 지금은 `vercel deploy --prod`로 올린다
