@@ -27,6 +27,8 @@ import { placeHint, useDropZone } from '../upload/zone.ts'
 import DraftSwitch from '../drafts/DraftSwitch.tsx' // 11/21 8번 묶음 회의 시안
 import HomeToday from '../drafts/HomeToday.tsx'
 import { useDraft } from '../drafts/drafts.ts'
+import StickyWeeks from '../home/StickyWeeks.tsx' // 12/2 김민성 시안 ②: 스크롤해도 남는 2주 일정표
+import { weekStart } from '../home/weeks.ts'
 
 // 홈(11/15 팀원 목업, 11/19 4번 묶음): 자료 올리기 + 달력(월/주) + 고른 날 목록·이번 주·다가오는 7일 + 이번 학기 과목 줄.
 // 달력에는 eClass 과제 마감, 직접 넣은 일정(개인·팀플·시험·수업, 수업은 매주 반복), eClass 일정·공지(제목과 링크만)가 나온다.
@@ -135,7 +137,7 @@ function timeText(e: HomeEvent): string {
 
 // ---- 달력에 놓을 항목 ---------------------------------------------------------
 
-type Item = {
+export type Item = {
   key: string
   day: string
   filter: Filter
@@ -182,11 +184,11 @@ function buildItems(data: HomeDashboard | undefined, colors: Map<string, string>
   return byDay
 }
 
-function useHome(start: Date, end: Date) {
+function useHome(start: Date, end: Date, enabled = true) {
   const s = isoDate(start)
   const e = isoDate(end)
   // 사이드바(useThisMonthDashboard)와 같은 키라 같은 응답을 한 번만 받는다
-  return useQuery<HomeDashboard>({ queryKey: ['dashboard', s, e], queryFn: () => getHomeDashboard(s, e) })
+  return useQuery<HomeDashboard>({ queryKey: ['dashboard', s, e], queryFn: () => getHomeDashboard(s, e), enabled })
 }
 
 // ---- 달력 -------------------------------------------------------------------
@@ -1072,6 +1074,35 @@ function HomePage({ me }: { me: Me }) {
   // 이번 달과 같은 요청이면 실패는 위쪽 오류 한 줄로 충분하다
   const shownError = shown.error && shown.error !== thisMonth.error ? shown.error.message : null
   const daySource = inShown ? shown : thisMonth
+  // 스크롤해도 남는 2주 일정표(12/2). 달력에서 날짜를 고르면 그 날이 든 주부터, 처음에는 오늘이 든 주부터 2주.
+  // 일정은 달력이 이미 받은 응답(보는 달·주, 또는 이번 달)을 그대로 쓴다. 2주가 그 범위를 벗어날 때만 같은 홈 요청을 그 2주로 한 번 더 한다
+  const [stripFrom, setStripFrom] = useState<string | null>(null)
+  const homeTop = useRef<HTMLDivElement>(null)
+  const weeksFrom = stripFrom ?? weekStart(today)
+  const weeksTo = addDays(weeksFrom, 14)
+  const covers = (r: { start: Date; end: Date }) => weeksFrom >= isoDate(r.start) && weeksTo <= isoDate(r.end)
+  const weeksLoaded = covers(range) ? shown : covers(month) ? thisMonth : null
+  const weeksOwn = useHome(parseDay(weeksFrom), parseDay(weeksTo), weeksLoaded === null)
+  const weeksSource = weeksLoaded ?? weeksOwn
+  const weeksItems = buildItems(weeksSource.data, colors, hidden)
+  // 달력에서 날짜를 고르면 2주 일정표도 그 주로 옮긴다
+  const pickDay = (d: string) => {
+    setSelected(d)
+    setStripFrom(weekStart(d))
+  }
+  // 2주 일정표에서 고른 날이 보는 달·주 밖이면 달력도 그 날로 옮긴다(오른쪽 목록이 그 날 일정을 읽게)
+  const pickFromWeeks = (d: string) => {
+    setSelected(d)
+    if (!(d >= isoDate(range.start) && d < isoDate(range.end))) setAnchor(parseDay(d))
+  }
+  const moveWeeks = (delta: number | null) => {
+    if (delta === null) {
+      setSelected(null)
+      setStripFrom(null)
+    } else {
+      setStripFrom(addDays(weeksFrom, 7 * delta))
+    }
+  }
   // 창을 연 버튼. 닫으면 그 버튼으로 초점을 돌린다(사이드바 서랍의 closeMenu와 같은 방식)
   const opener = useRef<HTMLElement | null>(null)
   const openForm = (init: FormInit, from: HTMLElement) => {
@@ -1096,6 +1127,7 @@ function HomePage({ me }: { me: Me }) {
     setSelected(null)
     if (delta === null) {
       setAnchor(new Date(now.getFullYear(), now.getMonth(), now.getDate()))
+      setStripFrom(null)
       return
     }
     if (mode === 'month') setAnchor(new Date(anchor.getFullYear(), anchor.getMonth() + delta, 1))
@@ -1140,7 +1172,7 @@ function HomePage({ me }: { me: Me }) {
       <GroupSuggestions />
       {todayDraft && <HomeToday />}
       <HomeExpiry />
-      <div className="home-top">
+      <div className="home-top" ref={homeTop}>
         <Calendar
           mode={mode}
           anchor={anchor}
@@ -1148,7 +1180,7 @@ function HomePage({ me }: { me: Me }) {
           today={today}
           selected={day}
           hidden={hidden}
-          onSelect={setSelected}
+          onSelect={pickDay}
           onMove={move}
           onMode={changeMode}
           onToggle={toggle}
@@ -1168,6 +1200,19 @@ function HomePage({ me }: { me: Me }) {
           onDelete={askDelete}
         />
       </div>
+      <StickyWeeks
+        from={weeksFrom}
+        today={today}
+        selected={day}
+        items={weeksItems}
+        loading={weeksSource.isPending}
+        error={weeksSource.error && !weeksSource.data ? weeksSource.error.message : null}
+        watch={homeTop}
+        onMove={moveWeeks}
+        onSelect={pickFromWeeks}
+        Chip={ItemChip}
+        Cell={DayDrop}
+      />
       {form && (
         <EventForm
           key={form.id ?? `new-${form.date}`}

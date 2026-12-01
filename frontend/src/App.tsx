@@ -45,6 +45,8 @@ import Icon, { type IconName } from './components/Icon.tsx' // 11/20 7번 묶음
 import FilePage from './pages/FilePage.tsx'
 import ProcessingRunner from './enrich/ProcessingRunner.tsx'
 import TranscribeStatus from './enrich/TranscribeStatus.tsx'
+import SidebarCollapse from './components/SidebarCollapse.tsx' // 12/2 김민성 시안 ①: 사이드바 접기
+import { useSidebarCollapsed } from './components/sidebarCollapsed.ts'
 
 // 왼쪽 메뉴(11/15 팀원 목업). 데이터가 아직 없는 메뉴는 '준비 중' 화면으로 간다.
 // 아이콘은 유니코드 도형 대신 직접 그린 SVG(11/20 7번 묶음)
@@ -64,6 +66,11 @@ const AI_NAV: { to: string; label: string; icon: IconName }[] = [
 
 function initials(name: string): string {
   return name.trim().slice(0, 2) || '?'
+}
+
+// 접힌 사이드바의 과목 원 안 글자: 이름에서 처음 나오는 글자나 숫자 하나(괄호·기호는 건너뜀)
+function firstLetter(name: string): string {
+  return name.match(/[\p{L}\p{N}]/u)?.[0] ?? '?'
 }
 
 function EclassCard({ me }: { me: Me }) {
@@ -110,7 +117,7 @@ function EclassCard({ me }: { me: Me }) {
   const problem = running ? null : sync.data ? sync.data.problem : me.lms.problem
   const step = running ? syncProgressText(run) : null
   return (
-    <div className={`connect-card ${problem === 'auth' ? 'connect-bad' : ''}`}>
+    <div className={`connect-card ${problem === 'auth' ? 'connect-bad' : ''}`} data-tip="eClass">
       <div className="connect-head">
         <span className={`dot ${!configured ? 'off' : problem ? (problem === 'auth' ? 'dot-bad' : 'dot-warn') : 'on'}`} />
         <Icon name="eclass" size={16} className="connect-icon" />
@@ -148,7 +155,19 @@ function EclassCard({ me }: { me: Me }) {
   )
 }
 
-function Sidebar({ me, open, onClose }: { me: Me; open: boolean; onClose: () => void }) {
+function Sidebar({
+  me,
+  open,
+  onClose,
+  collapsed,
+  onToggleCollapse,
+}: {
+  me: Me
+  open: boolean
+  onClose: () => void
+  collapsed: boolean
+  onToggleCollapse: () => void
+}) {
   const aside = useRef<HTMLElement>(null)
   // 서랍이 열리면 첫 링크로 초점을 옮긴다(좁은 화면)
   useEffect(() => {
@@ -183,12 +202,13 @@ function Sidebar({ me, open, onClose }: { me: Me; open: boolean; onClose: () => 
       }}
     >
       <Brand />
+      <SidebarCollapse collapsed={collapsed} onToggle={onToggleCollapse} />
       {MAIN_NAV.map((item) => (
         <NavLink key={item.to} to={item.to} end={item.to === '/'} className={navClass(item.to)}>
           <span className="nav-icon">
             <Icon name={item.icon} size={16} />
           </span>
-          {item.label}
+          <span className="nav-label">{item.label}</span>
           {item.count === 'similar' && similarCount > 0 && (
             <span className="nav-count" title={`정리할 유사 파일 쌍 ${similarCount}개`}>
               {similarCount}
@@ -203,7 +223,7 @@ function Sidebar({ me, open, onClose }: { me: Me; open: boolean; onClose: () => 
             <span className="nav-icon">
               <Icon name={item.icon} size={16} />
             </span>
-            {item.label}
+            <span className="nav-label">{item.label}</span>
           </NavLink>
         ))}
       {me.is_admin && (
@@ -213,7 +233,7 @@ function Sidebar({ me, open, onClose }: { me: Me; open: boolean; onClose: () => 
             <span className="nav-icon">
               <Icon name="metrics" size={16} />
             </span>
-            지표
+            <span className="nav-label">지표</span>
           </NavLink>
         </>
       )}
@@ -222,8 +242,8 @@ function Sidebar({ me, open, onClose }: { me: Me; open: boolean; onClose: () => 
       {courses.length > 0 && <div className="nav-group">내 수강 과목</div>}
       {courses.map((c) => (
         <NavLink key={c.id} to={`/courses/${c.id}`} className="nav-link" style={{ '--cc': colorOf(colors, c.id) } as CSSProperties}>
-          <span className="dot" />
-          {c.base_name}
+          <span className="dot" data-initial={firstLetter(c.base_name)} />
+          <span className="nav-label">{c.base_name}</span>
           {/* 이번 주(월~일) 마감인데 아직 안 낸 과제 수. 홈 과목 카드의 '이번 주 할 일'과 같은 값이고 0이면 숨긴다 */}
           {c.todo_this_week > 0 && (
             <span className="nav-count" title={`이번 주 미제출 과제 ${c.todo_this_week}개`}>
@@ -257,7 +277,7 @@ function ProjectNav() {
         <span className="nav-icon">
           <Icon name="portfolio" size={16} />
         </span>
-        모아 보기
+        <span className="nav-label">모아 보기</span>
       </NavLink>
       {PROJECT_SCOPES.map((scope) => {
         const rows = live.filter((p) => p.scope === scope)
@@ -269,8 +289,8 @@ function ProjectNav() {
             </Link>
             {rows.map((p) => (
               <NavLink key={p.id} to={`/courses/${p.course_id}`} className="nav-link nav-project">
-                <span className="dot" />
-                {p.title}
+                <span className="dot" data-initial={firstLetter(p.title)} />
+                <span className="nav-label">{p.title}</span>
               </NavLink>
             ))}
           </div>
@@ -286,7 +306,7 @@ function LocalCard({ me }: { me: Me }) {
   const saved = useQuery({ queryKey: ['local-folder', me.id], queryFn: () => loadSaved(me.id) })
   const folder = saved.data?.handle?.name ?? null
   return (
-    <Link to="/local" className="connect-card connect-link">
+    <Link to="/local" className="connect-card connect-link" data-tip="PC 로컬 폴더">
       <div className="connect-head">
         <span className={`dot ${folder ? 'on' : 'off'}`} />
         <Icon name="folder" size={16} className="connect-icon" />
@@ -449,6 +469,8 @@ function Shell({ me }: { me: Me }) {
   const [menuAt, setMenuAt] = useState<string | null>(null)
   const menuOpen = menuAt === location.pathname
   const menuButton = useRef<HTMLButtonElement>(null)
+  // 넓은 화면의 사이드바 접기(12/2). 좁은 화면 서랍과는 따로이고, 접힌 모양은 761px 이상에서만 보인다
+  const [collapsed, toggleCollapsed] = useSidebarCollapsed()
   // 닫을 때 메뉴 버튼으로 초점을 돌려준다(Escape, 덮개). 링크로 화면을 옮겨 닫을 때는 그 화면이 초점을 정한다
   const closeMenu = (returnFocus: boolean) => {
     setMenuAt(null)
@@ -477,8 +499,8 @@ function Shell({ me }: { me: Me }) {
   return (
     <UploadProvider userId={me.id}>
       <PageDrop>
-        <div className="shell">
-          <Sidebar me={me} open={menuOpen} onClose={() => closeMenu(false)} />
+        <div className={`shell ${collapsed ? 'shell-collapsed' : ''}`}>
+          <Sidebar me={me} open={menuOpen} onClose={() => closeMenu(false)} collapsed={collapsed} onToggleCollapse={toggleCollapsed} />
           {menuOpen && <div className="sidebar-backdrop" aria-hidden="true" onClick={() => closeMenu(true)} />}
           {/* 서랍이 열려 있는 동안 뒤 화면은 초점·낭독에서 뺀다 */}
           <div className="main" inert={menuOpen || undefined}>

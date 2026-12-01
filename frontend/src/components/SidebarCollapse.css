@@ -1,0 +1,209 @@
+/* ---- 사이드바 접기(12/2, 김민성 시안 ①). components/SidebarCollapse.tsx ----
+   넓은 화면(761px 이상)에서만 쓴다. 760px 이하는 index.css의 '메뉴' 서랍 그대로이고 접기 단추는 숨는다.
+   접으면 .shell의 --sidebar를 64px로 바꾼다. 왼쪽 칸 너비, 칸 바탕(index.css .shell), 왼쪽 아래 알림(.ai-toast)이 모두 이 값을 따른다.
+   목록 줄(과목처럼 이름이 긴 것)은 접으면 색 원 안에 첫 글자 하나만 보인다. 점에 data-initial을 주면 된다(App.tsx 과목 목록). */
+
+/* 너비가 부드럽게 바뀌게 --sidebar를 길이 값으로 등록한다(등록을 모르는 브라우저는 바로 바뀜) */
+@property --sidebar {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 248px;
+}
+
+.sidebar-toggle {
+  display: none;
+}
+
+.sidebar-tip {
+  display: none;
+}
+
+@media (min-width: 761px) {
+  .shell {
+    transition: --sidebar 0.2s ease;
+  }
+
+  .shell.shell-collapsed {
+    --sidebar: 64px;
+  }
+
+  /* 모서리 단추가 위쪽 막대(z-index 5)에 가리지 않게 사이드바 층을 그 위로 */
+  .sidebar {
+    z-index: 6;
+    overflow-x: hidden;
+  }
+
+  /* 사이드바 오른쪽 선 위, 로고 높이에 걸친 둥근 단추. 사이드바는 화면에 붙어 있으므로(sticky) 화면 기준으로 둔다 */
+  .sidebar-toggle {
+    position: fixed;
+    top: 18px;
+    left: calc(var(--sidebar) - 14px);
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+
+  .sidebar-toggle:hover {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--text-inverse);
+  }
+
+  /* 접힌 메뉴 이름 말풍선(떠 있는 층) */
+  .sidebar-tip {
+    position: fixed;
+    z-index: 7;
+    display: block;
+    max-width: 320px;
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--text);
+    color: var(--text-inverse);
+    font-size: var(--fs-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    box-shadow: var(--shadow-float);
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+
+  /* ---- 접힌 사이드바 ---- */
+  .shell-collapsed .sidebar {
+    padding: 16px 8px;
+  }
+
+  .shell-collapsed .brand {
+    justify-content: center;
+    padding: 4px 0 12px;
+  }
+
+  .shell-collapsed .brand-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+
+  .shell-collapsed .brand-sub {
+    display: none;
+  }
+
+  /* 시안 로고(팀원 시안 보기)는 앞쪽 글자 칸만 보인다 */
+  .shell-collapsed .brand-draft {
+    overflow: hidden;
+  }
+
+  /* 묶음 이름은 가는 선으로 */
+  .shell-collapsed .nav-group {
+    height: 1px;
+    margin: 12px 8px 8px;
+    overflow: hidden;
+    background: var(--border);
+    font-size: 0;
+  }
+
+  .shell-collapsed .nav-link {
+    position: relative;
+    justify-content: center;
+    gap: 0;
+    min-height: 36px;
+    padding: 8px 0;
+  }
+
+  /* 이름은 화면 낭독기에만 남긴다(링크 이름이 그대로 읽힘) */
+  .shell-collapsed .nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+
+  /* 처리할 일 숫자는 아이콘 오른쪽 위 작은 배지로 */
+  .shell-collapsed .nav-count {
+    position: absolute;
+    top: 0;
+    right: 2px;
+    min-width: 18px;
+    height: 18px;
+    margin: 0;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--text-inverse);
+    font-size: var(--fs-1);
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+  }
+
+  /* 과목 점 → 과목 색 원 안에 첫 글자. 글자는 꾸밈이라 화면 낭독기가 읽지 않게 대체 글을 비운다 */
+  .shell-collapsed .nav-link .dot[data-initial] {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    color: var(--text-inverse);
+    font-size: var(--fs-1);
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .shell-collapsed .nav-link .dot[data-initial]::before {
+    content: attr(data-initial);
+    content: attr(data-initial) / '';
+  }
+
+  /* 자료 연결 칸: 아이콘과 상태 점만. 동기화 단추와 설명은 펼친 뒤에 */
+  .shell-collapsed .connect-card {
+    display: flex;
+    justify-content: center;
+    padding: 8px 0;
+  }
+
+  .shell-collapsed .connect-head {
+    position: relative;
+    gap: 0;
+    font-size: 0;
+  }
+
+  .shell-collapsed .connect-head .dot {
+    position: absolute;
+    top: -2px;
+    right: -4px;
+  }
+
+  .shell-collapsed .connect-head button,
+  .shell-collapsed .connect-sub {
+    display: none;
+  }
+}
+
+@media (min-width: 761px) and (prefers-reduced-motion: reduce) {
+  .shell {
+    transition: none;
+  }
+}
+
+/* 12/2 합칠 때 더함: 프로젝트·모음 묶음(11/26, 11/29)의 작은 머리('학교 프로젝트', '자격증·시험')는 접으면 숨기고,
+   새 모음 만들기 칸은 접힌 너비에 들어가지 않으므로 숨긴다(펼쳐서 만든다) */
+@media (min-width: 761px) {
+  .shell-collapsed .nav-subgroup-head {
+    display: none;
+  }
+
+  .shell-collapsed .col-new {
+    display: none;
+  }
+}

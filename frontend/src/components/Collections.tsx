@@ -91,8 +91,8 @@ export function CollectionNav() {
             <span className="nav-subgroup-head">{t.label}</span>
             {mine.map((c) => (
               <NavLink key={c.id} to={`/courses/${c.id}`} className="nav-link nav-project nav-collection">
-                <span className="dot" />
-                {c.name}
+                <span className="dot" data-initial={c.name.match(/[\p{L}\p{N}]/u)?.[0] ?? '?'} />
+                <span className="nav-label">{c.name}</span>
               </NavLink>
             ))}
           </div>
@@ -105,7 +105,7 @@ export function CollectionNav() {
           <span className="nav-icon">
             <Icon name="plus" size={16} />
           </span>
-          새 모음
+          <span className="nav-label">새 모음</span>
         </button>
       )}
     </>
