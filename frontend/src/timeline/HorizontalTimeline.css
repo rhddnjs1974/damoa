@@ -1,0 +1,294 @@
+/* 가로로 넘기는 학기 타임라인(12/2 기본 화면, timeline/HorizontalTimeline.tsx). 색·글자·모서리는 index.css 토큰만 쓴다.
+   mask-image의 #000·transparent는 색이 아니라 가리는 정도(불투명·투명)다 */
+.htl-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 16px;
+  font-size: var(--fs-2);
+}
+
+.htl-frame {
+  position: relative;
+  margin-top: 8px;
+  border-radius: var(--radius-sm);
+}
+
+.htl-frame:has(.htl-rail:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 양 끝은 서서히 흐려진다. 끝에 닿은 쪽은 흐리지 않는다 */
+.htl-rail {
+  --htl-fade: 48px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  scroll-padding-inline: var(--htl-fade);
+  outline: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 var(--htl-fade), #000 calc(100% - var(--htl-fade)), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 var(--htl-fade), #000 calc(100% - var(--htl-fade)), transparent 100%);
+}
+
+.htl-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.htl-rail.htl-at-start {
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - var(--htl-fade)), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - var(--htl-fade)), transparent 100%);
+}
+
+.htl-rail.htl-at-end {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 var(--htl-fade), #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 var(--htl-fade), #000 100%);
+}
+
+.htl-rail.htl-at-start.htl-at-end {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+/* 마우스로 끌어 넘길 수 있는 화면에서만 손 모양과 글자 고르기 끄기 */
+@media (pointer: fine) {
+  .htl-rail {
+    cursor: grab;
+    user-select: none;
+  }
+
+  .htl-rail.htl-dragging {
+    cursor: grabbing;
+  }
+}
+
+.htl-track {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  width: max-content;
+  margin: 0;
+  padding: 0 var(--htl-fade) 8px;
+  list-style: none;
+}
+
+/* 학기 점을 잇는 가로 줄 */
+.htl-track::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 19px;
+  height: 2px;
+  background: var(--border);
+}
+
+.htl-col {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  width: 300px;
+}
+
+.htl-col-gap {
+  width: 200px;
+}
+
+.htl-node {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+}
+
+.htl-dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--border-strong);
+  outline: 3px solid var(--bg);
+}
+
+.htl-dot-current {
+  background: var(--accent);
+  outline-color: var(--accent-soft);
+}
+
+.htl-dot-empty {
+  border: 2px dashed var(--border-strong);
+  background: var(--bg);
+}
+
+.htl-year,
+.htl-season {
+  padding-right: 4px;
+  background: var(--bg);
+}
+
+.htl-year {
+  font-weight: 700;
+}
+
+.htl-year:empty {
+  display: none;
+}
+
+.htl-season {
+  color: var(--text-muted);
+  font-size: var(--fs-2);
+}
+
+.htl-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.htl-col-undated .htl-stack + .htl-stack {
+  margin-top: 8px;
+}
+
+.htl-card {
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.htl-card-current {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+}
+
+.htl-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin-bottom: 8px;
+}
+
+.htl-card-head h2 {
+  margin: 0;
+  font-size: var(--fs-4);
+}
+
+.htl-card-head .muted {
+  font-size: var(--fs-2);
+}
+
+.htl-raw {
+  margin: 0 0 8px;
+  font-size: var(--fs-1);
+}
+
+.htl-card .tl-chip {
+  max-width: 100%;
+}
+
+.htl-card .tl-chip-count {
+  white-space: nowrap;
+}
+
+.htl-more {
+  margin-top: 8px;
+  font-size: var(--fs-2);
+}
+
+.htl-gap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  color: var(--text-muted);
+  font-size: var(--fs-2);
+}
+
+.htl-gap b {
+  color: var(--text);
+}
+
+/* 출처 표시(다모아) */
+.htl-gap > :last-child {
+  margin-top: 4px;
+}
+
+/* 앞뒤 단추: 끝에 닿은 쪽은 숨긴다 */
+.htl-nav {
+  position: absolute;
+  top: 72px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  box-shadow: var(--shadow-float);
+  transition: opacity 0.2s;
+}
+
+.htl-nav:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--text-inverse);
+}
+
+.htl-nav:disabled {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.htl-nav-prev {
+  left: 4px;
+}
+
+.htl-nav-next {
+  right: 4px;
+}
+
+/* 휴대폰 폭: 카드를 화면 폭에 맞추고 손가락으로 민다(브라우저 스크롤). 터치 화면은 카드 단위로 멈춘다 */
+@media (max-width: 760px) {
+  .htl-rail {
+    --htl-fade: 16px;
+  }
+
+  .htl-col {
+    width: min(320px, calc(100vw - 72px));
+  }
+
+  .htl-col-gap {
+    width: min(180px, calc(100vw - 140px));
+  }
+
+  .htl-nav {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) and (pointer: coarse) {
+  .htl-rail {
+    scroll-snap-type: x proximity;
+  }
+
+  .htl-col {
+    scroll-snap-align: end;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .htl-nav {
+    transition: none;
+  }
+}

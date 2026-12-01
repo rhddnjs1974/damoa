@@ -1,53 +1,24 @@
-// 학기 타임라인(A안 ②, 11/16). 학기를 연도마다 묶고, 기록이 없는 기간을 보인다.
-// 화면 기본은 최신 학기가 위(11/19, 팀원 피드백). '오래된순'(?order=old)으로 바꿀 수 있다. 서버는 오래된 순으로 준다.
+// 학기 타임라인(A안 ②, 11/16). 기록이 없는 기간도 보인다.
+// 보기 두 가지(12/2): 기본은 가로로 넘기는 학기 카드(timeline/HorizontalTimeline.tsx, 팀원 김민성 시안 ③),
+// '세로로'는 전의 연도별 세로 목록. 고른 보기는 이 브라우저에 기억한다(localStorage).
+// 세로 보기의 기본은 최신 학기가 위(11/19, 팀원 피드백). '오래된순'(?order=old)으로 바꿀 수 있다. 서버는 오래된 순으로 준다.
 // '학점 과목만'은 eClass가 주지 않는 정보라 다모아가 판단한다(분반 규칙 + 사용자가 과목 화면에서 고침).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import DraftSwitch from '../drafts/DraftSwitch.tsx'
-import { useDraft } from '../drafts/drafts.ts'
+import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   getSyncState,
   getTimeline,
   startSync,
-  type TimelineCourse,
   type TimelineEntry,
   type TimelineTerm,
   syncProgressText,
 } from '../api/client.ts'
 import SourceBadge from '../components/SourceBadge.tsx'
 import { TermDownload } from '../download/BulkDownload.tsx' // 11/26 학기 단위 내려받기
-
-function courseTitle(c: TimelineCourse): string {
-  const parts: string[] = []
-  if (c.restricted) parts.push('eClass가 기간이 지나 이름과 내용을 주지 않는 과목')
-  else if (!c.details_synced) parts.push('과제·주차는 아직 안 가져옴')
-  else parts.push(`과제 ${c.assignment_count}개 · 낸 과제 ${c.submitted_count}개 · 파일 ${c.file_count}개`)
-  if (c.is_credit === false) parts.push(c.credit_by === 'user' ? '비교과(직접 고침)' : '비교과(다모아 판단)')
-  return parts.join(' · ')
-}
-
-function CourseChip({ course }: { course: TimelineCourse }) {
-  const kind = course.restricted ? 'unknown' : course.is_credit === false ? 'extra' : 'credit'
-  return (
-    <li>
-      <Link
-        to={`/courses/${course.id}?via=timeline`}
-        className={`tl-chip tl-chip-${kind}`}
-        title={courseTitle(course)}
-      >
-        {course.name}
-        {kind === 'extra' && <span className="sr-only"> (비교과)</span>}
-        {kind === 'unknown' && <span className="sr-only"> (정보 없음)</span>}
-        {course.submitted_count > 0 && <span className="tl-chip-count">낸 과제 {course.submitted_count}</span>}
-      </Link>
-    </li>
-  )
-}
-
-function visible(term: TimelineTerm, creditOnly: boolean): TimelineCourse[] {
-  return creditOnly ? term.courses.filter((c) => c.is_credit === true) : term.courses
-}
+import CourseChip from '../timeline/CourseChip.tsx'
+import HorizontalTimeline from '../timeline/HorizontalTimeline.tsx'
+import { gapRange, readLayout, undatedNote, visible, writeLayout, type TimelineLayout } from '../timeline/terms.ts'
 
 function TermCard({ term, creditOnly, note }: { term: TimelineTerm; creditOnly: boolean; note?: string }) {
   const shown = visible(term, creditOnly)
@@ -80,7 +51,7 @@ function TermCard({ term, creditOnly, note }: { term: TimelineTerm; creditOnly: 
 }
 
 function GapRow({ gap }: { gap: { from_label: string; to_label: string; missing: number } }) {
-  const range = gap.from_label === gap.to_label ? gap.from_label : `${gap.from_label} ~ ${gap.to_label}`
+  const range = gapRange(gap)
   return (
     <li className="tl-gap">
       <span>
@@ -128,11 +99,6 @@ function byYear(entries: TimelineEntry[]): { year: number; entries: TimelineEntr
     if (groups.length > 0) groups[groups.length - 1].entries.push(e)
   })
   return groups
-}
-
-function undatedNote(term: TimelineTerm): string {
-  if (term.id === null) return '기간이 지나 eClass가 과목 번호만 주는 과목입니다. 이름과 과제를 알 수 없습니다.'
-  return `eClass에서 학기가 '${term.raw_name}'으로 되어 있는 과목입니다(학교 공통 교육 등).`
 }
 
 // 지난 학기 과목의 과제를 아직 안 가져왔으면 그 자리에서 전체 학기를 가져오게 한다
@@ -187,55 +153,62 @@ function FullSyncNotice() {
   )
 }
 
-// 회의 시안 '좌우로 넘기기'(11/25 회의 김민성 제안, 키 timeline 값 side). 연도 묶음을 가로로 놓고 오래된 연도가 왼쪽이다.
-// 연도 한 칸씩 넘기는 단추와 가로 스크롤(터치 밀기, Shift+휠, 칸에 초점을 두고 방향키) 둘 다 된다. 처음에는 이번 학기 연도 칸을 보인다
-function SideRail({ children, count }: { children: ReactNode; count: number }) {
-  const rail = useRef<HTMLOListElement>(null)
-  const [edge, setEdge] = useState({ start: true, end: false })
-  useEffect(() => {
-    const el = rail.current
-    if (!el) return
-    const update = () =>
-      setEdge({ start: el.scrollLeft <= 2, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 2 })
-    const current = el.querySelector<HTMLElement>('[data-current="1"]')
-    el.scrollLeft = current ? current.offsetLeft : el.scrollWidth
-    const ro = new ResizeObserver(update)
-    ro.observe(el)
-    el.addEventListener('scroll', update, { passive: true })
-    return () => {
-      ro.disconnect()
-      el.removeEventListener('scroll', update)
-    }
-  }, [count])
-  const step = (dir: 1 | -1) => {
-    const el = rail.current
-    const col = el?.querySelector<HTMLElement>(':scope > li')
-    if (!el || !col) return
-    el.scrollBy({ left: dir * (col.offsetWidth + 16), behavior: 'smooth' })
-  }
+// 세로 보기(11/16~12/1의 기본 화면): 연도마다 묶은 세로 목록, 학기 없는 과목은 맨 아래
+function VerticalTimeline({
+  entries,
+  undated: all,
+  creditOnly,
+  newestFirst,
+}: {
+  entries: TimelineEntry[]
+  undated: TimelineTerm[]
+  creditOnly: boolean
+  newestFirst: boolean
+}) {
+  const groups = byYear(orderEntries(entries, newestFirst))
+  const undated = all.filter((u) => !creditOnly || visible(u, true).length > 0)
+  const undatedHidden = all.reduce((n, u) => n + u.courses.length - visible(u, creditOnly).length, 0)
   return (
-    <>
-      <div className="tl-side-nav">
-        <button type="button" disabled={edge.start} onClick={() => step(-1)}>
-          ◀ 이전 연도
-        </button>
-        <button type="button" disabled={edge.end} onClick={() => step(1)}>
-          다음 연도 ▶
-        </button>
-      </div>
-      <ol className="tl tl-side" ref={rail} tabIndex={0} aria-label="연도별 학기(왼쪽이 오래된 연도)">
-        {children}
-      </ol>
-    </>
+    <ol className="tl">
+      {groups.map((g) => (
+        <li key={g.year} className="tl-year">
+          <h2 className="tl-year-head">{g.year}</h2>
+          <ol className="tl-terms">
+            {g.entries.map((e, i) =>
+              e.kind === 'term' ? (
+                <TermCard key={e.term.id ?? i} term={e.term} creditOnly={creditOnly} />
+              ) : (
+                <GapRow key={`gap-${i}`} gap={e.gap} />
+              ),
+            )}
+          </ol>
+        </li>
+      ))}
+      {all.length > 0 && (
+        <li className="tl-year">
+          <h2 className="tl-year-head">학기 없음</h2>
+          {undated.length > 0 ? (
+            <ol className="tl-terms">
+              {undated.map((u) => (
+                <TermCard key={u.id ?? 'none'} term={u} creditOnly={creditOnly} note={undatedNote(u)} />
+              ))}
+            </ol>
+          ) : (
+            <p className="muted tl-note">'학점 과목만'에서는 학기 없는 과목 {undatedHidden}개를 숨깁니다.</p>
+          )}
+        </li>
+      )}
+    </ol>
   )
 }
 
 function TimelinePage() {
   const [params, setParams] = useSearchParams()
   const creditOnly = params.get('view') === 'credit'
-  const side = useDraft('timeline') === 'side'
-  // 좌우로 넘기기 시안은 늘 오래된 연도가 왼쪽이라 순서 단추를 쓰지 않는다
-  const newestFirst = !side && params.get('order') !== 'old'
+  const [layout, setLayoutState] = useState<TimelineLayout>(readLayout)
+  const horizontal = layout === 'horizontal'
+  // 가로 보기는 늘 지난 학기가 왼쪽이라 순서 단추를 쓰지 않는다
+  const newestFirst = !horizontal && params.get('order') !== 'old'
   const timeline = useQuery({ queryKey: ['timeline'], queryFn: getTimeline })
 
   // 주소의 다른 값(?view=credit 등)은 그대로 두고 하나만 바꾼다
@@ -247,6 +220,10 @@ function TimelinePage() {
   }
   const setView = (credit: boolean) => setParam('view', credit ? 'credit' : null)
   const setOrder = (newest: boolean) => setParam('order', newest ? null : 'old')
+  const setLayout = (next: TimelineLayout) => {
+    setLayoutState(next)
+    writeLayout(next)
+  }
 
   let body
   if (timeline.isPending) {
@@ -257,49 +234,14 @@ function TimelinePage() {
     body = <p className="placeholder">아직 가져온 과목이 없습니다. 설정에서 eClass 토큰을 넣고 동기화해 주세요.</p>
   } else {
     const t = timeline.data
-    const groups = byYear(orderEntries(t.entries, newestFirst))
-    const undated = t.undated.filter((u) => !creditOnly || visible(u, true).length > 0)
-    const undatedHidden = t.undated.reduce((n, u) => n + u.courses.length - visible(u, creditOnly).length, 0)
-    const years = (
-      <>
-          {groups.map((g) => (
-            <li
-              key={g.year}
-              className="tl-year"
-              data-current={g.entries.some((e) => e.kind === 'term' && e.term.is_current) ? '1' : undefined}
-            >
-              <h2 className="tl-year-head">{g.year}</h2>
-              <ol className="tl-terms">
-                {g.entries.map((e, i) =>
-                  e.kind === 'term' ? (
-                    <TermCard key={e.term.id ?? i} term={e.term} creditOnly={creditOnly} />
-                  ) : (
-                    <GapRow key={`gap-${i}`} gap={e.gap} />
-                  ),
-                )}
-              </ol>
-            </li>
-          ))}
-          {t.undated.length > 0 && (
-            <li className="tl-year">
-              <h2 className="tl-year-head">학기 없음</h2>
-              {undated.length > 0 ? (
-                <ol className="tl-terms">
-                  {undated.map((u) => (
-                    <TermCard key={u.id ?? 'none'} term={u} creditOnly={creditOnly} note={undatedNote(u)} />
-                  ))}
-                </ol>
-              ) : (
-                <p className="muted tl-note">'학점 과목만'에서는 학기 없는 과목 {undatedHidden}개를 숨깁니다.</p>
-              )}
-            </li>
-          )}
-      </>
-    )
     body = (
       <>
         {t.needs_full_sync && <FullSyncNotice />}
-        {side ? <SideRail count={groups.length}>{years}</SideRail> : <ol className="tl">{years}</ol>}
+        {horizontal ? (
+          <HorizontalTimeline entries={t.entries} undated={t.undated} creditOnly={creditOnly} />
+        ) : (
+          <VerticalTimeline entries={t.entries} undated={t.undated} creditOnly={creditOnly} newestFirst={newestFirst} />
+        )}
       </>
     )
   }
@@ -307,7 +249,6 @@ function TimelinePage() {
   const t = timeline.data
   return (
     <div className="page">
-      <DraftSwitch draftKey="timeline" />
       <h1>학기 타임라인</h1>
       {t && t.course_count > 0 && (
         <p className="lead">
@@ -324,6 +265,14 @@ function TimelinePage() {
           </span>
         </div>
         <div className="tl-switches">
+          <div className="segmented" role="group" aria-label="타임라인 모양">
+            <button type="button" aria-pressed={horizontal} onClick={() => setLayout('horizontal')}>
+              가로로
+            </button>
+            <button type="button" aria-pressed={!horizontal} onClick={() => setLayout('vertical')}>
+              세로로
+            </button>
+          </div>
           <div className="segmented" role="group" aria-label="과목 보기 방식">
             <button type="button" aria-pressed={!creditOnly} onClick={() => setView(false)}>
               전체
@@ -332,7 +281,7 @@ function TimelinePage() {
               학점 과목만
             </button>
           </div>
-          {!side && (
+          {!horizontal && (
             <div className="segmented" role="group" aria-label="학기 순서">
               <button type="button" aria-pressed={newestFirst} onClick={() => setOrder(true)}>
                 최신순
