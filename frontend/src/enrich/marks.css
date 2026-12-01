@@ -1,0 +1,84 @@
+/* 12/2 필기 인식 다듬기(enrich/HandwritingText.tsx): 강조 표시, 사진 그림 자르기, 원래 순서 / 주제별 정리.
+   손글씨·빈칸·판독 불가(.en-hand, .en-blank, .en-unread)와 본문(.en-text)은 index.css에 그대로 있다 */
+
+/* 강조: 형광펜처럼 글 아래쪽 절반을 칠하고 굵게. 손글씨(.en-hand, 밑줄)와 겹쳐도 둘 다 보인다 */
+.en-emph {
+  background: linear-gradient(transparent 45%, color-mix(in srgb, var(--course-6) 24%, transparent) 45%);
+  color: inherit;
+  font-weight: 600;
+  padding: 0 1px;
+}
+.en-emph .en-hand {
+  background: transparent;
+}
+
+.en-emph-list {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.en-emph-list > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.en-emph-list ul {
+  margin: 8px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.en-view-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.en-view-switch button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.en-topic + .en-topic {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.en-topic h3 {
+  margin: 0 0 6px;
+  font-size: var(--fs-4);
+}
+
+/* 그림 자리: 원본 사진에서 그 부분만 보인다(틀 밖은 숨김) */
+.en-fig {
+  margin: 8px 0 10px;
+}
+.en-fig-crop {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.en-fig-crop img {
+  position: absolute;
+  max-width: none;
+  display: block;
+}
+.en-fig figcaption {
+  margin-top: 4px;
+  font-size: var(--fs-2);
+  color: var(--text-muted);
+}
+.en-fig-note {
+  display: inline-block;
+  border: 1px solid var(--accent-line);
+  border-radius: 4px;
+  padding: 0 4px;
+  font-size: 0.85em;
+  color: var(--accent-strong);
+}

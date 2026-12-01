@@ -120,6 +120,11 @@ class FileText(IdMixin, CreatedAtMixin, Base):
     corrections: Mapped[list[dict[str, object]] | None] = mapped_column(sa.JSON(none_as_null=True))
     # AI가 비어 있는 빈칸을 추측한 것 [{"context": "...", "guess": "..."}]. 본문(text)에는 넣지 않는다(믿음 정도가 다름)
     blank_guesses: Mapped[list[dict[str, object]] | None] = mapped_column(sa.JSON(none_as_null=True))
+    # 12/2 필기 인식 정리(12/1 회의 8번): 본문(text) 밖에 두는 것. 본문은 원래 순서 그대로다.
+    # {"figures": [{"page", "n", "caption", "box": [x, y, w, h]}], "topics": [{"title", "parts": [{"page", "text"}]}]}
+    # figures: 사진 파일의 그림 자리(쪽 기준 0~1 비율, 화면이 원본 사진에서 잘라 보임). topics: 주제별로 다시 묶은 정리본.
+    # None: 12/2 전에 인식했거나 필기 인식이 아닌 파일(화면은 본문만 보인다)
+    enrich_layout: Mapped[dict[str, object] | None] = mapped_column(sa.JSON(none_as_null=True))
     # 핵심 개념(연관 자료·개념 검색). 뽑은 방법은 concepts_method(terms: 본문 낱말 통계)
     concepts: Mapped[list[str] | None] = mapped_column(sa.JSON(none_as_null=True))
     concepts_method: Mapped[str | None] = mapped_column(sa.String(16))

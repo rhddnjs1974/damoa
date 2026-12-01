@@ -1,0 +1,52 @@
+/* 12/2 외부 AI용 글 내보내기 고르기(textexport/TextExport.tsx): 주차 묶음 고르기·접기, 주차 범위, 고른 개수.
+   목록 틀(.bulk-download-list, 높이 상한과 스크롤)과 단추 줄(.bulk-download-actions)은 index.css 것을 같이 쓴다 */
+.text-export-count {
+  font-weight: 600;
+}
+
+.text-export-range select {
+  min-width: 4.5em;
+}
+
+.text-export-list {
+  max-height: 420px;
+}
+
+.text-export-week + .text-export-week {
+  border-top: 1px solid var(--border);
+}
+
+.text-export-week-head {
+  position: sticky;
+  top: -8px;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 6px 0;
+  background: var(--surface);
+}
+
+.text-export-week-head label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.text-export-week-title {
+  font-weight: 600;
+  font-size: var(--fs-2);
+}
+
+.text-export-week-head .muted {
+  font-size: var(--fs-1);
+}
+
+.text-export-week-head .link-button {
+  margin-left: auto;
+}
+
+.text-export-files {
+  padding: 0 0 6px 24px;
+}

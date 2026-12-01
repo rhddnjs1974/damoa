@@ -168,6 +168,7 @@ def test_photo_is_pending_then_recognized_and_reverted(api: TestClient, fake: Fa
     body = res.json()
     assert body["status"] == "done" and "⟦손글씨: LIFO⟧" in body["text"] and body["original_text"] == ""
     assert body["blanks_found"] == 1
+    assert body["layout"] is None  # 12/2 전 꼴(text 한 칸) 답은 정리 정보 없이 본문만
     assert fake.calls[-1]["attachments"][0].kind == "image"
     logs = session.scalars(sa.select(AiUsageLog).where(AiUsageLog.feature == "enrich.handwriting")).all()
     assert len(logs) == 1 and logs[0].success  # 예약 행은 지워지고 실제 기록 하나
@@ -386,3 +387,104 @@ def test_predicates_are_not_concepts() -> None:
     doc = "스택 스택 큐 나옵니다 나옵니다 됩니다 됩니다 두세요 두세요 꺼낸다 꺼낸다 재귀 재귀"
     cs = concepts_of(doc, {}, 5)
     assert {"나옵니다", "됩니다", "두세요", "꺼낸다"}.isdisjoint(cs) and {"스택", "재귀"} <= set(cs)
+
+
+# --- 12/2 필기 인식 정리(12/1 회의 8번): 강조, 그림 자리, 주제별 정리본 ----------------------------------------------------
+
+def test_figure_boxes_are_checked_and_marker_is_added() -> None:
+    from app.domain.services.enrich import _parse_pages
+
+    reply = json.dumps({"pages": [{"page": 3, "blocks": [{"text": "본문", "topic": "가"}], "figures": [
+        {"n": 1, "caption": "그래프", "x": 10, "y": 20, "w": 50, "h": 30},  # 백분율로 돌려준 것
+        {"n": 2, "caption": "넘침", "x": 0.8, "y": 0.9, "w": 0.5, "h": 0.5},  # 사진 밖은 잘라 냄
+        {"n": 3, "caption": "점", "x": 0.5, "y": 0.5, "w": 0.001, "h": 0.3},  # 너무 작음
+        {"n": 1, "caption": "같은 번호", "x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2},
+        {"n": 4, "caption": "깨짐", "x": "왼쪽", "y": 0, "w": 0.2, "h": 0.2},
+    ]}]}, ensure_ascii=False)
+    (page,) = _parse_pages(reply, with_figures=True)
+    assert [f["n"] for f in page.figures] == [1, 2]
+    assert page.figures[0]["box"] == [0.1, 0.2, 0.5, 0.3]
+    assert page.figures[1]["box"] == [0.8, 0.9, 0.2, 0.1]
+    # 본문에 [그림 n: …] 줄이 없던 그림은 쪽 끝에 붙인다
+    assert page.text == "본문\n[그림 1: 그래프]\n[그림 2: 넘침]"
+    # PDF(그림 자리를 받지 않음)는 figures를 읽지 않는다
+    (pdf_page,) = _parse_pages(reply)
+    assert pdf_page.figures == [] and pdf_page.text == "본문"
+    # 12/2 전 꼴
+    (old,) = _parse_pages(json.dumps({"pages": [{"page": 1, "text": " 옛 글 "}]}, ensure_ascii=False))
+    assert old.text == "옛 글" and old.blocks == [("옛 글", "")]
+
+
+def test_photo_new_form_keeps_original_order_and_adds_layout(api: TestClient, fake: FakeLlmClient, session: Session,
+                                                             course: Course) -> None:
+    _upload(api, "자료구조_정리.txt", ("알고리즘 스택 큐 " * 5).encode(), course_id=str(course.id))  # 사전: 알고리즘
+    f = _upload(api, "필기.jpg", b"\xff\xd8 fake jpeg", course_id=str(course.id))
+    fake.reply = json.dumps({"pages": [{"page": 1, "blocks": [
+        {"text": "스택은 ⟦강조: ⟦손글씨: 후입선출⟧⟧ 구조", "topic": "스택"},
+        {"text": "큐는 ⟦강조: 선입선출⟧\n[그림 1: 큐 그림]", "topic": "큐"},
+        {"text": "⟦손글씨: 스택 알고리증 예시⟧", "topic": " 스택 "},
+    ], "figures": [{"n": 1, "caption": "큐 그림", "x": 0.1, "y": 0.5, "w": 0.4, "h": 0.25}]}]}, ensure_ascii=False)
+    body = api.post(f"/api/files/{f['id']}/handwriting/step").json()
+    assert body["status"] == "done"
+    # 본문은 원래 놓인 차례 그대로(분류·검색·유사 파일이 쓰는 글)
+    assert body["text"] == ("스택은 ⟦강조: ⟦손글씨: 후입선출⟧⟧ 구조\n큐는 ⟦강조: 선입선출⟧\n[그림 1: 큐 그림]\n"
+                            "⟦손글씨: 스택 알고리즘 예시⟧")
+    layout = body["layout"]
+    assert layout["figures"] == [{"page": 1, "n": 1, "caption": "큐 그림", "box": [0.1, 0.5, 0.4, 0.25]}]
+    # 정리본: 같은 주제(띄어쓰기 무시)를 처음 나온 차례대로 묶고, 본문과 같은 사전 교정을 한다
+    assert layout["topics"] == [
+        {"title": "스택", "parts": [{"page": 1, "text": "스택은 ⟦강조: ⟦손글씨: 후입선출⟧⟧ 구조\n⟦손글씨: 스택 알고리즘 예시⟧"}]},
+        {"title": "큐", "parts": [{"page": 1, "text": "큐는 ⟦강조: 선입선출⟧\n[그림 1: 큐 그림]"}]},
+    ]
+    call = fake.calls[-1]
+    assert "figures" in call["json_schema"]["properties"]["pages"]["items"]["properties"]
+    assert "⟦강조: " in call["prompt"] and "[그림 n: 짧은 설명]" in call["prompt"]
+    assert len([c for c in fake.calls if c["attachments"]]) == 1  # 정리본을 받느라 호출이 늘지 않는다
+
+    # 처리 전으로 되돌리면 정리 정보도 없어진다
+    ft = session.scalars(sa.select(FileText).where(FileText.file_id == uuid.UUID(f["id"]))).one()
+    assert ft.enrich_layout is not None
+    r = api.post(f"/api/files/{f['id']}/processing/revert").json()
+    assert r["layout"] is None
+    session.refresh(ft)
+    assert ft.enrich_layout is None
+
+
+def test_pdf_topics_merge_across_chunks_without_figures(api: TestClient, fake: FakeLlmClient) -> None:
+    f = _upload(api, "스캔필기.pdf", _blank_pdf(8))
+    fake.reply = json.dumps({"pages": [
+        {"page": 1, "blocks": [{"text": "스택 정의", "topic": "스택"}, {"text": "[그림: 스택 그림]", "topic": "스택"}]},
+        {"page": 2, "blocks": [{"text": "큐 정의", "topic": "큐"}]},
+    ] + [{"page": i, "blocks": [{"text": f"{i}쪽 글", "topic": "기타 메모"}]} for i in range(3, 7)]}, ensure_ascii=False)
+    first = api.post(f"/api/files/{f['id']}/handwriting/step").json()
+    assert first["status"] == "running" and first["layout"] is None  # 끝나기 전에는 보이지 않는다
+    assert "figures" not in fake.calls[-1]["json_schema"]["properties"]["pages"]["items"]["properties"]
+    fake.reply = json.dumps({"pages": [
+        {"page": 7, "blocks": [{"text": "스택 활용 ⟦강조: 괄호 검사⟧", "topic": "스택"}]},
+        {"page": 8, "blocks": [{"text": "큐 활용", "topic": "큐"}],
+         "figures": [{"n": 1, "caption": "무시", "x": 0, "y": 0, "w": 1, "h": 1}]},
+    ]}, ensure_ascii=False)
+    done = api.post(f"/api/files/{f['id']}/handwriting/step").json()
+    assert "앞 쪽에서 쓴 주제 이름입니다" in fake.calls[-1]["prompt"] and "스택, 큐, 기타 메모" in fake.calls[-1]["prompt"]
+    assert done["status"] == "done" and "--- 7쪽 ---\n스택 활용 ⟦강조: 괄호 검사⟧" in done["text"]
+    topics = {t["title"]: t["parts"] for t in done["layout"]["topics"]}
+    assert list(topics) == ["스택", "큐", "기타 메모"]
+    assert topics["스택"] == [{"page": 1, "text": "스택 정의\n[그림: 스택 그림]"}, {"page": 7, "text": "스택 활용 ⟦강조: 괄호 검사⟧"}]
+    assert topics["큐"] == [{"page": 2, "text": "큐 정의"}, {"page": 8, "text": "큐 활용"}]
+    assert done["layout"]["figures"] == []
+
+    # '손글씨 다시 읽기'를 누르면 이전 정리 정보를 비우고 처음부터 쌓는다
+    again = api.post(f"/api/files/{f['id']}/handwriting").json()
+    assert again["status"] == "pending" and again["layout"] is None
+
+
+def test_result_saved_before_layout_still_opens(api: TestClient, session: Session, user: User) -> None:
+    """12/2 전에 인식해 정리 정보 없이 저장된 결과도 본문 그대로 열린다."""
+    f = File(user_id=user.id, origin=FileOrigin.USER_UPLOAD, filename="옛 필기.jpg", source=Source.MANUAL)
+    session.add(f)
+    session.flush()
+    session.add(FileText(file_id=f.id, method="ocr", text="스택은 ⟦손글씨: LIFO⟧ [그림: 스택 그림]", char_count=10,
+                         original_text="", enrich_kind="handwriting", enrich_status="done", enriched_at=datetime.now(UTC)))
+    session.commit()
+    body = api.get(f"/api/files/{f.id}/processing").json()
+    assert body["status"] == "done" and body["layout"] is None and "⟦손글씨: LIFO⟧" in body["text"]

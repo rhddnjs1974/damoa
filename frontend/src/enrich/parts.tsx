@@ -1,7 +1,7 @@
 // 파일 처리 결과 조각(11/26): 인식한 본문, 출제 암시 카드, 연관 자료, 처리 상태와 버튼.
 // 미리보기 창(FilePreview)과 파일 화면(/files/:id)이 같이 쓴다.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { fileContentUrl } from '../api/client.ts'
 import {
@@ -23,44 +23,6 @@ import { isImageName, runHandwriting } from './runner.ts'
 
 const IMPORTANCE: Record<Highlight['importance'], string> = { high: '높음', mid: '중간', low: '낮음' }
 const CONF = { high: '높음', mid: '중간', low: '낮음' } as const
-
-// ⟦손글씨: …⟧, ⟦빈칸⟧, ⟦판독 불가⟧, "--- n쪽 ---"를 다르게 보인다(서버 docs/enrich.md '본문 표시')
-const MARK = /⟦손글씨: ([^⟧]*)⟧|⟦빈칸⟧|⟦판독 불가⟧/g
-
-function marked(line: string, key: number): ReactNode {
-  const out: ReactNode[] = []
-  let last = 0
-  for (const m of line.matchAll(MARK)) {
-    if (m.index > last) out.push(line.slice(last, m.index))
-    if (m[1] !== undefined) {
-      out.push(
-        <mark key={`${key}-${m.index}`} className="en-hand" title="손글씨로 쓴 부분">
-          {m[1]}
-        </mark>,
-      )
-    } else if (m[0] === '⟦빈칸⟧') {
-      out.push(<span key={`${key}-${m.index}`} className="en-blank">빈칸</span>)
-    } else {
-      out.push(<span key={`${key}-${m.index}`} className="en-unread">판독 불가</span>)
-    }
-    last = m.index + m[0].length
-  }
-  if (last < line.length) out.push(line.slice(last))
-  return out
-}
-
-export function ProcessedText({ text }: { text: string }) {
-  if (!text.trim()) return <p className="placeholder">뽑은 글자가 없습니다.</p>
-  return (
-    <div className="en-text" tabIndex={0} aria-label="본문">
-      {text.split('\n').map((line, i) => {
-        const page = /^--- (\d+)쪽 ---$/.exec(line)
-        if (page) return <p key={i} className="en-page">{page[1]}쪽</p>
-        return <p key={i}>{marked(line, i) || ' '}</p>
-      })}
-    </div>
-  )
-}
 
 function statusText(p: Processing): string | null {
   if (p.kind === 'transcript') {
