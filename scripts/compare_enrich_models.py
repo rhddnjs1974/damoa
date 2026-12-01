@@ -26,13 +26,13 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "backend"))
 
 from app.domain.services.enrich import (  # noqa: E402
-    _OCR_SCHEMA,
     _OCR_SYSTEM,
     CHUNK_PAGES,
     IMAGE_TYPES,
     MAX_IMAGE_BYTES,
     OCR_MAX_OUTPUT,
     _ocr_prompt,
+    _ocr_schema,
     _parse_pages,
 )
 from app.integrations.llm.base import LlmAttachment, LlmError  # noqa: E402
@@ -118,8 +118,10 @@ def main() -> int:
             client = AnthropicLlmClient(key, m, fallback=not m.startswith("claude-haiku"))
             started = time.perf_counter()
             try:
-                r = client.complete(_ocr_prompt(1, pages, ""), system=_OCR_SYSTEM, max_output_tokens=OCR_MAX_OUTPUT,
-                                    json_schema=_OCR_SCHEMA, effort="low", attachments=[att])
+                image = att.kind == "image"
+                r = client.complete(_ocr_prompt(1, pages, "", image=image), system=_OCR_SYSTEM,
+                                    max_output_tokens=OCR_MAX_OUTPUT, json_schema=_ocr_schema(image), effort="low",
+                                    attachments=[att])
             except LlmError as exc:
                 lines += [f"### {m}", "", f"실패: {exc}", ""]
                 continue
@@ -130,7 +132,7 @@ def main() -> int:
             totals[m][1] += secs
             totals[m][2] += 1
             try:
-                text = "\n".join(t for _, t in _parse_pages(r.text))
+                text = "\n".join(p.text for p in _parse_pages(r.text, with_figures=image))
             except Exception:  # noqa: BLE001
                 text = r.text
             lines += [f"### {m}", "", f"입력 {r.input_tokens} · 출력 {r.output_tokens} 토큰, ${cost:.4f}, {secs:.1f}초", "",

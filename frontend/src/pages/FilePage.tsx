@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useParams } from 'react-router-dom'
 import { fileContentUrl } from '../api/client.ts'
 import { getProcessing } from '../api/enrich.ts'
-import { BlankGuesses, HighlightCards, ProcessedText, ProcessingBar, RelatedFiles } from '../enrich/parts.tsx'
+import { HandwritingText, ProcessedText } from '../enrich/HandwritingText.tsx'
+import { BlankGuesses, HighlightCards, ProcessingBar, RelatedFiles } from '../enrich/parts.tsx'
 
 export default function FilePage() {
   const { fileId = '' } = useParams()
@@ -51,7 +52,7 @@ export default function FilePage() {
             {p.corrections.length > 12 ? ' 등' : ''}
           </p>
         )}
-        <ProcessedText text={p.text} />
+        {p.kind === 'handwriting' && p.status === 'done' ? <HandwritingText p={p} /> : <ProcessedText text={p.text} />}
         {showOriginal && (
           <details className="en-original">
             <summary>처리 전 본문 보기</summary>

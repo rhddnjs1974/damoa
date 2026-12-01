@@ -107,6 +107,11 @@ CONCEPTS_VERSION = "terms2"
 HAND_OPEN, HAND_CLOSE = "⟦손글씨: ", "⟧"
 BLANK_MARK = "⟦빈칸⟧"
 UNREADABLE = "⟦판독 불가⟧"
+EMPH_OPEN = "⟦강조: "  # 12/2: 형광펜·밑줄·별표·동그라미·상자·화살표로 강조한 곳. 손글씨면 ⟦손글씨: ⟦강조: …⟧⟧(강조 안에는 표시 없는 글만, _flat_emphasis)
+_FIGURE_MARK = re.compile(r"\[그림\s*(\d+)\s*:")  # 사진 필기의 그림 자리 [그림 n: 설명]
+MAX_FIGURES_PER_PAGE = 12  # 정한 값
+MAX_TOPICS = 40  # 정리본 주제 수 상한(정한 값). 넘는 덩어리는 '기타'로
+OTHER_TOPIC = "기타"
 
 
 class EnrichError(Exception):
@@ -284,6 +289,7 @@ def revert(session: Session, file: File) -> FileText:
         ft.enrich_kind = None
         ft.enrich_partial = None
         ft.enrich_pages_done = 0
+        ft.enrich_layout = None
     session.commit()
     return ft
 
@@ -292,36 +298,68 @@ def revert(session: Session, file: File) -> FileText:
 
 _OCR_SYSTEM = "너는 대학생이 올린 강의 자료와 필기를 글자로 옮겨 적는 도구다. 보이는 것만 적고 지어내지 않는다."
 
-_OCR_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "pages": {
+def _ocr_schema(with_figures: bool) -> dict[str, Any]:
+    """12/2: 쪽마다 글을 덩어리(blocks)로, 덩어리마다 주제 이름을 받는다(주제별 정리본을 같은 호출에서 만들려고).
+    사진이면 그림 자리(figures)도 받는다. 12/2 전 꼴({"page", "text"})도 _parse_pages가 읽는다."""
+    block = {
+        "type": "object",
+        "properties": {"text": {"type": "string"}, "topic": {"type": "string"}},
+        "required": ["text", "topic"],
+        "additionalProperties": False,
+    }
+    props: dict[str, Any] = {"page": {"type": "integer"}, "blocks": {"type": "array", "items": block}}
+    required = ["page", "blocks"]
+    if with_figures:
+        props["figures"] = {
             "type": "array",
             "items": {
                 "type": "object",
-                "properties": {"page": {"type": "integer"}, "text": {"type": "string"}},
-                "required": ["page", "text"],
+                "properties": {"n": {"type": "integer"}, "caption": {"type": "string"}, "x": {"type": "number"},
+                               "y": {"type": "number"}, "w": {"type": "number"}, "h": {"type": "number"}},
+                "required": ["n", "caption", "x", "y", "w", "h"],
                 "additionalProperties": False,
             },
         }
-    },
-    "required": ["pages"],
-    "additionalProperties": False,
-}
+        required.append("figures")
+    page = {"type": "object", "properties": props, "required": required, "additionalProperties": False}
+    return {"type": "object", "properties": {"pages": {"type": "array", "items": page}}, "required": ["pages"],
+            "additionalProperties": False}
 
 
-def _ocr_prompt(first_page: int, last_page: int, hint: str) -> str:
+def _ocr_prompt(first_page: int, last_page: int, hint: str, *, image: bool = False,
+                known_topics: Sequence[str] = ()) -> str:
     pages = f"{first_page}쪽" if first_page == last_page else f"{first_page}~{last_page}쪽"
     lines = [
         f"첨부한 자료({pages})의 글자를 빠짐없이 옮겨 적어 주세요.",
         f"- 인쇄된 글자와 손으로 쓴 글자를 모두 적습니다. 손으로 쓴 부분은 {HAND_OPEN}내용{HAND_CLOSE}으로 감쌉니다.",
-        f"- 빈칸(밑줄, 빈 괄호, 빈 상자)에 손으로 채운 답이 있으면 그 자리에 {HAND_OPEN}답{HAND_CLOSE}을 넣습니다. "
-        f"채워지지 않은 빈칸은 {BLANK_MARK}로 둡니다.",
+        f"- 빈칸은 답을 쓰라고 비워 둔 자리(빈 밑줄, 빈 괄호, 빈 상자)입니다. 손으로 채운 답이 있으면 그 자리에 "
+        f"{HAND_OPEN}답{HAND_CLOSE}을 넣고, 채워지지 않았으면 {BLANK_MARK}로 둡니다.",
+        f"- 강조 표시: 형광펜으로 칠한 곳, 글자 아래에 그은 밑줄(빈칸이 아닌 것), 별표, 동그라미, 네모 상자로 둘러싼 곳, "
+        f"화살표로 가리킨 곳은 {EMPH_OPEN}내용{HAND_CLOSE}으로 감쌉니다. 별표나 화살표처럼 표시가 글 옆에 있으면 그 표시가 "
+        "가리키는 글을 감쌉니다. 별표 같은 표시 기호는 따로 적지 않습니다.",
+        f"- 강조한 글이 손글씨면 {HAND_OPEN}{EMPH_OPEN}내용{HAND_CLOSE}{HAND_CLOSE}처럼 손글씨 안에 강조를 씁니다. "
+        "강조 안에는 다른 표시나 또 다른 강조를 넣지 않습니다.",
         f"- 읽을 수 없는 글자는 {UNREADABLE}로 둡니다. 추측해서 채우지 않습니다.",
         "- 표는 줄마다 칸을 | 로 나눕니다. 수식은 보이는 그대로 적습니다.",
-        "- 그림과 도표는 [그림: 짧은 설명] 한 줄로만 적습니다.",
+    ]
+    if image:
+        lines += [
+            "- 사진·그래프·도표·그림은 그 자리에 [그림 n: 짧은 설명] 한 줄로 적습니다. n은 1부터 차례로 붙입니다.",
+            "- figures에는 그림마다 같은 n과 설명, 그 그림이 사진에서 차지하는 대략의 자리를 적습니다. x, y는 왼쪽 위 모서리, "
+            "w, h는 너비와 높이이고, 모두 사진 전체 너비·높이에 대한 0~1 비율입니다. 그림 둘레를 조금 넉넉하게 잡습니다. "
+            "그림이 없으면 빈 목록입니다.",
+        ]
+    else:
+        lines.append("- 그림과 도표는 [그림: 짧은 설명] 한 줄로만 적습니다.")
+    lines += [
+        "- blocks: 쪽의 글을 한자리에 모여 있는 덩어리(문단, 여백 메모, 상자 하나 등)로 나눠, 쪽에 놓인 차례(위에서 아래, "
+        "왼쪽에서 오른쪽)대로 적습니다. 덩어리 안의 줄은 줄바꿈으로 나눕니다. 덩어리를 차례로 이으면 그 쪽의 글 전체가 됩니다.",
+        "- topic: 그 덩어리가 다루는 주제를 짧은 이름으로 적습니다(예: 스택의 push와 pop). 여기저기 흩어져 쓴 글이라도 "
+        "같은 주제면 같은 이름을 똑같이 씁니다.",
         f"- page에는 원래 자료의 쪽 번호({first_page}부터)를 적습니다.",
     ]
+    if known_topics:
+        lines.append("- 앞 쪽에서 쓴 주제 이름입니다. 같은 주제면 이 이름을 그대로 씁니다: " + ", ".join(known_topics))
     if hint:
         lines.append(f"- 이 과목 자료에 자주 나오는 낱말입니다. 맞춤법을 맞출 때만 참고하고, 자료에 없는 말을 넣지 마세요: {hint}")
     return "\n".join(lines)
@@ -350,6 +388,7 @@ def request_handwriting(session: Session, file: File, reader: Reader, *, max_pag
     ft.enrich_pages_done = 0
     ft.enrich_pages_total = total
     ft.enrich_partial = None
+    ft.enrich_layout = None
     session.commit()
     return ft
 
@@ -373,13 +412,180 @@ def _pdf_chunk(data: bytes, start: int, total: int) -> tuple[bytes, int]:
     raise EnrichError("PDF 쪽을 나누지 못했습니다", 422)
 
 
-def _parse_pages(text: str) -> list[tuple[int, str]]:
+@dataclass
+class _Page:
+    page: int
+    blocks: list[tuple[str, str]]  # (글, 주제 이름). 12/2 전 꼴이면 덩어리 하나, 주제 ""
+    figures: list[dict[str, Any]]  # {"n", "caption", "box": [x, y, w, h]} 사진만
+
+    @property
+    def text(self) -> str:
+        return "\n".join(t for t, _ in self.blocks).strip()
+
+
+def _figures(raw: object) -> list[dict[str, Any]]:
+    """그림 자리를 검사한다. 0~1 밖은 잘라 내고, 너무 작으면(2% 미만) 버린다. 0~100(백분율)로 돌려주면 100으로 나눈다."""
+    out: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    for f in raw if isinstance(raw, list) else []:
+        if not isinstance(f, dict):
+            continue
+        try:
+            n = int(f["n"])
+            x, y, w, h = (float(f[k]) for k in ("x", "y", "w", "h"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if n in seen or not all(math.isfinite(v) for v in (x, y, w, h)):
+            continue
+        if max(x, y, w, h) > 1.5:  # 백분율로 돌려준 것
+            x, y, w, h = x / 100, y / 100, w / 100, h / 100
+        x0, y0 = min(1.0, max(0.0, x)), min(1.0, max(0.0, y))
+        x1, y1 = min(1.0, max(0.0, x + w)), min(1.0, max(0.0, y + h))
+        if x1 - x0 < 0.02 or y1 - y0 < 0.02:
+            continue
+        seen.add(n)
+        out.append({"n": n, "caption": str(f.get("caption") or "").strip()[:120],
+                    "box": [round(x0, 4), round(y0, 4), round(x1 - x0, 4), round(y1 - y0, 4)]})
+        if len(out) >= MAX_FIGURES_PER_PAGE:
+            break
+    return out
+
+
+def _mark_tree(s: str) -> list[Any]:
+    """⟦…⟧ 표시를 나무로. 글은 str, 표시는 (이름, 자식들). 이름: 손글씨, 강조, 그 밖은 원래 글자 그대로(str)."""
+    out: list[Any] = []
+    i = 0
+    buf = ""
+    while i < len(s):
+        if s[i] == "⟦":
+            depth, j = 0, i
+            while j < len(s):
+                depth += 1 if s[j] == "⟦" else -1 if s[j] == "⟧" else 0
+                if depth == 0:
+                    break
+                j += 1
+            if j < len(s):
+                inner = s[i + 1:j]
+                for name in ("손글씨", "강조"):
+                    if inner.startswith(name + ":"):
+                        if buf:
+                            out.append(buf)
+                        buf = ""
+                        out.append((name, _mark_tree(inner[len(name) + 1:].lstrip())))
+                        break
+                else:
+                    buf += s[i:j + 1]  # ⟦빈칸⟧·⟦판독 불가⟧·모르는 표시는 글자 그대로
+                i = j + 1
+                continue
+        buf += s[i]
+        i += 1
+    if buf:
+        out.append(buf)
+    return out
+
+
+def _flat_emphasis(text: str) -> str:
+    """강조 안에는 표시 없는 글만 남게 고친다(과목 화면 출제 예상 course_focus.py가 ⟦강조: 글⟧ 꼴로 모은다).
+
+    ⟦강조: ⟦손글씨: x⟧⟧ → ⟦손글씨: ⟦강조: x⟧⟧, 강조 안의 강조는 하나로, 강조 안의 ⟦빈칸⟧ 등은 강조 밖으로 나눈다.
+    """
+    if "⟦강조" not in text:
+        return text
+
+    def emit(nodes: list[Any], emph: bool) -> str:
+        parts: list[str] = []
+        for n in nodes:
+            if isinstance(n, str):
+                if emph and n.strip() and not n.startswith("⟦"):
+                    core = n.strip()
+                    lead, trail = n[:len(n) - len(n.lstrip())], n[len(n.rstrip()):]
+                    parts.append(f"{lead}{EMPH_OPEN}{core}{HAND_CLOSE}{trail}")
+                else:
+                    parts.append(n)
+            elif n[0] == "손글씨":
+                parts.append(f"{HAND_OPEN}{emit(n[1], emph)}{HAND_CLOSE}")
+            else:
+                parts.append(emit(n[1], True))
+        return "".join(parts)
+
+    # 글자 그대로 둔 표시(⟦빈칸⟧ 등)는 앞뒤 글과 한 덩어리라 강조 안에서 따로 떼어 낸다
+    def split(nodes: list[Any]) -> list[Any]:
+        out: list[Any] = []
+        for n in nodes:
+            if isinstance(n, str):
+                out += [p for p in re.split(r"(⟦[^⟦⟧]*⟧)", n) if p]
+            else:
+                out.append((n[0], split(n[1])))
+        return out
+
+    return emit(split(_mark_tree(text)), False)
+
+
+def _parse_pages(text: str, *, with_figures: bool = False) -> list[_Page]:
+    """인식 결과. 12/2 꼴(blocks·figures)과 그 전 꼴(text 한 칸)을 모두 읽는다."""
     try:
         data = json.loads(text)
         pages = data["pages"]
-        return [(int(p["page"]), str(p["text"])) for p in pages if isinstance(p, dict)]
+        if not isinstance(pages, list):
+            raise TypeError
+        out: list[_Page] = []
+        for p in pages:
+            if not isinstance(p, dict):
+                continue
+            if isinstance(p.get("blocks"), list):
+                blocks = [(_flat_emphasis(str(b.get("text") or "").strip()), " ".join(str(b.get("topic") or "").split())[:60])
+                          for b in p["blocks"] if isinstance(b, dict)]
+                blocks = [b for b in blocks if b[0]]
+            else:
+                blocks = [(_flat_emphasis(str(p["text"]).strip()), "")]
+            figures = _figures(p.get("figures")) if with_figures else []
+            # 그림 자리는 받았는데 본문에 [그림 n: …] 줄이 없으면 그 쪽 끝에 붙인다(화면이 그 자리에 잘라 보이게)
+            marked = {int(m.group(1)) for t, _ in blocks for m in _FIGURE_MARK.finditer(t)}
+            for fig in figures:
+                if fig["n"] not in marked:
+                    line = f"[그림 {fig['n']}: {fig['caption']}]"
+                    blocks = [*blocks[:-1], (f"{blocks[-1][0]}\n{line}", blocks[-1][1])] if blocks else [(line, "")]
+            out.append(_Page(int(p["page"]), blocks, figures))
+        return out
     except (ValueError, KeyError, TypeError):
         raise EnrichError("인식 결과를 읽지 못했습니다. 다시 시도해 주세요", 502) from None
+
+
+def _topic_key(title: str) -> str:
+    return "".join(title.split()).casefold()
+
+
+def _merge_layout(prev: dict[str, Any] | None, pages: Sequence[_Page]) -> dict[str, Any] | None:
+    """쪽 묶음 결과를 정리 정보(그림 자리, 주제별 정리본)에 더한다. 새 dict를 돌려준다(JSON 칸은 제자리 수정을 모름).
+
+    주제가 하나도 없는 결과(12/2 전 꼴)는 정리본을 만들지 않는다. 이름이 같은 주제(띄어쓰기·대소문자 무시)는 한 묶음.
+    """
+    figures = [dict(f) for f in (prev or {}).get("figures") or []]
+    topics = [{"title": t["title"], "parts": [dict(x) for x in t["parts"]]} for t in (prev or {}).get("topics") or []]
+    index = {_topic_key(t["title"]): t for t in topics}
+    for p in pages:
+        figures += [{"page": p.page, **f} for f in p.figures]
+        if not any(topic for _, topic in p.blocks):
+            continue
+        for text, topic in p.blocks:
+            title = topic or OTHER_TOPIC
+            t = index.get(_topic_key(title))
+            if t is None:
+                if len(topics) >= MAX_TOPICS:
+                    title = OTHER_TOPIC
+                    t = index.get(_topic_key(title))
+                if t is None:
+                    t = {"title": title, "parts": []}
+                    topics.append(t)
+                    index[_topic_key(title)] = t
+            parts = t["parts"]
+            if parts and parts[-1]["page"] == p.page:
+                parts[-1]["text"] = f"{parts[-1]['text']}\n{text}"
+            else:
+                parts.append({"page": p.page, "text": text})
+    if not figures and not topics:
+        return None
+    return {"figures": figures, "topics": topics}
 
 
 def run_handwriting_step(session: Session, user: User, file: File, client: LlmClient, reader: Reader, *,
@@ -433,10 +639,12 @@ def run_handwriting_step(session: Session, user: User, file: File, client: LlmCl
 
     row = _reserve(session, user, client, FEATURE_OCR, input_max + len(hint) + 1_000, OCR_MAX_OUTPUT, limits)
     ft = _text_row(session, file)  # 예약 commit 뒤 다시 읽는다
+    known = [str(t["title"]) for t in (ft.enrich_layout or {}).get("topics") or []][:MAX_TOPICS]
+    prompt = _ocr_prompt(first, last, hint, image=is_image, known_topics=known)
     try:
-        result = call_llm(session, client, feature=FEATURE_OCR, user_id=user.id, prompt=_ocr_prompt(first, last, hint),
-                          system=_OCR_SYSTEM, max_output_tokens=OCR_MAX_OUTPUT, json_schema=_OCR_SCHEMA, effort="low",
-                          attachments=[attachment])
+        result = call_llm(session, client, feature=FEATURE_OCR, user_id=user.id, prompt=prompt,
+                          system=_OCR_SYSTEM, max_output_tokens=OCR_MAX_OUTPUT, json_schema=_ocr_schema(is_image),
+                          effort="low", attachments=[attachment])
     except LlmError as exc:
         _release(session, row)
         ft = _text_row(session, file)
@@ -446,10 +654,14 @@ def run_handwriting_step(session: Session, user: User, file: File, client: LlmCl
         raise EnrichError(ft.enrich_error, 502) from None
     _release(session, row)
     ft = _text_row(session, file)
-    pages = _parse_pages(result.text)
-    pages.sort(key=lambda p: p[0])
-    body = "\n".join(f"--- {n}쪽 ---\n{t.strip()}" if not is_image else t.strip() for n, t in pages)
+    pages = _parse_pages(result.text, with_figures=is_image)
+    if is_image:  # 사진은 한 쪽이다. 쪽 번호를 1로 맞춰야 화면이 그림 자리를 찾는다
+        for p in pages:
+            p.page = 1
+    pages.sort(key=lambda p: p.page)
+    body = "\n".join(f"--- {p.page}쪽 ---\n{p.text}" if not is_image else p.text for p in pages)
     ft.enrich_partial = (ft.enrich_partial + "\n" if ft.enrich_partial else "") + body
+    ft.enrich_layout = _merge_layout(ft.enrich_layout, pages)
     ft.enrich_pages_done = (ft.enrich_pages_done or 0) + chunk_pages
     ft.enrich_model = result.model
     ft.enrich_status = "running"
@@ -472,6 +684,11 @@ def _finish_handwriting(session: Session, user: User, file: File, ft: FileText, 
     text = ft.enrich_partial or ""
     fixed, corrections = correct_text(text, dictionary) if dictionary else (text, [])
     _set_text(ft, fixed)
+    if ft.enrich_layout and dictionary:  # 정리본도 본문과 같은 사전으로 고친다(고친 기록은 본문 것 하나만 남긴다)
+        layout = dict(ft.enrich_layout)
+        layout["topics"] = [{"title": t["title"], "parts": [{"page": x["page"], "text": correct_text(x["text"], dictionary)[0]}
+                                                            for x in t["parts"]]} for t in layout.get("topics") or []]
+        ft.enrich_layout = layout
     ft.method = ft.method if ft.method != "none" else "ocr"
     ft.corrections = [c.as_dict() for c in corrections] or None
     ft.enrich_status = "done"

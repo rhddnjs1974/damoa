@@ -123,6 +123,8 @@ class ProcessingOut(BaseModel):
     media_seconds: float | None
     enabled: bool  # AI 처리가 켜져 있나
     note: str | None = None
+    # 12/2 필기 인식 정리: 사진의 그림 자리와 주제별 정리본(enrich_layout). 12/2 전에 인식했거나 인식이 끝나지 않았으면 None
+    layout: dict[str, object] | None = None
 
 
 def _out(session: Session, file: File, ft: FileText | None, client: LlmClient | None, note: str | None = None) -> ProcessingOut:
@@ -136,6 +138,7 @@ def _out(session: Session, file: File, ft: FileText | None, client: LlmClient | 
         corrections=list(ft.corrections or []) if ft else [], blank_guesses=list(ft.blank_guesses or []) if ft else [],
         blanks_found=len(svc.blank_contexts(text)), media_name=ft.media_name if ft else None,
         media_seconds=ft.media_seconds if ft else None, enabled=client is not None, note=note,
+        layout=ft.enrich_layout if ft and ft.enrich_kind == "handwriting" and ft.enrich_status == "done" else None,
     )
 
 

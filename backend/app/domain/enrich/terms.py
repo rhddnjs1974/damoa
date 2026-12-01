@@ -57,7 +57,7 @@ GENERIC_CONCEPTS = set(
     """구조 방법 정의 개념 설명 결과 과정 처음 마지막 기본 종류 특징 성질 원리 목적 이유 차이 비교 관계 형태 단계 순서
     다음 이전 위치 부분 전체 경우 조건 상태 값을 사용 이용 구현 적용 처리 계산 표현 변환 연산 함수 변수 데이터 자료 정보 시스템
     문제 풀이 답안 정답 보기 참고 요약 정리 학습 공부 주차 장 절 그림 표 식 예제 연습 실습 과제 보고서 발표 팀 프로젝트
-    정리하면 시간 공간 먼저 모두 직접 하나 손글씨 빈칸 판독 불가 그림""".split()
+    정리하면 시간 공간 먼저 모두 직접 하나 손글씨 빈칸 판독 불가 그림 강조""".split()
 )
 _STOP_EN = set(
     """the and for with that this from are was were has have had not but you your our they them their what when where which who

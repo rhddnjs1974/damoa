@@ -4,7 +4,15 @@
 // 블록 안의 줄은 늘 들여 쓰므로, 블록 안인데 맨 앞 칸에서 시작하는 줄이 있으면 앞 블록이 닫히지 않은 것이다.
 import { readFileSync } from 'node:fs'
 
-const files = ['src/index.css', 'src/timeline/HorizontalTimeline.css']
+const files = [
+  'src/index.css',
+  'src/timeline/HorizontalTimeline.css',
+  'src/enrich/marks.css',
+  'src/textexport/TextExport.css',
+  'src/course/Zones.css',
+  'src/components/SidebarCollapse.css',
+  'src/home/StickyWeeks.css',
+]
 let failed = false
 for (const file of files) {
   const lines = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').split(/\r?\n/)

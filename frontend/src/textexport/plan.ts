@@ -17,3 +17,38 @@ export function exportFileName(data: Pick<TextExport, 'title' | 'scope' | 'part'
   const base = `${data.title}${data.scope === 'selected' ? ' 고른 자료' : ''} AI용 글${data.parts > 1 ? ` ${data.part}부` : ''}`
   return safeFileName(base, 'md', 'AI용 글')
 }
+
+// 12/2(12/1 회의 4번): 고르는 목록을 주차 묶음으로. 주차 순, '주차 없음'은 끝. 프로젝트 과목·모음은 묶음 하나
+export type WeekGroup = { key: string; week: number | null; list: FileItem[] }
+
+export function weekGroups(files: FileItem[], byWeek: boolean): WeekGroup[] {
+  if (!byWeek) return [{ key: 'all', week: null, list: files }]
+  return [...new Set(files.map((f) => f.week_no))]
+    .sort((a, b) => (a ?? Infinity) - (b ?? Infinity))
+    .map((w) => ({ key: String(w), week: w, list: files.filter((f) => f.week_no === w) }))
+}
+
+// 묶음 안에서 몇 개를 골랐나: none(하나도), some(일부, 상자는 indeterminate), all(전부)
+export function pickState(list: FileItem[], picked: ReadonlySet<string>): 'none' | 'some' | 'all' {
+  const n = list.filter((f) => picked.has(f.id)).length
+  return n === 0 ? 'none' : n === list.length ? 'all' : 'some'
+}
+
+// 묶음 전체를 고르거나 푼다(다른 묶음에서 고른 것은 그대로)
+export function setGroup(picked: ReadonlySet<string>, list: FileItem[], on: boolean): Set<string> {
+  const next = new Set(picked)
+  for (const f of list) {
+    if (on) next.add(f.id)
+    else next.delete(f.id)
+  }
+  return next
+}
+
+// 주차 범위 from~to(둘 다 포함, 순서는 상관없음)에 든 파일. '주차 없음' 파일은 들지 않는다
+export function filesInRange(files: FileItem[], from: number, to: number): FileItem[] {
+  const [lo, hi] = from <= to ? [from, to] : [to, from]
+  return files.filter((f) => f.week_no !== null && f.week_no >= lo && f.week_no <= hi)
+}
+
+// 파일이 이보다 많으면 주차 묶음을 접은 채로 연다(정한 값)
+export const COLLAPSE_OVER = 30
