@@ -17,6 +17,7 @@ from app.db import Base
 from app.domain.models.base import CreatedAtMixin, IdMixin, TimestampMixin, UTCDateTime, enum_type
 from app.domain.models.enums import (
     FileOrigin,
+    MaterialKind,
     SimilarKind,
     SimilarResolution,
     SimilarStatus,
@@ -71,6 +72,9 @@ class File(IdMixin, TimestampMixin, Base):
     module_item_id: Mapped[uuid.UUID | None] = mapped_column(
         sa.ForeignKey("module_items.id", ondelete="SET NULL"), index=True
     )
+
+    # 12/2 자료 종류(강의 자료 / 필기 / 과제 / 그 밖). 사용자가 고른 값만. None이면 services/material_kind.py가 추론해 보인다
+    material_kind: Mapped[MaterialKind | None] = mapped_column(enum_type(MaterialKind))
 
     course: Mapped["Course | None"] = relationship()
     term: Mapped["Term | None"] = relationship()
@@ -175,4 +179,18 @@ class AssignmentFile(IdMixin, CreatedAtMixin, Base):
 
     user_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id", ondelete="CASCADE"), index=True)
     assignment_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("assignments.id", ondelete="CASCADE"))
+    file_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("files.id", ondelete="CASCADE"), index=True)
+
+
+class CollectionFile(IdMixin, CreatedAtMixin, Base):
+    """모음에도 넣은 파일(12/2 최재원 선택 '모음과 과목 연결 둘 다'). 파일은 원래 과목에 그대로 있고 모음 화면에도 보인다.
+
+    프로젝트의 project_files와 같은 생각이다. 모음에는 projects 행이 없어 따로 둔다. 모음이나 파일이 지워지면 연결만 사라진다.
+    """
+
+    __tablename__ = "collection_files"
+    __table_args__ = (sa.UniqueConstraint("collection_id", "file_id"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    collection_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("courses.id", ondelete="CASCADE"), index=True)
     file_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("files.id", ondelete="CASCADE"), index=True)

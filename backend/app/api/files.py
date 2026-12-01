@@ -53,6 +53,7 @@ from app.api.deps import get_lms, get_storage_dir
 from app.config import settings
 from app.db import get_session
 from app.domain.models import Course, EventLog, File, FileOrigin, LmsConnection, Term, User
+from app.domain.services.material_kind import KindOut, kind_of
 from app.domain.services.metrics import classification_summary, log_event
 from app.domain.services.search_tasks import note_file_opened
 from app.integrations.blob_store import (
@@ -123,6 +124,10 @@ class FileOut(BaseModel):
     has_content: bool  # 실물이 저장돼 있는지(eClass 제출물은 메타데이터만)
     version_count: int = 0  # 버전으로 묶인 이전 판 수(유사 파일 정리함 '합치기')
     module_item_id: uuid.UUID | None = None  # 이 파일을 내 필기로 붙인 강의안 항목(11/19 4번 묶음)
+    # 12/2 자료 종류(LECTURE 강의 자료 / NOTE 필기 / ASSIGNMENT 과제 / OTHER 그 밖). auto: 사용자가 고르지 않아 추론한 것
+    material_kind: str = "OTHER"
+    material_kind_auto: bool = True
+    material_kind_reason: str | None = None
 
 
 class RankedOut(BaseModel):
@@ -191,9 +196,10 @@ class ClassificationMetricOut(BaseModel):
     correction_rate_of_decided: float | None
 
 
-def file_out(session: Session, file: File) -> FileOut:
+def file_out(session: Session, file: File, kind: KindOut | None = None) -> FileOut:
     course = session.get(Course, file.course_id) if file.course_id is not None else None
     term = session.get(Term, file.term_id) if file.term_id is not None else None
+    kind = kind or kind_of(session, file)
     return FileOut(
         id=file.id,
         filename=file.filename,
@@ -208,6 +214,9 @@ def file_out(session: Session, file: File) -> FileOut:
         has_content=file.storage_key is not None,
         version_count=_version_count(session, file),
         module_item_id=file.module_item_id,
+        material_kind=str(kind.kind),
+        material_kind_auto=kind.auto,
+        material_kind_reason=kind.reason,
     )
 
 

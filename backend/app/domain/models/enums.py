@@ -244,6 +244,16 @@ class SupersedeKind(StrEnum):
     VERSION = "version"  # 버전으로 묶인 이전 판(최신 파일에서 볼 수 있음)
 
 
+class MaterialKind(StrEnum):
+    """과목 안 자료 종류(12/2 최재원 선택 '종류 세 구역'). 과목 화면을 강의 자료 / 과제물과 필기물 / 출제 암시로 나눈다.
+    files.material_kind에는 사용자가 직접 고른 값만 저장하고, 비어 있으면 services/material_kind.py가 추론한다."""
+
+    LECTURE = "LECTURE"  # 강의 자료: 교수님 강의안, 강의 녹음 전사본
+    NOTE = "NOTE"  # 내 필기·정리
+    ASSIGNMENT = "ASSIGNMENT"  # 과제물·보고서
+    OTHER = "OTHER"  # 그 밖
+
+
 # ---------- 홈 달력(11/19, 결정 4) ----------
 
 

@@ -17,14 +17,20 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal
 
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.api.collections import COLLECTION_TYPE_LABEL, CollectionOut, list_collections
+from app.api.collections import (
+    COLLECTION_TYPE_LABEL,
+    CollectionOut,
+    RelatedCourseOut,
+    list_collections,
+    related_courses,
+)
 from app.api.deps import get_lms
 from app.api.files import FileOut, file_out
 from app.db import get_session
@@ -32,12 +38,14 @@ from app.domain.classify.loader import term_windows
 from app.domain.models import (
     Assignment,
     AssignmentFile,
+    CollectionFile,
     Course,
     CourseKind,
     CourseModule,
     File,
     FileOrigin,
     LmsConnection,
+    MaterialKind,
     ModuleItem,
     Project,
     ProjectFile,
@@ -66,6 +74,9 @@ from app.domain.services.course_weeks import (
     week_range,
     week_start_of,
 )
+from app.domain.services.course_focus import course_focus
+from app.domain.services.material_kind import kind_of, kinds_for
+from app.domain.services.metrics import log_event
 from app.domain.services.submissions import is_submitted
 from app.domain.services.timeline import credit_of, is_restricted, term_label
 
@@ -307,10 +318,19 @@ class CourseDetailOut(BaseModel):
     # file_projects: 수업 과목 화면에서, 이 과목 파일이 연결된 프로젝트(파일 id → 프로젝트들)
     linked_files: list[FileOut] = []
     file_projects: dict[str, list[ProjectRefOut]] = {}
+    # 12/2 모음과 과목 연결. 모음 화면: linked_files에 '모음에도 넣은' 과목 파일, related_courses에 관련 과목.
+    # 수업 과목·프로젝트 화면: file_collections에 이 과목 파일이 들어간 모음(파일 id → 모음들)
+    related_courses: list[RelatedCourseOut] = []
+    file_collections: dict[str, list[CollectionRefOut]] = {}
 
 
 class ProjectRefOut(BaseModel):
     project_id: uuid.UUID
+    course_id: uuid.UUID
+    name: str
+
+
+class CollectionRefOut(BaseModel):
     course_id: uuid.UUID
     name: str
 
@@ -448,17 +468,19 @@ def course_detail(
         ).all()
     )
     upload_count = 0
+    kinds = kinds_for(session, files)  # 12/2 자료 종류(한 번에 추론)
     for file in files:
         if file.id in linked or file.id in orphans:
             continue
         upload_count += file.origin != FileOrigin.LMS_SUBMISSION
+        out = file_out(session, file, kinds.get(file.id))
         if file.module_item_id is not None and file.module_item_id in item_outs:
-            # 강의안 항목에 붙인 내 필기는 그 항목 바로 아래에(주차 칸에 한 번 더 넣지 않는다)
-            item_outs[file.module_item_id].notes.append(file_out(session, file))
+            # 강의안 항목에 붙인 파일(내 필기, 12/2부터 강의안 원본도)은 그 항목 바로 아래에(주차 칸에 한 번 더 넣지 않는다)
+            item_outs[file.module_item_id].notes.append(out)
         elif file.week_no is not None and not user_made:
-            week(file.week_no).files.append(file_out(session, file))
+            week(file.week_no).files.append(out)
         else:
-            unweeked.append(file_out(session, file))
+            unweeked.append(out)
 
     linked_files: list[FileOut] = []
     file_projects: dict[str, list[ProjectRefOut]] = {}
@@ -480,6 +502,25 @@ def course_detail(
         ).all()
         for fid, pid, cid, name in refs:
             file_projects.setdefault(str(fid), []).append(ProjectRefOut(project_id=pid, course_id=cid, name=name))
+    is_collection = course.kind == CourseKind.COLLECTION
+    related: list[RelatedCourseOut] = []
+    file_collections: dict[str, list[CollectionRefOut]] = {}
+    if is_collection:
+        rows = session.scalars(
+            sa.select(File).join(CollectionFile, CollectionFile.file_id == File.id)
+            .where(CollectionFile.collection_id == course.id, File.user_id == user.id, File.superseded_by_id.is_(None))
+            .order_by(CollectionFile.created_at)
+        ).all()
+        linked_files = [file_out(session, f) for f in rows]
+        related = related_courses(session, user, course)
+    elif files:
+        crefs = session.execute(
+            sa.select(CollectionFile.file_id, Course.id, Course.name).join(Course, Course.id == CollectionFile.collection_id)
+            .where(CollectionFile.user_id == user.id, CollectionFile.file_id.in_([f.id for f in files]))
+            .order_by(Course.name)
+        ).all()
+        for fid, cid, name in crefs:
+            file_collections.setdefault(str(fid), []).append(CollectionRefOut(course_id=cid, name=name))
 
     credit, credit_by = credit_of(course)
     details_synced = (course.external_id or "") in _synced_course_ids(session, user)
@@ -513,6 +554,8 @@ def course_detail(
         unweeked_files=unweeked,
         linked_files=linked_files,
         file_projects=file_projects,
+        related_courses=related,
+        file_collections=file_collections,
         assignments=[
             AssignmentOut(
                 id=a.id,
@@ -550,6 +593,8 @@ def _attach_error(exc: AttachError) -> HTTPException:
 
 class ItemAttachIn(BaseModel):
     module_item_id: uuid.UUID | None  # None이면 뗀다
+    # 12/2 '강의안 올리기': 이 파일을 그 항목의 강의안 원본으로 붙인다(자료 종류를 강의 자료로 고름). False면 지금처럼 내 필기
+    as_lecture: bool = False
 
 
 @router.put("/files/{file_id}/module-item", response_model=FileOut)
@@ -570,6 +615,40 @@ def set_module_item(
         raise _attach_error(exc) from None
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": str(exc)}) from None
+    if body.module_item_id is not None and body.as_lecture:
+        _set_kind(session, user, file, MaterialKind.LECTURE, via="lecture_upload")
+    return file_out(session, file)
+
+
+class MaterialKindIn(BaseModel):
+    kind: Literal["LECTURE", "NOTE", "ASSIGNMENT", "OTHER"] | None  # None이면 고른 값을 지우고 다시 추론
+
+
+def _set_kind(session: Session, user: User, file: File, kind: MaterialKind | None, *, via: str) -> None:
+    before = kind_of(session, file)
+    file.material_kind = kind
+    session.flush()
+    after = kind_of(session, file)
+    # 추론이 맞았는지 보려고 남긴다(파일 이름은 남기지 않음). auto_before: 바꾸기 전 값이 추론이었는지
+    log_event(session, "material_kind.set", user_id=user.id, props={
+        "before": str(before.kind), "after": str(after.kind), "auto_before": before.auto, "via": via,
+    })
+    session.commit()
+
+
+@router.put("/files/{file_id}/material-kind", response_model=FileOut)
+def set_material_kind(
+    file_id: uuid.UUID,
+    body: MaterialKindIn,
+    session: Session = Depends(get_session),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
+) -> FileOut:
+    """자료 종류를 고른다(12/2). 과목 화면의 세 구역 가운데 어디에 보일지가 바뀐다. 파일 자리(과목·주차)는 그대로."""
+    user, _ = lms
+    file = session.get(File, file_id)
+    if file is None or file.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "파일이 없습니다"})
+    _set_kind(session, user, file, MaterialKind(body.kind) if body.kind is not None else None, via="picker")
     return file_out(session, file)
 
 
@@ -606,3 +685,46 @@ def detach_assignment_file(
     except AttachError as exc:
         raise _attach_error(exc) from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ---------------------------------------------------------------------------
+# 12/2 과목 화면 세 번째 구역: 강의 자료와 내 필기에 함께 나온 개념, 필기에서 강조한 곳(services/course_focus.py)
+# ---------------------------------------------------------------------------
+
+
+class SharedConceptOut(BaseModel):
+    concept: str
+    lecture_files: list[str]
+    my_files: list[str]
+
+
+class EmphasisOut(BaseModel):
+    text: str
+    file_id: uuid.UUID
+    filename: str
+
+
+class WeekFocusOut(BaseModel):
+    week_no: int | None
+    shared: list[SharedConceptOut]
+    emphasis: list[EmphasisOut]
+
+
+@router.get("/courses/{course_id}/focus", response_model=list[WeekFocusOut])
+def course_focus_view(
+    course_id: uuid.UUID,
+    session: Session = Depends(get_session),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
+) -> list[WeekFocusOut]:
+    user, _ = lms
+    course = session.get(Course, course_id)
+    if course is None or course.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "과목이 없습니다"})
+    return [
+        WeekFocusOut(
+            week_no=w.week_no,
+            shared=[SharedConceptOut(concept=s.concept, lecture_files=s.lecture_files, my_files=s.my_files) for s in w.shared],
+            emphasis=[EmphasisOut(text=e.text, file_id=e.file_id, filename=e.filename) for e in w.emphasis],
+        )
+        for w in course_focus(session, user, course)
+    ]
