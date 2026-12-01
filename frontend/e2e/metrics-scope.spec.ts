@@ -84,23 +84,14 @@ async function actAsPilot(page: Page) {
   await patch('/api/timeline', (body) => ({ ...body, course_count: 0, entries: [], undated: [], needs_full_sync: false }))
 }
 
-test('파일럿 참가자에게는 사이드바·홈·타임라인·설정 어디에도 eClass 토큰을 넣으라는 안내가 없다', async ({ page }) => {
+// 11/28 팀 회의 결정: 파일럿 참가자도 eClass를 연결한다(11/20 결정 13을 바꿈). 팀원과 같은 연결 안내와 토큰 칸이 보인다
+test('파일럿 참가자도 사이드바와 설정에서 eClass 연결 안내와 토큰 칸을 본다', async ({ page }) => {
   await actAsPilot(page)
   await signIn(page)
   const menu = page.getByLabel('주 메뉴')
-  await expect(menu.getByText('eClass 연결 없이 쓰는 참가자입니다')).toBeVisible()
-  await expect(menu.getByText('토큰을 넣으면 연결됩니다')).toHaveCount(0)
-  await expect(page.getByText('설정에서 토큰 넣기')).toHaveCount(0)
-  await expect(page.getByText('eClass를 연결하면 내 과목과 과제 마감이 여기에 나옵니다.')).toHaveCount(0)
-
-  await menu.getByRole('link', { name: '학기 타임라인' }).click()
-  await expect(page.getByText(/eClass 연결 없이 쓰는 참가자라 학기 타임라인에 나올 과목이 없습니다/)).toBeVisible()
-  await expect(page.getByText(/eClass 토큰/)).toHaveCount(0)
-
+  await expect(menu.getByText('eClass 연결 없이 쓰는 참가자입니다')).toHaveCount(0)
   await page.getByRole('link', { name: '설정', exact: true }).click()
   await expect(page.getByRole('heading', { name: '설정', exact: true })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'eClass 동기화' })).toHaveCount(0)
-  await expect(page.getByText('액세스 토큰을 먼저 넣어 주세요')).toHaveCount(0)
-  await expect(page.getByPlaceholder('eClass에서 복사한 토큰')).toHaveCount(0)
-  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/pilot-no-token.png`, fullPage: true })
+  await expect(page.getByRole('region', { name: 'eClass 동기화' })).toBeVisible()
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/pilot-eclass.png`, fullPage: true })
 })

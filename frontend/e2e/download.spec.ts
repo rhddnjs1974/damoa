@@ -43,7 +43,7 @@ test('과목 화면: 과목 전체와 고른 파일을 압축 파일 하나로, 
   expect((await uploaded).status()).toBe(201)
   await page.reload()
 
-  const box = page.locator('details.bulk-download')
+  const box = page.locator('details.bulk-download:not(.text-export)') // 11/28 글 내보내기도 같은 모양 칸을 쓴다
   await box.locator('summary').click()
   // 과목 전체: 받기 요청은 파일마다 원본 열기 API, 끝나면 압축 파일 하나
   const contentRequests: string[] = []
