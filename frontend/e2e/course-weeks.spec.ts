@@ -148,8 +148,9 @@ test('강의안 항목에 내 필기를 붙이고, 교차분석은 그 필기를
     .locator('input[type=file]')
     .setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(`${name} 강의안 항목 필기 시험`, 'utf-8') })
   await uploaded
-  const notes = item.getByRole('list', { name: `${c!.itemTitle}의 내 필기` })
-  await expect(notes).toContainText(name)
+  // 12/2 종류 세 구역: 항목에 붙인 내 필기는 '과제물과 필기물' 구역에 항목 이름과 함께 보인다
+  const notes = panel.getByRole('list', { name: '강의안 항목에 붙인 내 필기' })
+  await expect(notes.locator('li').filter({ hasText: name })).toContainText(`${c!.itemTitle}의 필기`)
   const compare = notes.locator('li').filter({ hasText: name }).getByRole('link', { name: '강의안-필기 교차분석' })
   if (await aiToolsOn(page)) {
     const href = (await compare.getAttribute('href')) ?? ''
@@ -201,7 +202,7 @@ test('?week=가 없거나 비었으면 이번 주를 연다(0주차가 있는 �
   }
 })
 
-test('주차 칸 안의 강의안 항목에 놓으면 항목만 받고, 놓은 뒤 바깥 주차 칸 강조가 남지 않는다', async ({ page }) => {
+test('주차 칸 안의 강의안 항목에 놓으면 항목만 받아 강의안으로 붙이고, 놓은 뒤 바깥 주차 칸 강조가 남지 않는다', async ({ page }) => {
   await signIn(page)
   const c = await pickCourse(page)
   test.skip(!c?.itemTitle, '시험 계정에 eClass 항목이 있는 과목이 없음')
@@ -219,13 +220,15 @@ test('주차 칸 안의 강의안 항목에 놓으면 항목만 받고, 놓은 �
   await panel.dispatchEvent('dragover', { dataTransfer: dt })
   await expect(panel).toHaveClass(/drop-on/)
   await item.dispatchEvent('dragover', { dataTransfer: dt })
-  await expect(page.locator('.drop-overlay')).toContainText(`'${c!.itemTitle}'의 내 필기로 넣습니다`)
+  await expect(page.locator('.drop-overlay')).toContainText(`'${c!.itemTitle}'의 강의안으로 붙입니다`)
   const uploaded = waitUpload(page)
   await item.dispatchEvent('drop', { dataTransfer: dt })
   await expect(panel).not.toHaveClass(/drop-on/)
   await expect(item).not.toHaveClass(/drop-on/)
   await uploaded
-  await expect(item.getByRole('list', { name: `${c!.itemTitle}의 내 필기` })).toContainText(name)
+  const attached = item.getByRole('list', { name: `${c!.itemTitle}에 붙인 파일` })
+  await expect(attached).toContainText(name)
+  await expect(attached.locator('li').filter({ hasText: name })).toContainText('강의안')
 })
 
 test('이번에 올린 파일을 다른 주차 항목에 붙이면 판단 창에서도 판단한 파일로 넘어간다', async ({ page }) => {
@@ -251,7 +254,43 @@ test('이번에 올린 파일을 다른 주차 항목에 붙이면 판단 창에
   const group = page.getByRole('group', { name: `${c!.itemTitle}에 내 필기 붙이기` })
   await group.getByRole('combobox', { name: '붙일 내 파일' }).selectOption({ label: `${name} (${c!.other}주차)` })
   await group.getByRole('button', { name: '붙이기' }).click()
-  await expect(item.getByRole('list', { name: `${c!.itemTitle}의 내 필기` })).toContainText(name)
+  await expect(
+    page.getByRole('region', { name: `${c!.week}주차` }).getByRole('list', { name: '강의안 항목에 붙인 내 필기' }),
+  ).toContainText(name)
   // 붙이며 옮겨졌으므로 판단할 차례에서 빠진다(전에는 옛 주차로 남아 '고치기'로 저장하면 옮긴 자리가 되돌아갔다)
   await expect(page.getByRole('button', { name: /확인할 파일/ })).toHaveCount(0)
+})
+
+// 12/2 종류 세 구역(강의 자료 / 과제물과 필기물 / 출제 암시와 출제 예상): 이름으로 종류를 자동으로 정하고, 바꾸면 구역이 바뀐다
+test('주차 칸은 세 구역으로 나뉘고, 파일 종류를 바꾸면 다른 구역으로 옮겨 보인다', async ({ page }) => {
+  await signIn(page)
+  const c = await pickCourse(page)
+  test.skip(!c?.week, '시험 계정에 주차가 있는 과목이 없음')
+  await page.goto(`/courses/${c!.id}?week=${c!.week}`)
+  const panel = page.getByRole('region', { name: `${c!.week}주차` })
+  const lecture = panel.getByRole('region', { name: /^강의 자료/ })
+  const mine = panel.getByRole('region', { name: /^과제물과 필기물/ })
+  await expect(panel.getByRole('region', { name: /^출제 암시와 출제 예상/ })).toBeVisible()
+  const name = `세구역_강의안_${stamp()}.txt`
+  const uploaded = waitUpload(page)
+  await panel
+    .locator('input[type=file]')
+    .first()
+    .setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(`${name} 세 구역 시험`, 'utf-8') })
+  await uploaded
+  // 이름에 '강의안'이 있어 강의 자료로 자동 분류
+  const row = lecture.locator('li').filter({ hasText: name })
+  await expect(row).toBeVisible()
+  const kind = row.getByRole('combobox', { name: `${name} 자료 종류` })
+  await expect(kind).toHaveValue('LECTURE')
+  await expect(row).toContainText('자동')
+  // 필기로 바꾸면 '과제물과 필기물' 구역으로
+  await kind.selectOption('NOTE')
+  const moved = mine.locator('li').filter({ hasText: name })
+  await expect(moved).toBeVisible()
+  await expect(moved.getByRole('button', { name: '자동으로' })).toBeVisible()
+  await expect(lecture.locator('li').filter({ hasText: name })).toHaveCount(0)
+  // 자동으로 되돌리면 다시 강의 자료
+  await moved.getByRole('button', { name: '자동으로' }).click()
+  await expect(lecture.locator('li').filter({ hasText: name })).toBeVisible()
 })

@@ -8,7 +8,7 @@
 // 포트폴리오 칸(역할·기간·링크·템플릿 항목, pages/ProjectPage.tsx의 ProjectEditor)을 한 화면에.
 // 11/26: AI 학습 도구를 끄면(기본) 산출물 탭·AI 산출물·도구 버튼·교차분석 링크를 숨긴다(ai/enabled.ts).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import {
   removeProjectFile,
@@ -55,7 +55,15 @@ import { refreshAfterDecision, useUpload, type DropTarget } from '../upload/stat
 import { placeHint, useDropZone } from '../upload/zone.ts'
 import { ProjectPanel } from './ProjectPage.tsx'
 import { CollectionHeadActions } from '../components/Collections.tsx' // 11/29 모음
-import { collectionExample } from '../api/client.ts'
+import { collectionExample, setMaterialKind } from '../api/client.ts'
+// 12/2 종류 세 구역, 비슷한 판 모아 보기, 모음과 과목 연결(docs/plan-2026-12-02.md)
+import KindPicker from '../course/KindPicker.tsx'
+import CollectionLink from '../course/CollectionLink.tsx'
+import { FileCollectionsContext } from '../course/fileCollections.ts'
+import FocusZone from '../course/FocusZone.tsx'
+import { CollectionLinkedFiles, CollectionRelated } from '../course/CollectionRelated.tsx'
+import { groupSimilar } from '../course/similarGroups.ts'
+import '../course/Zones.css'
 
 const STATE_LABEL: Record<string, string> = {
   SUBMITTED: '제출 완료',
@@ -202,18 +210,92 @@ function FileChip({ file, onOpen, selected }: { file: FileItem; onOpen: Open; se
   )
 }
 
-// 내가 올린 자료(주차 칸·주차 미정 칸)
+// 파일 한 줄: 이름(누르면 미리보기), 자료 종류(12/2), 옛 판, 옮기기. 12/2 세 구역으로 칸이 좁아져 프로젝트·모음에도 넣기와 지우기는
+// '더보기'를 눌러야 보인다(연결된 프로젝트·모음 이름표는 늘 보임)
+function FileRowTools({ f }: { f: FileItem }) {
+  const [more, setMore] = useState(false)
+  const projects = useContext(FileProjectsContext)[f.id] ?? []
+  const collections = useContext(FileCollectionsContext)[f.id] ?? []
+  return (
+    <>
+      <KindPicker file={f} />
+      {f.version_count > 0 && <Versions file={f} />} <MoveFile file={f} />{' '}
+      {more ? (
+        <>
+          <ProjectLink file={f} /> <CollectionLink file={f} /> <DeleteFileButton file={f} />{' '}
+          <button type="button" className="link-button" aria-expanded onClick={() => setMore(false)}>
+            접기
+          </button>
+        </>
+      ) : (
+        <>
+          {projects.map((r) => (
+            <Link key={r.project_id} to={`/courses/${r.course_id}`} className="pill" title="이 파일을 연결한 프로젝트">
+              프로젝트: {r.name}
+            </Link>
+          ))}
+          {collections.map((r) => (
+            <Link key={r.course_id} to={`/courses/${r.course_id}`} className="pill" title="이 파일을 넣은 모음">
+              모음: {r.name}
+            </Link>
+          ))}{' '}
+          <button type="button" className="link-button" aria-expanded={false} onClick={() => setMore(true)} aria-label={`${f.filename} 더보기`}>
+            더보기
+          </button>
+        </>
+      )}
+    </>
+  )
+}
+
+// 내가 올린 자료(주차 칸·주차 미정 칸). 12/2: 정리함에서 아직 처리하지 않은 비슷한 판끼리는 한 줄에 모으고 가장 최근 것을 앞에 둔다
 function MyFiles({ files, onOpen, selectedId }: { files: FileItem[]; onOpen: Open; selectedId: string | null }) {
+  const similar = useQuery({ queryKey: ['similar'], queryFn: getSimilar, staleTime: 60_000, enabled: files.length > 1 })
   if (files.length === 0) return null
+  const groups = groupSimilar(files, similar.data?.pairs ?? [])
   return (
     <ul className="file-list plain">
-      {files.map((f) => (
+      {groups.map(({ lead: f, others }) => (
         <li key={f.id}>
-          <FileChip file={f} onOpen={onOpen} selected={selectedId === f.id} /> <SourceBadge kind="user" />
-          {f.version_count > 0 && <Versions file={f} />} <MoveFile file={f} /> <ProjectLink file={f} /> <DeleteFileButton file={f} />
+          <FileChip file={f} onOpen={onOpen} selected={selectedId === f.id} /> <SourceBadge kind="user" /> <FileRowTools f={f} />
+          {others.length > 0 && <SimilarOthers others={others} onOpen={onOpen} selectedId={selectedId} courseId={f.course_id} />}
         </li>
       ))}
     </ul>
+  )
+}
+
+// 한 줄로 모은 비슷한 판(최신이 위 줄의 대표). 펼치면 나머지가 보이고, 정리함에서 묶거나 덮어쓸 수 있다
+function SimilarOthers({
+  others,
+  onOpen,
+  selectedId,
+  courseId,
+}: {
+  others: FileItem[]
+  onOpen: Open
+  selectedId: string | null
+  courseId: string | null
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="similar-others">
+      <button type="button" className="link-button" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        비슷한 판 {others.length}개 {open ? '접기' : '보기'}
+      </button>
+      {open && (
+        <ul className="file-list plain">
+          {others.map((o) => (
+            <li key={o.id}>
+              <FileChip file={o} onOpen={onOpen} selected={selectedId === o.id} /> <FileRowTools f={o} />
+            </li>
+          ))}
+          <li className="muted">
+            정리함에서 버전으로 묶으면 옛 판으로 접힙니다. {courseId && <Link to={courseLink(courseId)}>정리함에서 묶기</Link>}
+          </li>
+        </ul>
+      )}
+    </div>
   )
 }
 
@@ -442,43 +524,51 @@ function compareUrl(courseId: string, week: number | null, noteId: string): stri
   return `/tools/compare?${p.toString()}`
 }
 
-// eClass 강의안 항목 한 줄과 그 아래 내 필기(11/19, 팀원 피드백 6-3). 항목 줄에 파일을 놓으면 그 항목의 내 필기가 된다
+const isLecture = (f: FileItem) => f.material_kind === 'LECTURE'
+
+// eClass 강의안 항목 한 줄(11/19, 팀원 피드백 6-3). 12/2 '종류 세 구역': 항목 줄은 '강의 자료' 구역에 있고, 항목 줄에 파일을 놓으면
+// 그 항목의 강의안 원본으로 붙는다(eClass에서 내려받아 올린 교수님 강의안). 내 필기는 '내 필기 붙이기'로 붙이고, 그 필기는
+// '과제물과 필기물' 구역에 항목 이름과 함께 보인다(mode='lecture'). 주차 없는 섹션은 한 곳에 모두 보인다(mode='all')
 function ItemRow({
   c,
   item,
   week,
   onOpen,
   selectedId,
+  mode = 'all',
 }: {
   c: CourseDetail
   item: CourseItem
   week: number | null
   onOpen: Open
   selectedId: string | null
+  mode?: 'lecture' | 'all'
 }) {
   const queryClient = useQueryClient()
   const { record } = useUpload()
   const ai = useAiTools()
-  const [open, setOpen] = useState(false)
+  // 고르기 칸: 내 필기 붙이기 / 강의안 붙이기
+  const [open, setOpen] = useState<'note' | 'lecture' | null>(null)
   const itemId = item.id
   const refresh = () => {
     refreshAfterDecision(queryClient)
+    void queryClient.invalidateQueries({ queryKey: ['course-focus', c.id] })
     return queryClient.invalidateQueries({ queryKey: ['course', c.id] })
   }
   // 고른 파일을 붙이면 서버가 항목의 과목·주차로 옮기고, 자동 분류 기록이 있으면 확정·고침을 남긴다
   // (attachments.attach_to_item). 이번에 올린 파일이면 판단 창에도 지금 자리를 적어 '판단함'으로 넘긴다(옮기기와 같은 방식).
   // 그러지 않으면 판단 창이 옛 자리를 보여 주고, '고치기'로 그대로 저장하면 옮긴 자리가 되돌아갔다
   const attach = useMutation({
-    mutationFn: (fileId: string) => setNoteItem(fileId, itemId),
+    mutationFn: ({ fileId, asLecture }: { fileId: string; asLecture: boolean }) => setNoteItem(fileId, itemId, asLecture),
     onSuccess: (attached) => {
-      setOpen(false)
+      setOpen(null)
       record(attached)
       return refresh()
     },
   })
   // 떼기는 자리를 바꾸지 않으므로(attachments.detach_from_item) 판단 창에 적을 것이 없다
   const detach = useMutation({ mutationFn: (fileId: string) => setNoteItem(fileId, null), onSuccess: refresh })
-  const target: DropTarget = {
+  const targetFor = (asLecture: boolean): DropTarget => ({
     courseId: c.id,
     week,
     // 항목 줄에 놓아 새로 올린 파일도 붙이면서 옮겨질 수 있다(주차 없는 섹션 항목 등). 옮겨졌을 때만 판단 창에 적는다
@@ -487,14 +577,31 @@ function ItemRow({
     after: (files) =>
       Promise.all(
         files.map(async (f) => {
-          const attached = await setNoteItem(f.id, itemId)
+          const attached = await setNoteItem(f.id, itemId, asLecture)
           if (!samePlace(f, attached)) record(attached, { course_id: f.course_id, week_no: f.week_no })
           return attached
         }),
       ),
-  }
-  const { over, zone } = useDropZone(target, `놓으면 '${item.title}'의 내 필기로 넣습니다`)
-  const noteIds = new Set(item.notes.map((n) => n.id))
+  })
+  // 12/2: 항목 줄에 놓으면 그 항목의 강의안 원본으로 붙는다(전에는 내 필기)
+  const { over, zone } = useDropZone(targetFor(true), `놓으면 '${item.title}'의 강의안으로 붙입니다`)
+  const attachedIds = new Set(item.notes.map((n) => n.id))
+  const shown = mode === 'lecture' ? item.notes.filter(isLecture) : item.notes
+  const opener = (kind: 'note' | 'lecture', text: string) => (
+    <>
+      {' '}
+      <button
+        type="button"
+        className="link-button"
+        onClick={() => {
+          attach.reset()
+          setOpen(kind)
+        }}
+      >
+        {text}
+      </button>
+    </>
+  )
   return (
     <li className={`cw-item${over ? ' drop-on' : ''}`} {...(itemId ? zone : {})}>
       <div className="cw-item-head">
@@ -506,32 +613,25 @@ function ItemRow({
         ) : (
           <span className="muted">eClass</span>
         )}
-        {itemId && !open && (
+        {itemId && open === null && (
           <>
-            {' '}
-            <button
-              type="button"
-              className="link-button"
-              onClick={() => {
-                attach.reset()
-                setOpen(true)
-              }}
-            >
-              내 필기 붙이기
-            </button>
+            {opener('lecture', '강의안 붙이기')}
+            {opener('note', '내 필기 붙이기')}
           </>
         )}
       </div>
-      {item.notes.length > 0 && (
-        <ul className="cw-notes" aria-label={`${item.title}의 내 필기`}>
-          {item.notes.map((n) => (
+      {shown.length > 0 && (
+        <ul className="cw-notes" aria-label={`${item.title}에 붙인 파일`}>
+          {shown.map((n) => (
             <li key={n.id}>
-              <span className="pill">내 필기</span> <FileChip file={n} onOpen={onOpen} selected={selectedId === n.id} />{' '}
-              {ai && (
+              <span className={`pill${isLecture(n) ? ' pill-lecture' : ''}`}>{isLecture(n) ? '강의안' : '내 필기'}</span>{' '}
+              <FileChip file={n} onOpen={onOpen} selected={selectedId === n.id} />{' '}
+              {ai && !isLecture(n) && (
                 <>
                   <Link to={compareUrl(c.id, week, n.id)}>강의안-필기 교차분석</Link>{' '}
                 </>
               )}
+              <KindPicker file={n} />{' '}
               <button type="button" className="link-button" disabled={detach.isPending} onClick={() => detach.mutate(n.id)}>
                 떼기
               </button>
@@ -540,18 +640,64 @@ function ItemRow({
         </ul>
       )}
       {detach.error && <p className="status status-error">{detach.error.message}</p>}
-      {itemId && open && (
+      {itemId && open !== null && (
         <AttachPicker
-          label={`${item.title}에 내 필기 붙이기`}
-          candidates={myCourseFiles(c).filter((f) => !noteIds.has(f.id))}
-          onAttach={(id) => attach.mutate(id)}
+          label={`${item.title}에 ${open === 'lecture' ? '강의안' : '내 필기'} 붙이기`}
+          candidates={myCourseFiles(c).filter((f) => !attachedIds.has(f.id))}
+          onAttach={(id) => attach.mutate({ fileId: id, asLecture: open === 'lecture' })}
           pending={attach.isPending}
           error={attach.error}
-          uploadTarget={target}
-          onClose={() => setOpen(false)}
+          uploadTarget={targetFor(open === 'lecture')}
+          onClose={() => setOpen(null)}
         />
       )}
     </li>
+  )
+}
+
+// '과제물과 필기물' 구역의 항목별 내 필기(12/2). 강의안 항목에 붙인 필기를 그 항목 이름과 함께 보인다
+function ItemNotes({
+  c,
+  items,
+  week,
+  onOpen,
+  selectedId,
+}: {
+  c: CourseDetail
+  items: CourseItem[]
+  week: number | null
+  onOpen: Open
+  selectedId: string | null
+}) {
+  const queryClient = useQueryClient()
+  const ai = useAiTools()
+  const detach = useMutation({
+    mutationFn: (fileId: string) => setNoteItem(fileId, null),
+    onSuccess: () => {
+      refreshAfterDecision(queryClient)
+      return queryClient.invalidateQueries({ queryKey: ['course', c.id] })
+    },
+  })
+  const rows = items.flatMap((i) => i.notes.filter((n) => !isLecture(n)).map((n) => ({ item: i, n })))
+  if (rows.length === 0) return null
+  return (
+    <ul className="file-list plain" aria-label="강의안 항목에 붙인 내 필기">
+      {rows.map(({ item, n }) => (
+        <li key={n.id}>
+          <FileChip file={n} onOpen={onOpen} selected={selectedId === n.id} /> <span className="muted">{item.title}의 필기</span>{' '}
+          {ai && (
+            <>
+              <Link to={compareUrl(c.id, week, n.id)}>강의안-필기 교차분석</Link>{' '}
+            </>
+          )}
+          <KindPicker file={n} />{' '}
+          <button type="button" className="link-button" disabled={detach.isPending} onClick={() => detach.mutate(n.id)}>
+            떼기
+          </button>
+        </li>
+      ))}
+      {detach.error && <li className="status status-error">{detach.error.message}</li>}
+    </ul>
   )
 }
 
@@ -622,7 +768,9 @@ function WeekRow({
   )
 }
 
-// 고른 주차 칸: eClass 항목(내 필기), 그 주 마감 과제, 내 파일, AI 산출물, 도구 버튼. 칸 어디에 놓아도 이 주차로
+// 고른 주차 칸. 12/2 최재원 선택 '종류 세 구역'(12/1 회의 7번): 강의 자료 / 과제물과 필기물 / 출제 암시와 출제 예상.
+// 칸 어디에 놓아도 이 주차로 들어간다. '강의 자료' 구역에 놓으면 종류를 강의 자료로 정하고, 다른 구역은 이름·출처로 자동으로 정한다.
+// AI 학습 도구를 켰을 때만 산출물과 도구 버튼이 아래에 붙는다
 function WeekPanel({
   c,
   w,
@@ -636,13 +784,26 @@ function WeekPanel({
   onOpen: Open
   selectedId: string | null
 }) {
+  const queryClient = useQueryClient()
   const target: DropTarget = { courseId: c.id, week: w.week_no }
   const hint = placeHint(c.name, w.week_no)
   const { over, zone } = useDropZone(target, hint)
+  const lectureTarget: DropTarget = {
+    ...target,
+    after: async (files) => {
+      const out = await Promise.all(files.map((f) => setMaterialKind(f.id, 'LECTURE')))
+      void queryClient.invalidateQueries({ queryKey: ['course-focus', c.id] })
+      return out
+    },
+  }
+  const lectureZone = useDropZone(lectureTarget, `놓으면 ${w.week_no}주차 강의 자료로 넣습니다`)
   const ai = useAiTools()
   const due = c.assignments.filter((a) => a.week_no === w.week_no)
   const arts = ai ? artifacts.filter((a) => a.week_no === w.week_no) : []
   const dates = weekDates(w)
+  const lectureFiles = w.files.filter(isLecture)
+  const myFiles = w.files.filter((f) => !isLecture(f))
+  const itemNotes = w.items.reduce((n, i) => n + i.notes.filter((x) => !isLecture(x)).length, 0)
   return (
     <section className={`cw-week${over ? ' drop-on' : ''}`} aria-label={`${w.week_no}주차`} {...zone} data-week={w.week_no}>
       <div className="cw-week-head">
@@ -658,38 +819,61 @@ function WeekPanel({
         <span className="muted">또는 이 칸에 끌어 놓기</span>
       </div>
 
-      <h4>
-        eClass 항목 <SourceBadge kind="eclass" />
-      </h4>
-      {w.items.length > 0 ? (
-        <ul className="item-list cw-items">
-          {w.items.map((item, i) => (
-            <ItemRow key={item.id ?? `${item.title}-${i}`} c={c} item={item} week={w.week_no} onOpen={onOpen} selectedId={selectedId} />
-          ))}
-        </ul>
-      ) : (
-        <p className="muted">이 주차의 eClass 항목이 없습니다.</p>
-      )}
+      <div className="zones">
+        <section className={`zone${lectureZone.over ? ' drop-on' : ''}`} aria-labelledby={`zone-lec-${w.week_no}`} {...lectureZone.zone}>
+          <h4 id={`zone-lec-${w.week_no}`} className="zone-head">
+            강의 자료 <span className="zone-count">{w.items.length + lectureFiles.length}</span>
+          </h4>
+          {w.items.length > 0 ? (
+            <ul className="item-list cw-items">
+              {w.items.map((item, i) => (
+                <ItemRow
+                  key={item.id ?? `${item.title}-${i}`}
+                  c={c}
+                  item={item}
+                  week={w.week_no}
+                  onOpen={onOpen}
+                  selectedId={selectedId}
+                  mode="lecture"
+                />
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">이 주차의 eClass 항목이 없습니다.</p>
+          )}
+          <MyFiles files={lectureFiles} onOpen={onOpen} selectedId={selectedId} />
+          <p className="muted zone-note">eClass에서 내려받은 강의안을 항목 줄에 놓으면 그 항목의 강의안으로 붙고, 이 구역에 놓으면 이 주차 강의 자료로 들어갑니다.</p>
+        </section>
 
-      {due.length > 0 && (
-        <>
-          <h4>이 주 마감 과제</h4>
-          <ul className="as-list">
-            {due.map((a) => (
-              <AssignmentCard key={a.id} a={a} c={c} onOpen={onOpen} selectedId={selectedId} />
-            ))}
-          </ul>
-        </>
-      )}
+        <section className="zone" aria-labelledby={`zone-mine-${w.week_no}`}>
+          <h4 id={`zone-mine-${w.week_no}`} className="zone-head">
+            과제물과 필기물 <span className="zone-count">{due.length + myFiles.length + itemNotes}</span>
+          </h4>
+          {due.length > 0 && (
+            <div className="zone-part">
+              <h5>이 주 마감 과제</h5>
+              <ul className="as-list">
+                {due.map((a) => (
+                  <AssignmentCard key={a.id} a={a} c={c} onOpen={onOpen} selectedId={selectedId} />
+                ))}
+              </ul>
+            </div>
+          )}
+          <ItemNotes c={c} items={w.items} week={w.week_no} onOpen={onOpen} selectedId={selectedId} />
+          {myFiles.length > 0 ? (
+            <MyFiles files={myFiles} onOpen={onOpen} selectedId={selectedId} />
+          ) : (
+            itemNotes === 0 && <p className="muted">이 주차에 넣은 필기·과제물이 없습니다. 파일을 이 칸이나 왼쪽 주차 목록에 끌어 놓으면 들어갑니다.</p>
+          )}
+        </section>
 
-      <h4>
-        내 파일 <SourceBadge kind="user" />
-      </h4>
-      {w.files.length > 0 ? (
-        <MyFiles files={w.files} onOpen={onOpen} selectedId={selectedId} />
-      ) : (
-        <p className="muted">이 주차에 넣은 파일이 없습니다. 파일을 이 칸이나 왼쪽 주차 목록에 끌어 놓으면 들어갑니다.</p>
-      )}
+        <section className="zone" aria-labelledby={`zone-focus-${w.week_no}`}>
+          <h4 id={`zone-focus-${w.week_no}`} className="zone-head">
+            출제 암시와 출제 예상
+          </h4>
+          <FocusZone courseId={c.id} week={w.week_no} />
+        </section>
+      </div>
 
       {arts.length > 0 && (
         <>
@@ -816,8 +1000,9 @@ function WeeksTab({
   return (
     <>
       <p className="muted">
-        교수님 강의 자료 원본은 eClass(LearningX)에 있어 가져오지 않습니다. 항목 이름만 보이고, 항목마다 내 필기를 붙일 수 있습니다.
-        파일을 주차 목록이나 주차 칸에 끌어 놓으면 그 주차로 들어갑니다.
+        주차마다 강의 자료, 과제물과 필기물, 출제 암시와 출제 예상으로 나눠 보입니다. 교수님 강의안은 eClass(LearningX)에서 가져올 수 없어
+        항목 이름만 보이므로, 내려받은 강의안을 항목 줄에 놓으면 그 항목의 강의안으로 붙습니다. 파일 종류는 이름과 출처로 자동으로 정하고 파일마다
+        바꿀 수 있습니다.
       </p>
       {c.weeks.length === 0 ? (
         <p className="placeholder">주차 정보가 없습니다.</p>
@@ -1020,7 +1205,16 @@ function CourseView({ courseId }: { courseId: string }) {
 
   if (course.isPending) return <p className="page placeholder">불러오는 중…</p>
   if (course.error || !c) return <p className="page status status-error">과목을 불러오지 못했습니다. {course.error?.message}</p>
-  if (c.kind === 'PROJECT') return <ProjectCourseView c={c} onOpen={open} selected={selected} onClose={close} />
+  if (c.kind === 'PROJECT') {
+    // 프로젝트 과목의 파일도 다른 프로젝트·모음에 넣을 수 있다(이름표가 보이게 연결 정보를 넘김)
+    return (
+      <FileProjectsContext.Provider value={c.file_projects ?? {}}>
+        <FileCollectionsContext.Provider value={c.file_collections ?? {}}>
+          <ProjectCourseView c={c} onOpen={open} selected={selected} onClose={close} />
+        </FileCollectionsContext.Provider>
+      </FileProjectsContext.Provider>
+    )
+  }
   if (c.kind === 'COLLECTION') return <CollectionCourseView c={c} onOpen={open} selected={selected} onClose={close} />
 
   // ?week=가 없거나 비었으면 Number가 0을 주어 0주차(오리엔테이션)가 골라졌다. 값이 있고 정수일 때만 쓴다
@@ -1037,6 +1231,7 @@ function CourseView({ courseId }: { courseId: string }) {
 
   return (
     <FileProjectsContext.Provider value={c.file_projects ?? {}}>
+    <FileCollectionsContext.Provider value={c.file_collections ?? {}}>
     <div className={`page course-page${selected ? ' with-preview' : ''}`}>
       <div className="course-main">
         <nav className="crumbs" aria-label="위치">
@@ -1110,6 +1305,7 @@ function CourseView({ courseId }: { courseId: string }) {
       </div>
       {selected && <FilePreview key={selected.id} file={selected} onClose={close} />}
     </div>
+    </FileCollectionsContext.Provider>
     </FileProjectsContext.Provider>
   )
 }
@@ -1316,6 +1512,8 @@ function CollectionCourseView({
                     </div>
                   )}
                 </section>
+                <CollectionLinkedFiles c={c} onOpen={onOpen} selectedId={selected?.id ?? null} />
+                <CollectionRelated c={c} />
                 <OldVersionsShelf courseId={c.id} />
               </>
             )}

@@ -70,6 +70,10 @@ test('분류 안 된 파일 묶음을 새 모음으로 만든다', async ({ page
   // 자동 분류가 어느 과목에도 넣지 못했을 때만 묶음 제안이 나온다(시험 계정 과목과 겹치지 않는 낱말)
   await page.goto('/')
   const card = page.getByRole('region', { name: '분류 안 된 파일을 묶어 정리할까요?' })
+  // 지난 실행에서 남은 묶음이 많으면 처음 3줄 뒤로 밀린다(SHOWN_GROUPS). 더 보기를 펼쳐 둔다
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  const more = card.getByRole('button', { name: /다른 묶음 \d+개 더 보기/ })
+  if (await more.count()) await more.click()
   const row = card.getByRole('button', { name: new RegExp(word) })
   await expect(row).toBeVisible({ timeout: 30_000 })
   await row.click()

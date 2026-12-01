@@ -361,6 +361,19 @@ export type FileItem = {
   has_content: boolean
   version_count: number // 버전으로 묶인 이전 판 수(유사 파일 정리함 '합치기')
   module_item_id?: string | null // 이 파일을 내 필기로 붙인 강의안 항목(11/19)
+  // 12/2 자료 종류. auto: 사용자가 고르지 않아 서버가 이름·출처로 추론한 것(reason에 이유)
+  material_kind?: MaterialKind
+  material_kind_auto?: boolean
+  material_kind_reason?: string | null
+}
+
+export type MaterialKind = 'LECTURE' | 'NOTE' | 'ASSIGNMENT' | 'OTHER'
+
+export const MATERIAL_KIND_LABEL: Record<MaterialKind, string> = {
+  LECTURE: '강의 자료',
+  NOTE: '필기',
+  ASSIGNMENT: '과제',
+  OTHER: '그 밖',
 }
 
 export type Suggestion = {
@@ -568,8 +581,13 @@ export type CourseDetail = {
   // 11/28 '여러 곳에 속하게': 프로젝트 과목이면 다른 과목에서 연결한 파일, 수업 과목이면 파일마다 연결된 프로젝트
   linked_files?: FileItem[]
   file_projects?: Record<string, { project_id: string; course_id: string; name: string }[]>
+  // 12/2 모음과 과목 연결: 모음이면 관련 과목, 수업 과목·프로젝트면 파일마다 들어간 모음
+  related_courses?: CollectionRelatedCourse[]
+  file_collections?: Record<string, { course_id: string; name: string }[]>
   assignments: CourseAssignment[]
 }
+
+export type CollectionRelatedCourse = { id: string; name: string; term_label: string }
 
 export function getCourse(id: string): Promise<CourseDetail> {
   return fetchJson(`/api/courses/${id}`)
@@ -1311,8 +1329,51 @@ function targetFields(target?: string | UploadTarget): { course_id: string | nul
 }
 
 // 내 필기를 강의안 항목에 붙이기(null이면 떼기). 붙이면 서버가 파일을 그 항목의 과목·주차로 옮긴다
-export function setNoteItem(fileId: string, moduleItemId: string | null): Promise<FileItem> {
-  return fetchJson(`/api/files/${fileId}/module-item`, jsonInit('PUT', { module_item_id: moduleItemId }))
+export function setNoteItem(fileId: string, moduleItemId: string | null, asLecture = false): Promise<FileItem> {
+  return fetchJson(`/api/files/${fileId}/module-item`, jsonInit('PUT', { module_item_id: moduleItemId, as_lecture: asLecture }))
+}
+
+// ---- 12/2 자료 종류, 세 번째 구역, 모음과 과목 연결(docs/plan-2026-12-02.md) ----
+
+// 자료 종류 고르기. null이면 고른 값을 지우고 다시 추론
+export function setMaterialKind(fileId: string, kind: MaterialKind | null): Promise<FileItem> {
+  return fetchJson(`/api/files/${fileId}/material-kind`, jsonInit('PUT', { kind }))
+}
+
+export type WeekFocus = {
+  week_no: number | null
+  shared: { concept: string; lecture_files: string[]; my_files: string[] }[]
+  emphasis: { text: string; file_id: string; filename: string }[]
+}
+
+export function getCourseFocus(courseId: string): Promise<WeekFocus[]> {
+  return fetchJson(`/api/courses/${courseId}/focus`)
+}
+
+export function addCollectionFile(collectionId: string, fileId: string): Promise<void> {
+  return fetchJson(`/api/collections/${collectionId}/files`, jsonInit('POST', { file_id: fileId }))
+}
+
+export function removeCollectionFile(collectionId: string, fileId: string): Promise<void> {
+  return fetchJson(`/api/collections/${collectionId}/files/${fileId}`, { method: 'DELETE' })
+}
+
+export function setRelatedCourses(collectionId: string, courseIds: string[]): Promise<CollectionRelatedCourse[]> {
+  return fetchJson(`/api/collections/${collectionId}/related-courses`, jsonInit('PUT', { course_ids: courseIds }))
+}
+
+export type CollectionRelatedFile = {
+  id: string
+  filename: string
+  course_id: string
+  course_name: string
+  week_no: number | null
+  shared: string[]
+  in_collection: boolean
+}
+
+export function getCollectionRelated(collectionId: string): Promise<CollectionRelatedFile[]> {
+  return fetchJson(`/api/collections/${collectionId}/related`)
 }
 
 // 과제에 내 파일 붙이기·떼기(eClass 제출물과 따로 '내가 붙인 파일')
