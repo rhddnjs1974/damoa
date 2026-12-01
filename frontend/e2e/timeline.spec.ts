@@ -1,21 +1,33 @@
 import { expect, test } from '@playwright/test'
 import { signIn } from './auth.ts'
 
-// 학기 타임라인(A안, 11/16).
-// 1) 어디서나: 화면이 뜨고 보기 방식 버튼이 있다(스테이징 시험 계정에는 eClass 과목이 없어 빈 화면).
+// 학기 타임라인(A안, 11/16). 12/2부터 기본 화면은 가로로 넘기는 학기 카드, '세로로'는 전의 연도별 목록.
+// 1) 어디서나: 화면이 뜨고 보기 버튼이 있다(스테이징 시험 계정에는 eClass 과목이 없어 빈 화면). 고른 보기는 새로고침해도 남는다.
 // 2) E2E_TIMELINE_SEEDED=1일 때(내 PC, 합성 데이터를 넣은 시험 DB와 시험용 교육과정 파일):
-//    타임라인 → 빈 기간·비교과·학기 없음 → 학점 과목만 → 지난 과목 → 점수·제출 파일 미리보기 → 연관 과목 → 비교과 고치기
+//    가로 타임라인(순서·빈 기간·지금 학기로·넘기기) → 세로로 → 빈 기간·비교과·학기 없음 → 학점 과목만 → 지난 과목
+//    → 점수·제출 파일 미리보기 → 연관 과목 → 비교과 고치기
 
 test('학기 타임라인 화면이 뜬다', async ({ page }) => {
   await signIn(page)
   await page.getByRole('link', { name: '학기 타임라인' }).first().click()
   await expect(page.getByRole('heading', { name: '학기 타임라인', level: 1 })).toBeVisible()
   await expect(page.getByRole('group', { name: '과목 보기 방식' })).toBeVisible()
-  // 기본은 최신순(11/19)
+  // 기본은 가로(12/2). 가로 보기에는 순서 단추가 없다(늘 왼쪽이 지난 학기)
+  const layout = page.getByRole('group', { name: '타임라인 모양' })
+  await expect(layout.getByRole('button', { name: '가로로' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('group', { name: '학기 순서' })).toHaveCount(0)
+  const list = page.getByRole('region', { name: '학기 목록' })
+  await expect(page.getByText('아직 가져온 과목이 없습니다').or(list.locator('.htl'))).toBeVisible()
+
+  // 세로로: 전의 연도별 목록, 기본 최신순(11/19). 고른 보기는 이 브라우저에 남는다
+  await layout.getByRole('button', { name: '세로로' }).click()
   await expect(page.getByRole('group', { name: '학기 순서' }).getByRole('button', { name: '최신순' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(
-    page.getByText('아직 가져온 과목이 없습니다').or(page.getByRole('region', { name: '학기 목록' }).locator('.tl')),
-  ).toBeVisible()
+  await expect(page.getByText('아직 가져온 과목이 없습니다').or(list.locator('.tl'))).toBeVisible()
+  await page.reload()
+  await expect(layout.getByRole('button', { name: '세로로' })).toHaveAttribute('aria-pressed', 'true')
+  await layout.getByRole('button', { name: '가로로' }).click()
+  await page.reload()
+  await expect(layout.getByRole('button', { name: '가로로' })).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('지난 학기 과목을 꺼내 본다(합성 데이터)', async ({ page }) => {
@@ -26,13 +38,54 @@ test('지난 학기 과목을 꺼내 본다(합성 데이터)', async ({ page })
   await expect(list.getByRole('heading', { name: '2021년 1학기' })).toBeVisible()
   await expect(list.getByRole('heading', { name: '2022년 여름 계절학기' })).toBeVisible() // 원문 "2022년 여름학기"
   await expect(list.getByRole('heading', { name: '2025년 1학기' })).toBeVisible() // 원문 "2025-1"
-  await expect(list.getByText('2022년 2학기 ~ 2024년 2학기 · 기록 없음')).toBeVisible()
-  await expect(list.getByText('2025년 2학기 ~ 2026년 1학기 · 기록 없음')).toBeVisible()
+  await expect(list.locator('.htl-gap').filter({ hasText: '2022년 2학기 ~ 2024년 2학기' })).toContainText('기록 없음')
+  await expect(list.locator('.htl-gap').filter({ hasText: '2025년 2학기 ~ 2026년 1학기' })).toContainText('기록 없음')
   await expect(list.getByRole('link', { name: '2021 온라인 안전교육 (비교과)' })).toBeVisible()
   await expect(list.getByText('기간이 지나 eClass가 과목 번호만 주는 과목입니다')).toBeVisible()
-  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/timeline.png`, fullPage: true })
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/timeline-horizontal.png`, fullPage: true })
 
-  // 순서: 기본은 최신 학기가 위, 빈 기간은 뒤집어도 두 학기 사이에 있다
+  // 가로(기본): 맨 왼쪽 '학기 없음', 그다음 지난 학기부터 지금 학기까지. 빈 기간은 두 학기 사이 칸
+  const rail = list.getByRole('group', { name: /학기 카드/ })
+  const cols = await rail.locator('.htl-col').allTextContents()
+  const col = (text: string) => cols.findIndex((c) => c.includes(text))
+  expect(col('학기 없음')).toBe(0)
+  expect(col('2021년 1학기')).toBeLessThan(col('2021년 2학기 ~ 2022년 1학기'))
+  expect(col('2021년 2학기 ~ 2022년 1학기')).toBeLessThan(col('2022년 여름 계절학기'))
+  expect(col('2022년 여름 계절학기')).toBeLessThan(col('2022년 2학기 ~ 2024년 2학기'))
+  expect(col('2022년 2학기 ~ 2024년 2학기')).toBeLessThan(col('2025년 1학기'))
+  expect(col('2025년 1학기')).toBeLessThan(col('2025년 2학기 ~ 2026년 1학기'))
+  expect(col('2025년 2학기 ~ 2026년 1학기')).toBe(cols.length - 2) // 맨 오른쪽은 지금 학기
+  // 처음에는 지금 학기 카드가 다 보이고 '지금 학기로'는 꺼져 있다
+  const current = rail.locator('.htl-col[data-current="1"]')
+  const inView = async () => {
+    const r = (await rail.boundingBox())!
+    const c = (await current.boundingBox())!
+    return c.x >= r.x - 2 && c.x + c.width <= r.x + r.width + 2
+  }
+  await expect(current.getByText('이번 학기')).toBeVisible()
+  expect(await inView()).toBe(true)
+  const toNow = page.getByRole('button', { name: '지금 학기로' })
+  await expect(toNow).toBeDisabled()
+  // 앞 단추와 방향키로 지난 학기로 넘기고, '지금 학기로'로 돌아온다
+  await page.getByRole('button', { name: '지난 학기 보기' }).click()
+  await expect(toNow).toBeEnabled()
+  await rail.focus()
+  await page.keyboard.press('Home')
+  await expect.poll(() => rail.evaluate((el) => el.scrollLeft)).toBe(0)
+  await expect(page.getByRole('button', { name: '지난 학기 보기' })).toBeDisabled()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(() => rail.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+  await toNow.click()
+  await expect(toNow).toBeDisabled()
+  expect(await inView()).toBe(true)
+  // 가로 보기에서도 과목 칩이 과목 화면으로 간다
+  await expect(rail.getByRole('link', { name: '2021 온라인 안전교육 (비교과)' })).toHaveAttribute('href', /\/courses\/.+\?via=timeline$/)
+
+  // 세로로(전의 화면). 기본은 최신 학기가 위, 빈 기간은 뒤집어도 두 학기 사이에 있다
+  await page.getByRole('group', { name: '타임라인 모양' }).getByRole('button', { name: '세로로' }).click()
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/timeline.png`, fullPage: true })
+  await expect(list.getByText('2022년 2학기 ~ 2024년 2학기 · 기록 없음')).toBeVisible()
+  await expect(list.getByText('2025년 2학기 ~ 2026년 1학기 · 기록 없음')).toBeVisible()
   const rows = () => list.locator('.tl-term-head h3, .tl-gap').allTextContents()
   const at = (all: string[], text: string) => all.findIndex((r) => r.includes(text))
   const gap = '2022년 2학기 ~ 2024년 2학기'

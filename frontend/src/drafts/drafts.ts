@@ -13,7 +13,6 @@ export type DraftKey =
   | 'projects'
   | 'public-profile'
   | 'home-today'
-  | 'timeline'
   | 'logo'
   | 'tool-vocab'
   | 'tool-visual'
@@ -24,6 +23,7 @@ export type DraftKey =
 const NOW: DraftOption = { value: 'now', label: '지금', note: '지금 화면 그대로' }
 
 // 시안 목록. 각 화면은 useDraft(키)로 고른 값을 읽고, 값에 맞는 보기를 그린다
+// '학기 타임라인 넘기는 방향'(키 timeline, 값 side)은 12/2 가로 학기 카드를 기본 화면으로 바꾸며 뺐다. 예전에 고른 값이 저장돼 있어도 쓰지 않는다
 export const DRAFTS: DraftDef[] = [
   {
     key: 'projects',
@@ -50,20 +50,6 @@ export const DRAFTS: DraftDef[] = [
     path: '/',
     where: '홈',
     options: [NOW, { value: 'today', label: '오늘 할 일', note: '오늘·내일 마감, 정리할 파일, 유사 파일, 다가오는 시험을 맨 위 한 칸에 모은다' }],
-  },
-  {
-    key: 'timeline',
-    title: '학기 타임라인 넘기는 방향',
-    path: '/courses',
-    where: '학기 타임라인',
-    options: [
-      NOW,
-      {
-        value: 'side',
-        label: '좌우로 넘기기',
-        note: '오래된 학기가 왼쪽, 최신 학기가 오른쪽. 연도마다 한 칸이고 화살표 단추나 가로 스크롤로 넘긴다. 처음에는 이번 학기 연도를 보인다(11/25 회의 김민성 제안)',
-      },
-    ],
   },
   {
     key: 'logo',

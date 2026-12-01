@@ -70,7 +70,11 @@ test('과목 화면: 과목 전체와 고른 파일을 압축 파일 하나로, 
 test('학기 타임라인: 학기 하나의 내 자료를 한 번에', async ({ page }) => {
   await signIn(page)
   await page.goto('/courses')
-  const button = page.getByRole('button', { name: /^이 학기 내 자료 모두 내려받기/ }).first()
+  // 타임라인이 그려진 뒤에 센다(기본 화면은 가로 학기 카드, 12/2). 전에는 불러오기 전에 세어 늘 건너뛸 수 있었다
+  const list = page.getByRole('region', { name: '학기 목록' })
+  await list.locator('.htl, .tl').or(list.getByText('아직 가져온 과목이 없습니다')).waitFor()
+  // 가로 보기는 왼쪽이 지난 학기라 맨 뒤가 가장 최근 학기(시험 계정이 파일을 올린 학기)
+  const button = page.getByRole('button', { name: /^이 학기 내 자료 모두 내려받기/ }).last()
   test.skip((await button.count()) === 0, '시험 계정에 파일이 있는 학기가 없음')
   const wait = page.waitForEvent('download')
   await button.click()
