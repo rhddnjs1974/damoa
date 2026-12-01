@@ -14,7 +14,7 @@ function VerifyNav() {
         <span className="nav-icon">
           <Icon name="verify" size={16} />
         </span>
-        검증
+        <span className="nav-label">검증</span>
       </NavLink>
     </>
   )

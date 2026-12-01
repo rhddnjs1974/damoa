@@ -11,7 +11,7 @@ function DraftsNav() {
       <span className="nav-icon">
         <Icon name="summary" size={16} />
       </span>
-      회의 시안
+      <span className="nav-label">회의 시안</span>
     </NavLink>
   )
 }
