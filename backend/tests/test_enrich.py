@@ -415,6 +415,27 @@ def test_figure_boxes_are_checked_and_marker_is_added() -> None:
     assert old.text == "옛 글" and old.blocks == [("옛 글", "")]
 
 
+def test_emphasis_holds_plain_text_for_course_focus() -> None:
+    """과목 화면 출제 예상(course_focus.EMPHASIS)이 ⟦강조: 글⟧로 모으므로, 강조 안에는 다른 표시가 없게 고친다."""
+    from app.domain.services.course_focus import EMPHASIS
+    from app.domain.services.enrich import _flat_emphasis
+
+    cases = {
+        "스택은 ⟦강조: ⟦손글씨: 후입선출⟧⟧ 구조": "스택은 ⟦손글씨: ⟦강조: 후입선출⟧⟧ 구조",
+        "⟦강조: 4. 원형 큐는 ⟦강조: 배열 끝⟧ 다음⟧": "⟦강조: 4. 원형 큐는⟧ ⟦강조: 배열 끝⟧ ⟦강조: 다음⟧",
+        "⟦강조: 복잡도는 ⟦빈칸⟧ 이다⟧": "⟦강조: 복잡도는⟧ ⟦빈칸⟧ ⟦강조: 이다⟧",
+        "⟦강조: a ⟦손글씨: x⟧ b⟧": "⟦강조: a⟧ ⟦손글씨: ⟦강조: x⟧⟧ ⟦강조: b⟧",
+        "⟦손글씨: 손 ⟦강조: 강⟧⟧ ⟦빈칸⟧ ⟦판독 불가⟧": "⟦손글씨: 손 ⟦강조: 강⟧⟧ ⟦빈칸⟧ ⟦판독 불가⟧",
+        "짝 없는 ⟦강조: 열림": "짝 없는 ⟦강조: 열림",
+        "표시 없음": "표시 없음",
+    }
+    for raw, want in cases.items():
+        got = _flat_emphasis(raw)
+        assert got == want, raw
+        assert all("⟦" not in m.group(1) for m in EMPHASIS.finditer(got))
+    assert [m.group(1) for m in EMPHASIS.finditer(_flat_emphasis(next(iter(cases))))] == ["후입선출"]
+
+
 def test_photo_new_form_keeps_original_order_and_adds_layout(api: TestClient, fake: FakeLlmClient, session: Session,
                                                              course: Course) -> None:
     _upload(api, "자료구조_정리.txt", ("알고리즘 스택 큐 " * 5).encode(), course_id=str(course.id))  # 사전: 알고리즘
@@ -426,14 +447,14 @@ def test_photo_new_form_keeps_original_order_and_adds_layout(api: TestClient, fa
     ], "figures": [{"n": 1, "caption": "큐 그림", "x": 0.1, "y": 0.5, "w": 0.4, "h": 0.25}]}]}, ensure_ascii=False)
     body = api.post(f"/api/files/{f['id']}/handwriting/step").json()
     assert body["status"] == "done"
-    # 본문은 원래 놓인 차례 그대로(분류·검색·유사 파일이 쓰는 글)
-    assert body["text"] == ("스택은 ⟦강조: ⟦손글씨: 후입선출⟧⟧ 구조\n큐는 ⟦강조: 선입선출⟧\n[그림 1: 큐 그림]\n"
+    # 본문은 원래 놓인 차례 그대로(분류·검색·유사 파일이 쓰는 글). 강조한 손글씨는 손글씨 안의 강조로 고친다
+    assert body["text"] == ("스택은 ⟦손글씨: ⟦강조: 후입선출⟧⟧ 구조\n큐는 ⟦강조: 선입선출⟧\n[그림 1: 큐 그림]\n"
                             "⟦손글씨: 스택 알고리즘 예시⟧")
     layout = body["layout"]
     assert layout["figures"] == [{"page": 1, "n": 1, "caption": "큐 그림", "box": [0.1, 0.5, 0.4, 0.25]}]
     # 정리본: 같은 주제(띄어쓰기 무시)를 처음 나온 차례대로 묶고, 본문과 같은 사전 교정을 한다
     assert layout["topics"] == [
-        {"title": "스택", "parts": [{"page": 1, "text": "스택은 ⟦강조: ⟦손글씨: 후입선출⟧⟧ 구조\n⟦손글씨: 스택 알고리즘 예시⟧"}]},
+        {"title": "스택", "parts": [{"page": 1, "text": "스택은 ⟦손글씨: ⟦강조: 후입선출⟧⟧ 구조\n⟦손글씨: 스택 알고리즘 예시⟧"}]},
         {"title": "큐", "parts": [{"page": 1, "text": "큐는 ⟦강조: 선입선출⟧\n[그림 1: 큐 그림]"}]},
     ]
     call = fake.calls[-1]

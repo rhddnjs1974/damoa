@@ -107,7 +107,7 @@ CONCEPTS_VERSION = "terms2"
 HAND_OPEN, HAND_CLOSE = "⟦손글씨: ", "⟧"
 BLANK_MARK = "⟦빈칸⟧"
 UNREADABLE = "⟦판독 불가⟧"
-EMPH_OPEN = "⟦강조: "  # 12/2: 형광펜·밑줄·별표·동그라미·상자·화살표로 강조한 곳. 손글씨면 ⟦강조: ⟦손글씨: …⟧⟧
+EMPH_OPEN = "⟦강조: "  # 12/2: 형광펜·밑줄·별표·동그라미·상자·화살표로 강조한 곳. 손글씨면 ⟦손글씨: ⟦강조: …⟧⟧(강조 안에는 표시 없는 글만, _flat_emphasis)
 _FIGURE_MARK = re.compile(r"\[그림\s*(\d+)\s*:")  # 사진 필기의 그림 자리 [그림 n: 설명]
 MAX_FIGURES_PER_PAGE = 12  # 정한 값
 MAX_TOPICS = 40  # 정리본 주제 수 상한(정한 값). 넘는 덩어리는 '기타'로
@@ -337,7 +337,8 @@ def _ocr_prompt(first_page: int, last_page: int, hint: str, *, image: bool = Fal
         f"- 강조 표시: 형광펜으로 칠한 곳, 글자 아래에 그은 밑줄(빈칸이 아닌 것), 별표, 동그라미, 네모 상자로 둘러싼 곳, "
         f"화살표로 가리킨 곳은 {EMPH_OPEN}내용{HAND_CLOSE}으로 감쌉니다. 별표나 화살표처럼 표시가 글 옆에 있으면 그 표시가 "
         "가리키는 글을 감쌉니다. 별표 같은 표시 기호는 따로 적지 않습니다.",
-        f"- 강조한 글이 손글씨면 {EMPH_OPEN}{HAND_OPEN}내용{HAND_CLOSE}{HAND_CLOSE}처럼 겹쳐 씁니다.",
+        f"- 강조한 글이 손글씨면 {HAND_OPEN}{EMPH_OPEN}내용{HAND_CLOSE}{HAND_CLOSE}처럼 손글씨 안에 강조를 씁니다. "
+        "강조 안에는 다른 표시나 또 다른 강조를 넣지 않습니다.",
         f"- 읽을 수 없는 글자는 {UNREADABLE}로 둡니다. 추측해서 채우지 않습니다.",
         "- 표는 줄마다 칸을 | 로 나눕니다. 수식은 보이는 그대로 적습니다.",
     ]
@@ -450,6 +451,76 @@ def _figures(raw: object) -> list[dict[str, Any]]:
     return out
 
 
+def _mark_tree(s: str) -> list[Any]:
+    """⟦…⟧ 표시를 나무로. 글은 str, 표시는 (이름, 자식들). 이름: 손글씨, 강조, 그 밖은 원래 글자 그대로(str)."""
+    out: list[Any] = []
+    i = 0
+    buf = ""
+    while i < len(s):
+        if s[i] == "⟦":
+            depth, j = 0, i
+            while j < len(s):
+                depth += 1 if s[j] == "⟦" else -1 if s[j] == "⟧" else 0
+                if depth == 0:
+                    break
+                j += 1
+            if j < len(s):
+                inner = s[i + 1:j]
+                for name in ("손글씨", "강조"):
+                    if inner.startswith(name + ":"):
+                        if buf:
+                            out.append(buf)
+                        buf = ""
+                        out.append((name, _mark_tree(inner[len(name) + 1:].lstrip())))
+                        break
+                else:
+                    buf += s[i:j + 1]  # ⟦빈칸⟧·⟦판독 불가⟧·모르는 표시는 글자 그대로
+                i = j + 1
+                continue
+        buf += s[i]
+        i += 1
+    if buf:
+        out.append(buf)
+    return out
+
+
+def _flat_emphasis(text: str) -> str:
+    """강조 안에는 표시 없는 글만 남게 고친다(과목 화면 출제 예상 course_focus.py가 ⟦강조: 글⟧ 꼴로 모은다).
+
+    ⟦강조: ⟦손글씨: x⟧⟧ → ⟦손글씨: ⟦강조: x⟧⟧, 강조 안의 강조는 하나로, 강조 안의 ⟦빈칸⟧ 등은 강조 밖으로 나눈다.
+    """
+    if "⟦강조" not in text:
+        return text
+
+    def emit(nodes: list[Any], emph: bool) -> str:
+        parts: list[str] = []
+        for n in nodes:
+            if isinstance(n, str):
+                if emph and n.strip() and not n.startswith("⟦"):
+                    core = n.strip()
+                    lead, trail = n[:len(n) - len(n.lstrip())], n[len(n.rstrip()):]
+                    parts.append(f"{lead}{EMPH_OPEN}{core}{HAND_CLOSE}{trail}")
+                else:
+                    parts.append(n)
+            elif n[0] == "손글씨":
+                parts.append(f"{HAND_OPEN}{emit(n[1], emph)}{HAND_CLOSE}")
+            else:
+                parts.append(emit(n[1], True))
+        return "".join(parts)
+
+    # 글자 그대로 둔 표시(⟦빈칸⟧ 등)는 앞뒤 글과 한 덩어리라 강조 안에서 따로 떼어 낸다
+    def split(nodes: list[Any]) -> list[Any]:
+        out: list[Any] = []
+        for n in nodes:
+            if isinstance(n, str):
+                out += [p for p in re.split(r"(⟦[^⟦⟧]*⟧)", n) if p]
+            else:
+                out.append((n[0], split(n[1])))
+        return out
+
+    return emit(split(_mark_tree(text)), False)
+
+
 def _parse_pages(text: str, *, with_figures: bool = False) -> list[_Page]:
     """인식 결과. 12/2 꼴(blocks·figures)과 그 전 꼴(text 한 칸)을 모두 읽는다."""
     try:
@@ -462,11 +533,11 @@ def _parse_pages(text: str, *, with_figures: bool = False) -> list[_Page]:
             if not isinstance(p, dict):
                 continue
             if isinstance(p.get("blocks"), list):
-                blocks = [(str(b.get("text") or "").strip(), " ".join(str(b.get("topic") or "").split())[:60])
+                blocks = [(_flat_emphasis(str(b.get("text") or "").strip()), " ".join(str(b.get("topic") or "").split())[:60])
                           for b in p["blocks"] if isinstance(b, dict)]
                 blocks = [b for b in blocks if b[0]]
             else:
-                blocks = [(str(p["text"]).strip(), "")]
+                blocks = [(_flat_emphasis(str(p["text"]).strip()), "")]
             figures = _figures(p.get("figures")) if with_figures else []
             # 그림 자리는 받았는데 본문에 [그림 n: …] 줄이 없으면 그 쪽 끝에 붙인다(화면이 그 자리에 잘라 보이게)
             marked = {int(m.group(1)) for t, _ in blocks for m in _FIGURE_MARK.finditer(t)}

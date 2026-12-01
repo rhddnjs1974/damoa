@@ -1,7 +1,7 @@
 """필기 인식 정리: file_texts.enrich_layout
 
 Revision ID: b1c2d3e4f5a6
-Revises: a9b0c1d2e3f4
+Revises: b0c1d2e3f4a5
 Create Date: 2026-12-02 15:00:00
 
 12/1 팀 회의 8번(손글씨 정리, 그림, 강조 표시). 사진 필기의 그림 자리(쪽 기준 비율 사각형)와 주제별로 다시 묶은 정리본을
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'b1c2d3e4f5a6'
-down_revision: Union[str, Sequence[str], None] = 'a9b0c1d2e3f4'
+down_revision: Union[str, Sequence[str], None] = 'b0c1d2e3f4a5'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
