@@ -32,7 +32,7 @@ from app.api.collections import (
     related_courses,
 )
 from app.api.deps import get_lms
-from app.api.files import FileOut, file_out
+from app.api.files import FileOut, file_out, preview_of
 from app.db import get_session
 from app.domain.classify.loader import term_windows
 from app.domain.models import (
@@ -44,6 +44,7 @@ from app.domain.models import (
     CourseModule,
     File,
     FileOrigin,
+    FileText,
     LmsConnection,
     MaterialKind,
     ModuleItem,
@@ -469,11 +470,18 @@ def course_detail(
     )
     upload_count = 0
     kinds = kinds_for(session, files)  # 12/2 자료 종류(한 번에 추론)
+    # 12/2 칸반 카드 미리보기(본문 앞 400자만 읽어 다듬음)
+    previews = {
+        fid: preview_of(head) for fid, head in session.execute(
+            sa.select(FileText.file_id, sa.func.substr(FileText.text, 1, 400))
+            .where(FileText.file_id.in_([f.id for f in files]))
+        ).all()
+    } if files else {}
     for file in files:
         if file.id in linked or file.id in orphans:
             continue
         upload_count += file.origin != FileOrigin.LMS_SUBMISSION
-        out = file_out(session, file, kinds.get(file.id))
+        out = file_out(session, file, kinds.get(file.id), previews.get(file.id))
         if file.module_item_id is not None and file.module_item_id in item_outs:
             # 강의안 항목에 붙인 파일(내 필기, 12/2부터 강의안 원본도)은 그 항목 바로 아래에(주차 칸에 한 번 더 넣지 않는다)
             item_outs[file.module_item_id].notes.append(out)

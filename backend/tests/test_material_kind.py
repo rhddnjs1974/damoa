@@ -201,3 +201,19 @@ def test_collection_links_refuse_other_users(
     assert api.put(f"/api/collections/{col['id']}/related-courses",
                    json={"course_ids": [str(their_course.id)]}).status_code == 400
     assert api.post(f"/api/collections/{courses['dm'].id}/files", json={"file_id": str(theirs.id)}).status_code == 404
+
+
+def test_preview_text_strips_marks_and_shows_on_course_page(
+    api: TestClient, session: Session, courses: dict[str, Course]  # noqa: F811
+) -> None:
+    from app.api.files import PREVIEW_CHARS, preview_of
+
+    got = preview_of("⟦손글씨: 크루스칼 ⟦강조: 사이클⟧⟧ 판별은\n\n 유니온 ⟦빈칸⟧ 파인드 ⟦판독 불가⟧")
+    assert got == "크루스칼 사이클 판별은 유니온 (빈칸) 파인드 …"
+    long = preview_of("가" * 500)
+    assert long is not None and len(long) == PREVIEW_CHARS + 1 and long.endswith("…")
+    assert preview_of("") is None and preview_of("⟦⟧ ") is None
+
+    dm = courses["dm"]
+    f = _upload(api, "미리보기.txt", "첫 줄 내용\n둘째 줄", dm, 3)
+    assert _files_of(_detail(api, dm.id))[f["id"]]["preview_text"] == "첫 줄 내용 둘째 줄"

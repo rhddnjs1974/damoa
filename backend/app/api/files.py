@@ -128,6 +128,8 @@ class FileOut(BaseModel):
     material_kind: str = "OTHER"
     material_kind_auto: bool = True
     material_kind_reason: str | None = None
+    # 12/2 과목 화면 칸반 카드의 미리보기: 뽑아 둔 본문의 앞부분(표시 기호를 걷어 낸 글자, 과목 화면에서만 채움)
+    preview_text: str | None = None
 
 
 class RankedOut(BaseModel):
@@ -196,7 +198,22 @@ class ClassificationMetricOut(BaseModel):
     correction_rate_of_decided: float | None
 
 
-def file_out(session: Session, file: File, kind: KindOut | None = None) -> FileOut:
+PREVIEW_CHARS = 160  # 카드 미리보기 글자 수(정한 값)
+_MARK_OPEN = re.compile(r"⟦[^:⟧]{1,12}:\s*")
+
+
+def preview_of(text: str | None) -> str | None:
+    """본문 앞부분을 카드에 보일 한 덩어리로. 필기 인식 표시(⟦손글씨: …⟧ 등)는 기호만 걷고 글은 남긴다."""
+    if not text:
+        return None
+    text = text.replace("⟦빈칸⟧", "(빈칸)").replace("⟦판독 불가⟧", "…")
+    flat = " ".join(_MARK_OPEN.sub("", text).replace("⟧", "").replace("⟦", "").split())
+    if not flat:
+        return None
+    return flat if len(flat) <= PREVIEW_CHARS else flat[:PREVIEW_CHARS].rstrip() + "…"
+
+
+def file_out(session: Session, file: File, kind: KindOut | None = None, preview: str | None = None) -> FileOut:
     course = session.get(Course, file.course_id) if file.course_id is not None else None
     term = session.get(Term, file.term_id) if file.term_id is not None else None
     kind = kind or kind_of(session, file)
@@ -217,6 +234,7 @@ def file_out(session: Session, file: File, kind: KindOut | None = None) -> FileO
         material_kind=str(kind.kind),
         material_kind_auto=kind.auto,
         material_kind_reason=kind.reason,
+        preview_text=preview,
     )
 
 
