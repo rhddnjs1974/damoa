@@ -36,12 +36,14 @@ test('과목 화면: 과목 전체와 고른 파일을 압축 파일 하나로, 
   const name = `묶음받기_${stamp()}.txt`
   const uploaded = page.waitForResponse((r) => /\/api\/files(\/register)?$/.test(r.url()) && r.request().method() === 'POST')
   await page
-    .getByRole('region', { name: `${c!.week}주차` })
+    .getByRole('group', { name: '과목 자료 손보기' })
     .locator('input[type=file]')
     .first()
     .setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(`${name} 내려받기 시험`, 'utf-8') })
   expect((await uploaded).status()).toBe(201)
   await page.reload()
+  // 12/2 칸반: 내려받기 칸은 과목 머리의 '한꺼번에 내려받기' 단추로 연다
+  await page.getByRole('button', { name: '한꺼번에 내려받기' }).click()
 
   const box = page.locator('details.bulk-download:not(.text-export)') // 11/28 글 내보내기도 같은 모양 칸을 쓴다
   await box.locator('summary').click()

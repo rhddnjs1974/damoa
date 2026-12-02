@@ -117,7 +117,7 @@ test('AI 도구 6가지를 만들고 풀고 고친다(가짜 LLM)', async ({ pag
   // 과목 화면의 산출물 탭에 쌓였다
   await page.goto('/courses')
   await page.getByRole('link', { name: COURSE }).first().click()
-  await page.getByRole('tab', { name: /산출물/ }).click()
+  await page.getByRole('button', { name: /^AI 산출물/ }).click()
   await expect(page.getByRole('link', { name: '행렬 요약' }).first()).toBeVisible()
 })
 

@@ -365,6 +365,7 @@ export type FileItem = {
   material_kind?: MaterialKind
   material_kind_auto?: boolean
   material_kind_reason?: string | null
+  preview_text?: string | null // 12/2 과목 화면 카드 미리보기(본문 앞부분, 과목 화면에서만 옴)
 }
 
 export type MaterialKind = 'LECTURE' | 'NOTE' | 'ASSIGNMENT' | 'OTHER'

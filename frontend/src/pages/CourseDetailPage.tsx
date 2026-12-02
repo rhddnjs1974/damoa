@@ -8,7 +8,7 @@
 // 포트폴리오 칸(역할·기간·링크·템플릿 항목, pages/ProjectPage.tsx의 ProjectEditor)을 한 화면에.
 // 11/26: AI 학습 도구를 끄면(기본) 산출물 탭·AI 산출물·도구 버튼·교차분석 링크를 숨긴다(ai/enabled.ts).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useContext, useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import {
   removeProjectFile,
@@ -55,7 +55,7 @@ import { refreshAfterDecision, useUpload, type DropTarget } from '../upload/stat
 import { placeHint, useDropZone } from '../upload/zone.ts'
 import { ProjectPanel } from './ProjectPage.tsx'
 import { CollectionHeadActions } from '../components/Collections.tsx' // 11/29 모음
-import { collectionExample, setMaterialKind } from '../api/client.ts'
+import { MATERIAL_KIND_LABEL, collectionExample, setMaterialKind, type MaterialKind } from '../api/client.ts'
 // 12/2 종류 세 구역, 비슷한 판 모아 보기, 모음과 과목 연결(docs/plan-2026-12-02.md)
 import KindPicker from '../course/KindPicker.tsx'
 import CollectionLink from '../course/CollectionLink.tsx'
@@ -472,51 +472,6 @@ function AssignmentCard({ a, c, onOpen, selectedId }: { a: CourseAssignment; c: 
   )
 }
 
-function AssignmentsTab({
-  c,
-  onOpen,
-  selectedId,
-  choice,
-  setChoice,
-}: {
-  c: CourseDetail
-  onOpen: Open
-  selectedId: string | null
-  choice: boolean | null
-  setChoice: (v: boolean) => void
-}) {
-  const submitted = c.assignments.filter((a) => a.submitted)
-  // 지난 과목은 그때 낸 과제부터(목업 ④). 이번 학기는 전체. 사용자가 고른 것은 탭을 옮겨도 유지(과목이 바뀌면 처음으로)
-  const onlyMine = choice ?? (c.is_past && submitted.length > 0)
-  const setOnlyMine = setChoice
-  const list = onlyMine ? submitted : c.assignments
-  if (c.assignments.length === 0) {
-    return <p className="placeholder">{c.details_synced ? '과제가 없습니다.' : '과제를 아직 가져오지 않았습니다.'}</p>
-  }
-  return (
-    <>
-      <div className="as-bar">
-        <span className="muted">
-          {onlyMine ? '그때 낸 과제' : '모든 과제'} {list.length}개 · 마감일 순 <SourceBadge kind="eclass" />
-        </span>
-        <div className="segmented" role="group" aria-label="과제 보기">
-          <button type="button" aria-pressed={onlyMine} onClick={() => setOnlyMine(true)}>
-            낸 과제 {submitted.length}
-          </button>
-          <button type="button" aria-pressed={!onlyMine} onClick={() => setOnlyMine(false)}>
-            전체 {c.assignments.length}
-          </button>
-        </div>
-      </div>
-      <ul className="as-list">
-        {list.map((a) => (
-          <AssignmentCard key={a.id} a={a} c={c} onOpen={onOpen} selectedId={selectedId} />
-        ))}
-      </ul>
-    </>
-  )
-}
-
 // 강의안-필기 교차분석으로: 그 항목의 주차와 이 필기를 '내 필기' 쪽에 미리 고른다(ToolPage가 notes 인자를 읽음)
 function compareUrl(courseId: string, week: number | null, noteId: string): string {
   const p = new URLSearchParams({ course: courseId, notes: `file:${noteId}` })
@@ -602,23 +557,51 @@ function ItemRow({
       </button>
     </>
   )
+  // 12/2 칸반: 다른 카드를 이 항목 카드에 끌어 놓으면 그 항목의 강의안으로 붙인다
+  const [cardOver, setCardOver] = useState(false)
+  const cardDrop = itemId
+    ? {
+        onDragOver: (e: DragEvent<HTMLLIElement>) => {
+          if (!e.dataTransfer.types.includes(CARD_DRAG)) return zone.onDragOver(e)
+          e.preventDefault()
+          e.stopPropagation()
+          setCardOver(true)
+        },
+        onDragLeave: (e: DragEvent<HTMLLIElement>) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setCardOver(false)
+          zone.onDragLeave(e)
+        },
+        onDrop: (e: DragEvent<HTMLLIElement>) => {
+          const raw = e.dataTransfer.getData(CARD_DRAG)
+          if (!raw) return zone.onDrop(e)
+          e.preventDefault()
+          e.stopPropagation()
+          setCardOver(false)
+          attach.mutate({ fileId: (JSON.parse(raw) as { id: string }).id, asLecture: true })
+        },
+      }
+    : {}
   return (
-    <li className={`cw-item${over ? ' drop-on' : ''}`} {...(itemId ? zone : {})}>
+    <li className={`cw-item${over || cardOver ? ' drop-on' : ''}`} {...(itemId ? zone : {})} {...cardDrop}>
       <div className="cw-item-head">
-        <span>{item.title}</span>{' '}
-        {item.html_url ? (
-          <a href={item.html_url} target="_blank" rel="noreferrer" className="muted">
-            eClass에서 열기
-          </a>
-        ) : (
-          <span className="muted">eClass</span>
-        )}
-        {itemId && open === null && (
-          <>
-            {opener('lecture', '강의안 붙이기')}
-            {opener('note', '내 필기 붙이기')}
-          </>
-        )}
+        <span className="cw-item-title">{item.title}</span>
+        <span className="cw-item-actions">
+          <SourceBadge kind="eclass" />
+          {item.html_url && (
+            <>
+              {' '}
+              <a href={item.html_url} target="_blank" rel="noreferrer" className="muted">
+                eClass에서 열기
+              </a>
+            </>
+          )}
+          {itemId && open === null && (
+            <>
+              {opener('lecture', '강의안 붙이기')}
+              {opener('note', '내 필기 붙이기')}
+            </>
+          )}
+        </span>
       </div>
       {shown.length > 0 && (
         <ul className="cw-notes" aria-label={`${item.title}에 붙인 파일`}>
@@ -655,52 +638,6 @@ function ItemRow({
   )
 }
 
-// '과제물과 필기물' 구역의 항목별 내 필기(12/2). 강의안 항목에 붙인 필기를 그 항목 이름과 함께 보인다
-function ItemNotes({
-  c,
-  items,
-  week,
-  onOpen,
-  selectedId,
-}: {
-  c: CourseDetail
-  items: CourseItem[]
-  week: number | null
-  onOpen: Open
-  selectedId: string | null
-}) {
-  const queryClient = useQueryClient()
-  const ai = useAiTools()
-  const detach = useMutation({
-    mutationFn: (fileId: string) => setNoteItem(fileId, null),
-    onSuccess: () => {
-      refreshAfterDecision(queryClient)
-      return queryClient.invalidateQueries({ queryKey: ['course', c.id] })
-    },
-  })
-  const rows = items.flatMap((i) => i.notes.filter((n) => !isLecture(n)).map((n) => ({ item: i, n })))
-  if (rows.length === 0) return null
-  return (
-    <ul className="file-list plain" aria-label="강의안 항목에 붙인 내 필기">
-      {rows.map(({ item, n }) => (
-        <li key={n.id}>
-          <FileChip file={n} onOpen={onOpen} selected={selectedId === n.id} /> <span className="muted">{item.title}의 필기</span>{' '}
-          {ai && (
-            <>
-              <Link to={compareUrl(c.id, week, n.id)}>강의안-필기 교차분석</Link>{' '}
-            </>
-          )}
-          <KindPicker file={n} />{' '}
-          <button type="button" className="link-button" disabled={detach.isPending} onClick={() => detach.mutate(n.id)}>
-            떼기
-          </button>
-        </li>
-      ))}
-      {detach.error && <li className="status status-error">{detach.error.message}</li>}
-    </ul>
-  )
-}
-
 const ART_LABEL: Record<string, string> = {
   vocab: '단어장',
   flowchart: '순서도',
@@ -727,197 +664,512 @@ function fileCount(w: CourseWeek): number {
   return w.files.length + w.items.reduce((n, i) => n + i.notes.length, 0)
 }
 
-// 주차 목록 한 줄. 놓으면 그 주차로 들어간다
-function WeekRow({
+// ---------------- 과목 화면 칸반(12/2 최재원 선택, 12/1 회의 '프로젝트 모아 보기처럼 3분할, 미리보기로') ----------------
+// 과목 화면 전체를 세 열로 나눈다: 강의안 / 과제물과 필기물 / 출제 암시와 출제 예상. 주차는 위쪽 막대에서 거른다(전체, N주차, 주차 미정).
+// 파일은 미리보기가 보이는 카드이고, 카드를 다른 열로 끌면 자료 종류가 바뀐다(강의안 열 = 강의 자료). 끌기를 못 쓰면 카드 메뉴의 '자료 종류'.
+// 휴대폰 폭에서는 세 열 대신 위쪽 전환 단추로 한 열씩 본다.
+
+type WeekSel = number | 'all' | 'none'
+type ColumnKey = 'lecture' | 'mine' | 'focus'
+
+const CARD_DRAG = 'application/x-damoa-file' // 카드 끌기(브라우저 밖 파일 끌기와 구분)
+
+// 주소의 ?week= 값. 숫자(있는 주차), all, none. 없거나 틀리면 이번 주, 이번 주가 없으면(지난 과목) 전체
+function weekSel(c: CourseDetail, raw: string | null): WeekSel {
+  if (raw === 'all' || raw === 'none') return raw
+  const n = raw !== null && raw.trim() !== '' ? Number(raw) : Number.NaN
+  if (Number.isInteger(n) && c.weeks.some((w) => w.week_no === n)) return n
+  return c.weeks.find((w) => w.is_current)?.week_no ?? 'all'
+}
+
+function unweekedCount(c: CourseDetail): number {
+  return c.unweeked_files.length + c.sections.reduce((n, s) => n + s.items.length, 0)
+}
+
+// 주차 막대 한 칸. 놓으면 그 주차로 들어간다
+function WeekPill({
   c,
   w,
-  selected,
+  pressed,
   todo,
   onPick,
 }: {
   c: CourseDetail
   w: CourseWeek
-  selected: boolean
+  pressed: boolean
   todo: number
-  onPick: (week: number) => void
+  onPick: () => void
 }) {
   const { over, zone } = useDropZone({ courseId: c.id, week: w.week_no }, placeHint(c.name, w.week_no))
+  const count = fileCount(w) + w.items.length
   const dates = weekDates(w)
-  const count = fileCount(w)
   return (
-    <li className={`cw-row${over ? ' drop-on' : ''}`} {...zone} data-week={w.week_no}>
-      <button type="button" aria-current={selected ? 'true' : undefined} className={selected ? 'active' : ''} onClick={() => onPick(w.week_no)}>
-        <span className="cw-row-no">{w.week_no}주차</span>
-        {dates && <span className="cw-row-dates">{dates}</span>}
-        <span className="cw-row-tags">
-          {w.is_current && <span className="badge">이번 주</span>}
-          {w.exam && (
-            <span className="badge badge-warn" title={w.exam_reason ? `이름으로 추정: ${w.exam_reason}` : undefined}>
-              {w.exam}
-            </span>
-          )}
-          {todo > 0 && (
-            <span className="cw-dot" title={`마감 전 미제출 과제 ${todo}개`}>
-              <span className="sr-only">마감 전 미제출 과제 {todo}개</span>
-            </span>
-          )}
-          {count > 0 && <span className="cw-count">자료 {count}</span>}
+    <button
+      type="button"
+      className={`wk-pill${pressed ? ' on' : ''}${w.is_current ? ' now' : ''}${over ? ' drop-on' : ''}`}
+      aria-pressed={pressed}
+      title={[dates, w.exam_reason ? `시험 주(이름으로 추정: ${w.exam_reason})` : null].filter(Boolean).join(' · ') || undefined}
+      onClick={onPick}
+      data-week={w.week_no}
+      {...zone}
+    >
+      <span className="wk-no">{w.week_no}주차</span>
+      {w.is_current && <span className="wk-tag">이번 주</span>}
+      {w.exam && <span className="wk-tag wk-exam">{w.exam}</span>}
+      {count > 0 && <span className="wk-count">{count}</span>}
+      {todo > 0 && (
+        <span className="cw-dot" title={`마감 전 미제출 과제 ${todo}개`}>
+          <span className="sr-only">마감 전 미제출 과제 {todo}개</span>
         </span>
+      )}
+    </button>
+  )
+}
+
+function WeekBar({ c, sel, onSel }: { c: CourseDetail; sel: WeekSel; onSel: (s: WeekSel) => void }) {
+  const [now] = useState(() => Date.now())
+  const bar = useRef<HTMLDivElement>(null)
+  // 고른 주차가 보이게 막대를 옆으로 옮긴다(처음 열 때 이번 주)
+  useEffect(() => {
+    bar.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [sel])
+  const none = unweekedCount(c)
+  const total = c.weeks.reduce((n, w) => n + fileCount(w) + w.items.length, 0) + none
+  return (
+    <nav className="wk-bar" aria-label="주차">
+      <div className="wk-scroll" ref={bar}>
+        <button type="button" className={`wk-pill${sel === 'all' ? ' on' : ''}`} aria-pressed={sel === 'all'} onClick={() => onSel('all')}>
+          <span className="wk-no">전체</span>
+          {total > 0 && <span className="wk-count">{total}</span>}
+        </button>
+        {c.weeks.map((w) => (
+          <WeekPill
+            key={w.week_no}
+            c={c}
+            w={w}
+            pressed={sel === w.week_no}
+            todo={c.assignments.filter((a) => a.week_no === w.week_no && openTodo(a, now)).length}
+            onPick={() => onSel(w.week_no)}
+          />
+        ))}
+        {none > 0 && (
+          <button type="button" className={`wk-pill${sel === 'none' ? ' on' : ''}`} aria-pressed={sel === 'none'} onClick={() => onSel('none')}>
+            <span className="wk-no">주차 미정</span>
+            <span className="wk-count">{none}</span>
+          </button>
+        )}
+      </div>
+    </nav>
+  )
+}
+
+function extOf(name: string): string {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 && dot > name.length - 7 ? name.slice(dot + 1).toUpperCase() : '파일'
+}
+
+// 파일 카드: 미리보기(사진은 사진, 글이 있으면 앞부분), 이름, 종류·붙은 곳. 누르면 미리보기 패널, '…'로 손볼 것들
+function FileCard({
+  f,
+  onOpen,
+  selected,
+  note,
+  extra,
+}: {
+  f: FileItem
+  onOpen: Open
+  selected: boolean
+  note?: string
+  extra?: ReactNode
+}) {
+  const [menu, setMenu] = useState(false)
+  const image = f.has_content && (f.content_type ?? '').startsWith('image/')
+  const kind = MATERIAL_KIND_LABEL[f.material_kind ?? 'OTHER']
+  return (
+    <li
+      className={`fcard${selected ? ' selected' : ''}`}
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData(CARD_DRAG, JSON.stringify({ id: f.id, kind: f.material_kind ?? 'OTHER' }))
+        e.dataTransfer.effectAllowed = 'move'
+      }}
+    >
+      <button type="button" className="fcard-open" aria-pressed={selected} onClick={() => onOpen(f)}>
+        <span className={`fcard-thumb${image ? ' is-image' : ''}`} aria-hidden="true">
+          {image ? (
+            <img src={fileContentUrl(f.id)} alt="" loading="lazy" />
+          ) : f.preview_text ? (
+            <span className="fcard-text">{f.preview_text}</span>
+          ) : (
+            <span className="fcard-ext">{extOf(f.filename)}</span>
+          )}
+        </span>
+        <span className="fcard-name">{f.filename}</span>
       </button>
+      <div className="fcard-meta">
+        <span title={f.material_kind_auto ? `자동으로 정함: ${f.material_kind_reason ?? ''}` : '직접 고름'}>
+          {kind}
+          {f.material_kind_auto ? '(자동)' : ''}
+        </span>
+        {note && <span>{note}</span>}
+        <button type="button" className="link-button fcard-more" aria-expanded={menu} aria-label={`${f.filename} 메뉴`} onClick={() => setMenu((v) => !v)}>
+          {menu ? '닫기' : '…'}
+        </button>
+      </div>
+      {menu && (
+        <div className="fcard-menu" role="group" aria-label={`${f.filename} 손보기`}>
+          <KindPicker file={f} />
+          {f.version_count > 0 && <Versions file={f} />} <MoveFile file={f} /> <ProjectLink file={f} /> <CollectionLink file={f} />{' '}
+          {extra} <DeleteFileButton file={f} />
+        </div>
+      )}
     </li>
   )
 }
 
-// 고른 주차 칸. 12/2 최재원 선택 '종류 세 구역'(12/1 회의 7번): 강의 자료 / 과제물과 필기물 / 출제 암시와 출제 예상.
-// 칸 어디에 놓아도 이 주차로 들어간다. '강의 자료' 구역에 놓으면 종류를 강의 자료로 정하고, 다른 구역은 이름·출처로 자동으로 정한다.
-// AI 학습 도구를 켰을 때만 산출물과 도구 버튼이 아래에 붙는다
-function WeekPanel({
-  c,
-  w,
-  artifacts,
+// 카드 목록. 정리함에서 아직 처리하지 않은 비슷한 판끼리는 한 장으로 모으고 가장 최근 것을 앞에 둔다(12/1 회의 5번)
+function CardList({
+  files,
   onOpen,
   selectedId,
+  noteOf,
+  extraOf,
 }: {
-  c: CourseDetail
-  w: CourseWeek
-  artifacts: ArtifactItem[]
+  files: FileItem[]
   onOpen: Open
   selectedId: string | null
+  noteOf?: (f: FileItem) => string | undefined
+  extraOf?: (f: FileItem) => ReactNode
 }) {
-  const queryClient = useQueryClient()
-  const target: DropTarget = { courseId: c.id, week: w.week_no }
-  const hint = placeHint(c.name, w.week_no)
-  const { over, zone } = useDropZone(target, hint)
-  const lectureTarget: DropTarget = {
-    ...target,
-    after: async (files) => {
-      const out = await Promise.all(files.map((f) => setMaterialKind(f.id, 'LECTURE')))
-      void queryClient.invalidateQueries({ queryKey: ['course-focus', c.id] })
-      return out
-    },
-  }
-  const lectureZone = useDropZone(lectureTarget, `놓으면 ${w.week_no}주차 강의 자료로 넣습니다`)
-  const ai = useAiTools()
-  const due = c.assignments.filter((a) => a.week_no === w.week_no)
-  const arts = ai ? artifacts.filter((a) => a.week_no === w.week_no) : []
-  const dates = weekDates(w)
-  const lectureFiles = w.files.filter(isLecture)
-  const myFiles = w.files.filter((f) => !isLecture(f))
-  const itemNotes = w.items.reduce((n, i) => n + i.notes.filter((x) => !isLecture(x)).length, 0)
+  const similar = useQuery({ queryKey: ['similar'], queryFn: getSimilar, staleTime: 60_000, enabled: files.length > 1 })
+  if (files.length === 0) return null
+  const groups = groupSimilar(files, similar.data?.pairs ?? [])
   return (
-    <section className={`cw-week${over ? ' drop-on' : ''}`} aria-label={`${w.week_no}주차`} {...zone} data-week={w.week_no}>
-      <div className="cw-week-head">
-        <h3>{w.week_no}주차</h3>
-        {dates && <span className="muted">{dates}</span>}
-        {w.is_current && <span className="badge">이번 주</span>}
-        {w.exam && <span className="badge badge-warn">{w.exam}</span>}
-        {w.module_names.length > 0 && <span className="muted">{w.module_names.join(' · ')}</span>}
-      </div>
-      {w.exam && w.exam_reason && <p className="muted cw-note">시험 주는 이름으로 추정했습니다: {w.exam_reason}</p>}
-      <div className="cw-actions">
-        <PickButton target={target} label="이 주차에 파일 올리기" />
-        <span className="muted">또는 이 칸에 끌어 놓기</span>
-      </div>
+    <ul className="fcards">
+      {groups.map(({ lead, others }) => (
+        <FileCardGroup key={lead.id} lead={lead} others={others} onOpen={onOpen} selectedId={selectedId} noteOf={noteOf} extraOf={extraOf} />
+      ))}
+    </ul>
+  )
+}
 
-      <div className="zones">
-        <section className={`zone${lectureZone.over ? ' drop-on' : ''}`} aria-labelledby={`zone-lec-${w.week_no}`} {...lectureZone.zone}>
-          <h4 id={`zone-lec-${w.week_no}`} className="zone-head">
-            강의 자료 <span className="zone-count">{w.items.length + lectureFiles.length}</span>
-          </h4>
-          {w.items.length > 0 ? (
-            <ul className="item-list cw-items">
-              {w.items.map((item, i) => (
-                <ItemRow
-                  key={item.id ?? `${item.title}-${i}`}
-                  c={c}
-                  item={item}
-                  week={w.week_no}
-                  onOpen={onOpen}
-                  selectedId={selectedId}
-                  mode="lecture"
-                />
-              ))}
-            </ul>
-          ) : (
-            <p className="muted">이 주차의 eClass 항목이 없습니다.</p>
-          )}
-          <MyFiles files={lectureFiles} onOpen={onOpen} selectedId={selectedId} />
-          <p className="muted zone-note">eClass에서 내려받은 강의안을 항목 줄에 놓으면 그 항목의 강의안으로 붙고, 이 구역에 놓으면 이 주차 강의 자료로 들어갑니다.</p>
-        </section>
-
-        <section className="zone" aria-labelledby={`zone-mine-${w.week_no}`}>
-          <h4 id={`zone-mine-${w.week_no}`} className="zone-head">
-            과제물과 필기물 <span className="zone-count">{due.length + myFiles.length + itemNotes}</span>
-          </h4>
-          {due.length > 0 && (
-            <div className="zone-part">
-              <h5>이 주 마감 과제</h5>
-              <ul className="as-list">
-                {due.map((a) => (
-                  <AssignmentCard key={a.id} a={a} c={c} onOpen={onOpen} selectedId={selectedId} />
+function FileCardGroup({
+  lead,
+  others,
+  onOpen,
+  selectedId,
+  noteOf,
+  extraOf,
+}: {
+  lead: FileItem
+  others: FileItem[]
+  onOpen: Open
+  selectedId: string | null
+  noteOf?: (f: FileItem) => string | undefined
+  extraOf?: (f: FileItem) => ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <FileCard f={lead} onOpen={onOpen} selected={selectedId === lead.id} note={noteOf?.(lead)} extra={extraOf?.(lead)} />
+      {others.length > 0 && (
+        <li className="fcard-similar">
+          <button type="button" className="link-button" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+            {lead.filename}의 비슷한 판 {others.length}개 {open ? '접기' : '보기'}
+          </button>
+          {open && (
+            <>
+              <ul className="fcards">
+                {others.map((o) => (
+                  <FileCard key={o.id} f={o} onOpen={onOpen} selected={selectedId === o.id} note={noteOf?.(o)} extra={extraOf?.(o)} />
                 ))}
               </ul>
-            </div>
+              {lead.course_id && (
+                <p className="muted">
+                  정리함에서 버전으로 묶으면 옛 판으로 접힙니다. <Link to={courseLink(lead.course_id)}>정리함에서 묶기</Link>
+                </p>
+              )}
+            </>
           )}
-          <ItemNotes c={c} items={w.items} week={w.week_no} onOpen={onOpen} selectedId={selectedId} />
-          {myFiles.length > 0 ? (
-            <MyFiles files={myFiles} onOpen={onOpen} selectedId={selectedId} />
-          ) : (
-            itemNotes === 0 && <p className="muted">이 주차에 넣은 필기·과제물이 없습니다. 파일을 이 칸이나 왼쪽 주차 목록에 끌어 놓으면 들어갑니다.</p>
-          )}
-        </section>
-
-        <section className="zone" aria-labelledby={`zone-focus-${w.week_no}`}>
-          <h4 id={`zone-focus-${w.week_no}`} className="zone-head">
-            출제 암시와 출제 예상
-          </h4>
-          <FocusZone courseId={c.id} week={w.week_no} />
-        </section>
-      </div>
-
-      {arts.length > 0 && (
-        <>
-          <h4>
-            AI 산출물 <SourceBadge kind="damoa" />
-          </h4>
-          <ul className="file-list plain">
-            {arts.map((a) => (
-              <li key={a.id}>
-                <span className="pill">{ART_LABEL[a.tool ?? ''] ?? a.kind}</span> <Link to={`/artifacts/${a.id}`}>{a.title}</Link>
-              </li>
-            ))}
-          </ul>
-        </>
+        </li>
       )}
+    </>
+  )
+}
 
-      {ai && (
-        <div className="cw-tools" role="group" aria-label={`${w.week_no}주차 자료로 만들기`}>
-          <span className="muted">이 주차 자료로 만들기</span>
-          {TOOLS.map((t) => (
-            <Link key={t.key} className="cw-tool" to={`/tools/${t.key}?course=${c.id}&week=${w.week_no}`}>
-              {t.label}
-            </Link>
-          ))}
-        </div>
-      )}
+// 열 하나. 브라우저 밖 파일을 놓으면 올리고(target), 다른 열의 카드를 놓으면 종류를 바꾼다(onCard)
+function BoardColumn({
+  id,
+  title,
+  count,
+  target,
+  hint,
+  onCard,
+  hidden,
+  children,
+}: {
+  id: ColumnKey
+  title: string
+  count: number | null
+  target: DropTarget
+  hint: string
+  onCard?: (card: { id: string; kind: string }) => void
+  hidden: boolean
+  children: ReactNode
+}) {
+  const { over, zone } = useDropZone(target, hint)
+  const [cardOver, setCardOver] = useState(false)
+  return (
+    <section
+      className={`board-col${over || cardOver ? ' drop-on' : ''}${hidden ? ' off-mobile' : ''}`}
+      aria-labelledby={`board-${id}`}
+      data-col={id}
+      {...zone}
+      onDragOver={(e) => {
+        if (onCard && e.dataTransfer.types.includes(CARD_DRAG)) {
+          e.preventDefault()
+          setCardOver(true)
+          return
+        }
+        zone.onDragOver(e)
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setCardOver(false)
+        zone.onDragLeave(e)
+      }}
+      onDrop={(e) => {
+        const raw = e.dataTransfer.getData(CARD_DRAG)
+        if (onCard && raw) {
+          e.preventDefault()
+          setCardOver(false)
+          onCard(JSON.parse(raw) as { id: string; kind: string })
+          return
+        }
+        zone.onDrop(e)
+      }}
+    >
+      <h3 id={`board-${id}`} className="board-col-head">
+        {title} {count !== null && <span className="board-count">{count}</span>}
+      </h3>
+      <div className="board-col-body">{children}</div>
     </section>
   )
 }
 
-// '주차 미정' 칸(11/19, 결정 6: '내 자료' 탭 대신). 놓으면 이 과목에 넣고 주차는 이름·날짜로 찾는다
-function UnweekedShelf({ c, onOpen, selectedId }: { c: CourseDetail; onOpen: Open; selectedId: string | null }) {
-  const { over, zone } = useDropZone({ courseId: c.id }, placeHint(c.name, null))
+// 전체 보기에서 주차 묶음 제목
+function WeekHead({ w }: { w: CourseWeek | null }) {
+  if (!w) return <h4 className="board-week">주차 미정</h4>
+  const dates = weekDates(w)
   return (
-    <section className={`cw-block${over ? ' drop-on' : ''}`} aria-label="주차 미정" {...zone}>
-      <h3>
-        주차 미정 {c.unweeked_files.length}
-      </h3>
-      {c.unweeked_files.length > 0 ? (
-        <MyFiles files={c.unweeked_files} onOpen={onOpen} selectedId={selectedId} />
-      ) : (
-        <p className="muted">주차를 정하지 못한 파일이 없습니다. '옮기기'로 주차를 정하거나 주차 칸에 다시 놓을 수 있습니다.</p>
-      )}
-    </section>
+    <h4 className="board-week">
+      {w.week_no}주차 {dates && <span className="muted">{dates}</span>} {w.is_current && <span className="badge">이번 주</span>}
+      {w.exam && <span className="badge badge-warn">{w.exam}</span>}
+    </h4>
+  )
+}
+
+const COLUMN_LABEL: Record<ColumnKey, string> = { lecture: '강의안', mine: '과제물과 필기물', focus: '출제 암시와 출제 예상' }
+
+function CourseBoard({
+  c,
+  sel,
+  artifacts,
+  onOpen,
+  selectedId,
+  onlyMine,
+  setOnlyMine,
+}: {
+  c: CourseDetail
+  sel: WeekSel
+  artifacts: ArtifactItem[]
+  onOpen: Open
+  selectedId: string | null
+  onlyMine: boolean | null
+  setOnlyMine: (v: boolean) => void
+}) {
+  const queryClient = useQueryClient()
+  const ai = useAiTools()
+  const [mobileCol, setMobileCol] = useState<ColumnKey>('lecture')
+  const refresh = () => {
+    refreshAfterDecision(queryClient)
+    void queryClient.invalidateQueries({ queryKey: ['course-focus', c.id] })
+    return queryClient.invalidateQueries({ queryKey: ['course', c.id] })
+  }
+  const setKind = useMutation({
+    mutationFn: ({ id, kind }: { id: string; kind: MaterialKind }) => setMaterialKind(id, kind),
+    onSuccess: refresh,
+  })
+  const detachNote = useMutation({ mutationFn: (fileId: string) => setNoteItem(fileId, null), onSuccess: refresh })
+
+  const week = typeof sel === 'number' ? sel : null
+  const weekTarget: DropTarget = { courseId: c.id, week }
+  const lectureTarget: DropTarget = {
+    ...weekTarget,
+    after: async (files) => {
+      const out = await Promise.all(files.map((f) => setMaterialKind(f.id, 'LECTURE')))
+      void refresh()
+      return out
+    },
+  }
+  const shownWeeks: CourseWeek[] = sel === 'all' ? c.weeks : typeof sel === 'number' ? c.weeks.filter((w) => w.week_no === sel) : []
+  const showUnweeked = sel === 'all' || sel === 'none'
+  const sections = showUnweeked ? c.sections : []
+  const submitted = c.assignments.filter((a) => a.submitted)
+  // 지난 과목 전체 보기는 그때 낸 과제부터(11/16 목업 ④). 이번 학기는 전체
+  const onlyMineNow = sel === 'all' && (onlyMine ?? (c.is_past && submitted.length > 0))
+  const assignmentsOf = (no: number | null) =>
+    c.assignments.filter((a) => a.week_no === no && (!onlyMineNow || a.submitted))
+  const notesOf = (w: CourseWeek) => w.items.flatMap((i) => i.notes.filter((n) => !isLecture(n)).map((n) => ({ n, item: i })))
+  const noteLabel = new Map<string, string>()
+  for (const w of shownWeeks) for (const { n, item } of notesOf(w)) noteLabel.set(n.id, `${item.title}의 필기`)
+  for (const s of sections) for (const i of s.items) for (const n of i.notes) if (!isLecture(n)) noteLabel.set(n.id, `${i.title}의 필기`)
+
+  const lectureCount =
+    shownWeeks.reduce((n, w) => n + w.items.length + w.files.filter(isLecture).length, 0) +
+    sections.reduce((n, s) => n + s.items.length, 0) +
+    (showUnweeked ? c.unweeked_files.filter(isLecture).length : 0)
+  const mineCount =
+    shownWeeks.reduce((n, w) => n + w.files.filter((f) => !isLecture(f)).length + notesOf(w).length + assignmentsOf(w.week_no).length, 0) +
+    (showUnweeked ? c.unweeked_files.filter((f) => !isLecture(f)).length + assignmentsOf(null).length : 0)
+
+  const lectureOf = (w: CourseWeek | null) => {
+    const items = w ? w.items : sections.flatMap((s) => s.items)
+    const files = (w ? w.files : c.unweeked_files).filter(isLecture)
+    if (items.length === 0 && files.length === 0) return null
+    return (
+      <>
+        {items.length > 0 && (
+          <ul className="board-items">
+            {items.map((item, i) => (
+              <ItemRow key={item.id ?? `${item.title}-${i}`} c={c} item={item} week={w?.week_no ?? null} onOpen={onOpen} selectedId={selectedId} mode="lecture" />
+            ))}
+          </ul>
+        )}
+        <CardList files={files} onOpen={onOpen} selectedId={selectedId} />
+      </>
+    )
+  }
+  const mineOf = (w: CourseWeek | null) => {
+    const due = assignmentsOf(w ? w.week_no : null)
+    const notes = w ? notesOf(w).map((x) => x.n) : sections.flatMap((s) => s.items.flatMap((i) => i.notes.filter((n) => !isLecture(n))))
+    const files = [...notes, ...(w ? w.files : c.unweeked_files).filter((f) => !isLecture(f))]
+    if (due.length === 0 && files.length === 0) return null
+    return (
+      <>
+        {due.length > 0 && (
+          <ul className="as-list board-assign">
+            {due.map((a) => (
+              <AssignmentCard key={a.id} a={a} c={c} onOpen={onOpen} selectedId={selectedId} />
+            ))}
+          </ul>
+        )}
+        <CardList
+          files={files}
+          onOpen={onOpen}
+          selectedId={selectedId}
+          noteOf={(f) => noteLabel.get(f.id)}
+          extraOf={(f) =>
+            f.module_item_id ? (
+              <button type="button" className="link-button" disabled={detachNote.isPending} onClick={() => detachNote.mutate(f.id)}>
+                강의안 항목에서 떼기
+              </button>
+            ) : null
+          }
+        />
+      </>
+    )
+  }
+  // 전체 보기: 주차마다 묶음 제목을 달고, 내용이 있는 주차만
+  const grouped = (render: (w: CourseWeek | null) => ReactNode, empty: string) => {
+    const parts = [
+      ...shownWeeks.map((w) => ({ key: `w${w.week_no}`, w, body: render(w) })),
+      ...(showUnweeked ? [{ key: 'none', w: null, body: render(null) }] : []),
+    ].filter((p) => p.body !== null)
+    if (parts.length === 0) return <p className="muted board-empty">{empty}</p>
+    if (typeof sel === 'number') return parts[0].body
+    return parts.map((p) => (
+      <div key={p.key} className="board-group">
+        {sel === 'all' && <WeekHead w={p.w} />}
+        {p.body}
+      </div>
+    ))
+  }
+
+  const cols: ColumnKey[] = ['lecture', 'mine', 'focus']
+  return (
+    <>
+      <div className="board-switch segmented" role="group" aria-label="볼 열">
+        {cols.map((k) => (
+          <button key={k} type="button" aria-pressed={mobileCol === k} onClick={() => setMobileCol(k)}>
+            {COLUMN_LABEL[k]}
+          </button>
+        ))}
+      </div>
+      {setKind.error && <p className="status status-error">{setKind.error.message}</p>}
+      {detachNote.error && <p className="status status-error">{detachNote.error.message}</p>}
+      <div className="board">
+        <BoardColumn
+          id="lecture"
+          title="강의안"
+          count={lectureCount}
+          target={lectureTarget}
+          hint={week !== null ? `놓으면 ${week}주차 강의안으로 넣습니다` : `놓으면 ${c.name} 강의안으로 넣습니다(주차는 이름·날짜로 찾습니다)`}
+          onCard={(card) => card.kind !== 'LECTURE' && setKind.mutate({ id: card.id, kind: 'LECTURE' })}
+          hidden={mobileCol !== 'lecture'}
+        >
+          {grouped(lectureOf, '이 주차의 eClass 항목과 강의안이 없습니다. eClass에서 내려받은 강의안을 여기에 놓으세요.')}
+          <p className="muted board-note">eClass에서 내려받은 강의안을 항목 카드에 놓으면 그 항목의 강의안으로 붙습니다.</p>
+        </BoardColumn>
+        <BoardColumn
+          id="mine"
+          title="과제물과 필기물"
+          count={mineCount}
+          target={weekTarget}
+          hint={placeHint(c.name, week)}
+          onCard={(card) => card.kind === 'LECTURE' && setKind.mutate({ id: card.id, kind: 'NOTE' })}
+          hidden={mobileCol !== 'mine'}
+        >
+          {sel === 'all' && submitted.length > 0 && (
+            <div className="segmented board-assign-filter" role="group" aria-label="과제 보기">
+              <button type="button" aria-pressed={onlyMineNow} onClick={() => setOnlyMine(true)}>
+                낸 과제 {submitted.length}
+              </button>
+              <button type="button" aria-pressed={!onlyMineNow} onClick={() => setOnlyMine(false)}>
+                전체 과제 {c.assignments.length}
+              </button>
+            </div>
+          )}
+          {grouped(mineOf, '이 주차에 넣은 과제물과 필기가 없습니다. 파일을 여기에 놓으면 들어갑니다.')}
+        </BoardColumn>
+        <BoardColumn
+          id="focus"
+          title="출제 암시와 출제 예상"
+          count={null}
+          target={weekTarget}
+          hint={`${placeHint(c.name, week)} 녹음을 놓으면 받아 적어 교수님이 강조한 곳을 모읍니다`}
+          hidden={mobileCol !== 'focus'}
+        >
+          <FocusZone courseId={c.id} week={sel === 'all' ? 'all' : sel === 'none' ? null : sel} />
+          {ai && week !== null && (
+            <div className="cw-tools" role="group" aria-label={`${week}주차 자료로 만들기`}>
+              <span className="muted">이 주차 자료로 만들기</span>
+              {TOOLS.map((t) => (
+                <Link key={t.key} className="cw-tool" to={`/tools/${t.key}?course=${c.id}&week=${week}`}>
+                  {t.label}
+                </Link>
+              ))}
+              {artifacts
+                .filter((a) => a.week_no === week)
+                .map((a) => (
+                  <Link key={a.id} to={`/artifacts/${a.id}`} className="pill">
+                    {ART_LABEL[a.tool ?? ''] ?? a.kind}: {a.title}
+                  </Link>
+                ))}
+            </div>
+          )}
+        </BoardColumn>
+      </div>
+    </>
   )
 }
 
@@ -970,80 +1222,6 @@ function OldVersionsShelf({ courseId }: { courseId: string }) {
     </details>
   )
 }
-
-// 처음 고를 주차: 이번 주 → (지난 과목) 자료가 있는 첫 주 → 첫 주
-function defaultWeek(c: CourseDetail): number | null {
-  const current = c.weeks.find((w) => w.is_current)
-  if (current) return current.week_no
-  const withData = c.weeks.find((w) => w.items.length > 0 || fileCount(w) > 0)
-  return withData?.week_no ?? c.weeks[0]?.week_no ?? null
-}
-
-function WeeksTab({
-  c,
-  artifacts,
-  week,
-  onWeek,
-  onOpen,
-  selectedId,
-}: {
-  c: CourseDetail
-  artifacts: ArtifactItem[]
-  week: number | null
-  onWeek: (week: number) => void
-  onOpen: Open
-  selectedId: string | null
-}) {
-  // 마감 전 미제출 점의 기준 시각(화면을 연 때). 다시 그릴 때마다 바뀌지 않게 한 번만 잰다
-  const [now] = useState(() => Date.now())
-  const selected = c.weeks.find((w) => w.week_no === week) ?? null
-  return (
-    <>
-      <p className="muted">
-        주차마다 강의 자료, 과제물과 필기물, 출제 암시와 출제 예상으로 나눠 보입니다. 교수님 강의안은 eClass(LearningX)에서 가져올 수 없어
-        항목 이름만 보이므로, 내려받은 강의안을 항목 줄에 놓으면 그 항목의 강의안으로 붙습니다. 파일 종류는 이름과 출처로 자동으로 정하고 파일마다
-        바꿀 수 있습니다.
-      </p>
-      {c.weeks.length === 0 ? (
-        <p className="placeholder">주차 정보가 없습니다.</p>
-      ) : (
-        <div className="cw-layout">
-          <nav className="cw-list" aria-label="주차 목록">
-            <ul>
-              {c.weeks.map((w) => (
-                <WeekRow
-                  key={w.week_no}
-                  c={c}
-                  w={w}
-                  selected={w.week_no === week}
-                  todo={c.assignments.filter((a) => a.week_no === w.week_no && openTodo(a, now)).length}
-                  onPick={onWeek}
-                />
-              ))}
-            </ul>
-          </nav>
-          {selected && <WeekPanel c={c} w={selected} artifacts={artifacts} onOpen={onOpen} selectedId={selectedId} />}
-        </div>
-      )}
-      {c.sections.map((s) => (
-        <section key={s.name} className="cw-block" aria-label={s.name}>
-          <h3>
-            {s.name} <SourceBadge kind="eclass" />
-          </h3>
-          <ul className="item-list cw-items">
-            {s.items.map((item, i) => (
-              <ItemRow key={item.id ?? `${item.title}-${i}`} c={c} item={item} week={null} onOpen={onOpen} selectedId={selectedId} />
-            ))}
-          </ul>
-        </section>
-      ))}
-      <UnweekedShelf c={c} onOpen={onOpen} selectedId={selectedId} />
-      <OldVersionsShelf courseId={c.id} />
-    </>
-  )
-}
-
-type Tab = 'weeks' | 'assignments' | 'artifacts' | 'highlights'
 
 // 이 과목에 쌓인 AI 산출물(주차별). 만들기는 AI 학습 도구 화면에서 이 과목을 골라 둔 채로
 // 11/19(결정 8): '이 과목 산출물 모두 내려받기(ZIP)'. 산출물마다 Markdown 하나, 브라우저에서 바로 묶어 내려받는다(서버 저장 없음)
@@ -1139,7 +1317,9 @@ function CourseSimilarLink({ courseId }: { courseId: string }) {
   )
 }
 
-const TABS: Tab[] = ['weeks', 'assignments', 'artifacts', 'highlights']
+// 과목 머리의 손볼 것 단추(12/2 칸반): 한꺼번에 내려받기, AI에 넣을 글, 연관된 지난 과목, (AI 도구를 켰을 때) 산출물.
+// 한 번에 하나만 펼친다. 연관된 지난 과목은 지난 과목이면 처음부터 펼쳐 둔다(다음 학기에도 꺼내 보는 것이 목적)
+type Tool = 'download' | 'export' | 'related' | 'artifacts'
 
 function CourseView({ courseId }: { courseId: string }) {
   const location = useLocation()
@@ -1149,13 +1329,13 @@ function CourseView({ courseId }: { courseId: string }) {
   const artifacts = useQuery({ queryKey: ['artifacts', courseId], queryFn: () => getArtifacts(courseId), enabled: ai })
   const [selected, setSelected] = useState<FileItem | null>(null)
   const [onlyMine, setOnlyMine] = useState<boolean | null>(null)
+  // null: 아직 고르지 않음(기본값을 씀), 'none': 모두 접음
+  const [tool, setTool] = useState<Tool | 'none' | null>(null)
 
-  // 탭과 주차는 주소에(새로고침·공유해도 유지). 주차 화면이 기본이라 ?tab=이 없다. 예전 ?tab=uploads('내 자료')는 주차 화면으로
+  // 주차는 주소에(새로고침·공유해도 유지). 예전 ?tab=(uploads·weeks·assignments·highlights)은 지운다(칸반 한 화면)
   const rawTab = params.get('tab')
-  const tab: Tab =
-    (TABS as (string | null)[]).includes(rawTab) && rawTab !== 'weeks' && (ai || rawTab !== 'artifacts') ? (rawTab as Tab) : 'weeks'
   useEffect(() => {
-    if (rawTab !== null && (rawTab === 'weeks' || !(TABS as string[]).includes(rawTab))) {
+    if (rawTab !== null && !(rawTab === 'artifacts' && ai)) {
       setParams(
         (prev) => {
           const next = new URLSearchParams(prev)
@@ -1165,7 +1345,7 @@ function CourseView({ courseId }: { courseId: string }) {
         { replace: true },
       )
     }
-  }, [rawTab, setParams])
+  }, [rawTab, ai, setParams])
   const setParam = useCallback(
     (key: string, value: string | null) =>
       setParams(
@@ -1217,95 +1397,84 @@ function CourseView({ courseId }: { courseId: string }) {
   }
   if (c.kind === 'COLLECTION') return <CollectionCourseView c={c} onOpen={open} selected={selected} onClose={close} />
 
-  // ?week=가 없거나 비었으면 Number가 0을 주어 0주차(오리엔테이션)가 골라졌다. 값이 있고 정수일 때만 쓴다
-  const rawWeek = params.get('week')
-  const weekParam = rawWeek !== null && rawWeek.trim() !== '' ? Number(rawWeek) : Number.NaN
-  const week = Number.isInteger(weekParam) && c.weeks.some((w) => w.week_no === weekParam) ? weekParam : defaultWeek(c)
+  const sel = weekSel(c, params.get('week'))
   const age = c.is_past && c.term_year !== null && c.current_term_year !== null ? c.current_term_year - c.term_year : null
-  const tabs: { key: Tab; label: string }[] = [
-    { key: 'weeks', label: `주차 ${c.weeks.length}` },
-    { key: 'assignments', label: `과제 ${c.assignments.length}` },
-    ...(ai ? [{ key: 'artifacts' as const, label: `산출물 ${artifacts.data?.length ?? 0}` }] : []),
-    { key: 'highlights', label: '출제 암시' }, // 11/26 녹음 전사본의 카드
+  const fallback: Tool | null = rawTab === 'artifacts' && ai ? 'artifacts' : c.is_past && !c.restricted ? 'related' : null
+  const shownTool: Tool | null = tool === 'none' ? null : (tool ?? fallback)
+  const tools: { key: Tool; label: string }[] = [
+    { key: 'download', label: '한꺼번에 내려받기' },
+    { key: 'export', label: 'AI에 넣을 글로 내보내기' },
+    ...(!c.restricted ? [{ key: 'related' as const, label: '연관된 지난 과목' }] : []),
+    ...(ai ? [{ key: 'artifacts' as const, label: `AI 산출물 ${artifacts.data?.length ?? 0}` }] : []),
   ]
 
   return (
     <FileProjectsContext.Provider value={c.file_projects ?? {}}>
-    <FileCollectionsContext.Provider value={c.file_collections ?? {}}>
-    <div className={`page course-page${selected ? ' with-preview' : ''}`}>
-      <div className="course-main">
-        <nav className="crumbs" aria-label="위치">
-          <Link to="/courses">학기 타임라인</Link> / <span>{c.term_label}</span>
-        </nav>
-        <h1>
-          {c.name} <SourceBadge kind="eclass" />
-        </h1>
-        <div className="course-head-meta">
-          <span>{c.term_label}</span>
-          {c.is_current && <span className="badge">이번 학기</span>}
-          {age !== null && <span className="pill">{age <= 0 ? '올해' : `${age}년 전`}</span>}
-          <span className="muted">내가 올린 파일 {c.upload_count}개</span>
-          <CourseSimilarLink courseId={c.id} />
-          <CreditControl c={c} />
-          {c.html_url && (
-            <a href={c.html_url} target="_blank" rel="noreferrer">
-              eClass에서 열기
-            </a>
-          )}
+      <FileCollectionsContext.Provider value={c.file_collections ?? {}}>
+        <div className={`page course-page board-page${selected ? ' with-preview' : ''}`}>
+          <div className="course-main">
+            <nav className="crumbs" aria-label="위치">
+              <Link to="/courses">학기 타임라인</Link> / <span>{c.term_label}</span>
+            </nav>
+            <h1>
+              {c.name} <SourceBadge kind="eclass" />
+            </h1>
+            <div className="course-head-meta">
+              <span>{c.term_label}</span>
+              {c.is_current && <span className="badge">이번 학기</span>}
+              {age !== null && <span className="pill">{age <= 0 ? '올해' : `${age}년 전`}</span>}
+              <span className="muted">내가 올린 파일 {c.upload_count}개</span>
+              <CourseSimilarLink courseId={c.id} />
+              <CreditControl c={c} />
+              {c.html_url && (
+                <a href={c.html_url} target="_blank" rel="noreferrer">
+                  eClass에서 열기
+                </a>
+              )}
+            </div>
+            {c.restricted && (
+              <p className="notice">eClass가 기간이 지난 이 과목의 이름과 과제를 더 이상 주지 않습니다. 과목 번호만 알 수 있습니다.</p>
+            )}
+            {!c.restricted && !c.details_synced && (
+              <p className="notice">
+                이 과목의 과제·주차를 아직 가져오지 않았습니다. <Link to="/courses">학기 타임라인</Link>에서 &apos;전체 학기
+                가져오기&apos;를 눌러 주세요.
+              </p>
+            )}
+
+            <div className="course-tools" role="group" aria-label="과목 자료 손보기">
+              <PickButton target={{ courseId: c.id, week: typeof sel === 'number' ? sel : null }} label="파일 올리기" />
+              {tools.map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  aria-expanded={shownTool === t.key}
+                  onClick={() => setTool(shownTool === t.key ? 'none' : t.key)}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            {shownTool === 'download' && <CourseDownload course={c} />}
+            {shownTool === 'export' && <TextExport course={c} />}
+            {shownTool === 'related' && <RelatedCourses course={c} />}
+            {shownTool === 'artifacts' && <ArtifactsTab courseId={c.id} courseName={c.name} items={artifacts} />}
+
+            {c.weeks.length > 0 && <WeekBar c={c} sel={sel} onSel={(s) => setParam('week', String(s))} />}
+            <CourseBoard
+              c={c}
+              sel={c.weeks.length > 0 ? sel : 'all'}
+              artifacts={artifacts.data ?? []}
+              onOpen={open}
+              selectedId={selectedId}
+              onlyMine={onlyMine}
+              setOnlyMine={setOnlyMine}
+            />
+            <OldVersionsShelf courseId={c.id} />
+          </div>
+          {selected && <FilePreview key={selected.id} file={selected} onClose={close} />}
         </div>
-        {c.restricted && (
-          <p className="notice">eClass가 기간이 지난 이 과목의 이름과 과제를 더 이상 주지 않습니다. 과목 번호만 알 수 있습니다.</p>
-        )}
-        {!c.restricted && !c.details_synced && (
-          <p className="notice">
-            이 과목의 과제·주차를 아직 가져오지 않았습니다. <Link to="/courses">학기 타임라인</Link>에서 '전체 학기
-            가져오기'를 눌러 주세요.
-          </p>
-        )}
-
-        <CourseDownload course={c} />
-        <TextExport course={c} />
-        {!c.restricted && <RelatedCourses course={c} />}
-
-        <section className="card">
-          <div className="tabs" role="tablist" aria-label="과목 내용">
-            {tabs.map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                role="tab"
-                id={`tab-${t.key}`}
-                aria-selected={tab === t.key}
-                aria-controls={`panel-${t.key}`}
-                className={tab === t.key ? 'active' : ''}
-                onClick={() => setParam('tab', t.key === 'weeks' ? null : t.key)}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-          <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
-            {tab === 'weeks' && (
-              <WeeksTab
-                c={c}
-                artifacts={artifacts.data ?? []}
-                week={week}
-                onWeek={(n) => setParam('week', String(n))}
-                onOpen={open}
-                selectedId={selectedId}
-              />
-            )}
-            {tab === 'assignments' && (
-              <AssignmentsTab c={c} onOpen={open} selectedId={selectedId} choice={onlyMine} setChoice={setOnlyMine} />
-            )}
-            {tab === 'artifacts' && <ArtifactsTab courseId={c.id} courseName={c.name} items={artifacts} />}
-            {tab === 'highlights' && <CourseHighlights courseId={c.id} />}
-          </div>
-        </section>
-      </div>
-      {selected && <FilePreview key={selected.id} file={selected} onClose={close} />}
-    </div>
-    </FileCollectionsContext.Provider>
+      </FileCollectionsContext.Provider>
     </FileProjectsContext.Provider>
   )
 }

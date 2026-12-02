@@ -162,14 +162,16 @@ test('과목 화면에서 내 파일을 다른 주차로 옮긴다', async ({ pa
   // 예전 주소(?tab=uploads)도 주차 화면으로 열린다
   await page.goto(`/courses/${found!.id}?tab=uploads${found!.week !== null ? `&week=${found!.week}` : ''}`)
   await expect(page).not.toHaveURL(/tab=uploads/)
-  const item = page.locator('li').filter({ hasText: name }).first()
+  // 12/2 칸반: 파일 카드의 '…' 메뉴 안에 옮기기
+  const item = page.locator('li.fcard').filter({ hasText: name }).first()
+  await item.getByRole('button', { name: `${name} 메뉴` }).click()
   await item.getByRole('button', { name: '옮기기', exact: true }).click()
   const group = page.getByRole('group', { name: `${name} 옮기기` })
   await group.getByRole('spinbutton').fill('7')
   await group.getByRole('button', { name: '옮기기', exact: true }).click()
   // 7주차로 옮겼으니 7주차 칸에 있다
-  await page.getByRole('navigation', { name: '주차 목록' }).getByRole('button', { name: /^7주차/ }).click()
-  await expect(page.getByRole('region', { name: '7주차' }).locator('li').filter({ hasText: name })).toBeVisible()
+  await page.getByRole('navigation', { name: '주차' }).getByRole('button', { name: /^7주차/ }).click()
+  await expect(page.locator('.board li.fcard').filter({ hasText: name })).toBeVisible()
 })
 
 test('좁은 화면: 메뉴는 서랍으로 접혀 있고 버튼으로 연다', async ({ page }) => {

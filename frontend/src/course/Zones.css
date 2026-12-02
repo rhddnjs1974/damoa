@@ -1,44 +1,365 @@
-/* 12/2 과목 화면 종류 세 구역(강의 자료 / 과제물과 필기물 / 출제 암시와 출제 예상), 자료 종류 고르기, 비슷한 판 모아 보기,
-   모음과 과목 연결. index.css와 따로 둔다(다른 작업과 합칠 때 파일 끝이 겹치지 않게) */
+/* 12/2 과목 화면 칸반(강의안 / 과제물과 필기물 / 출제 암시와 출제 예상)과 주차 막대, 파일 카드, 자료 종류 고르기,
+   비슷한 판 모아 보기, 모음과 과목 연결. index.css와 따로 둔다(다른 작업과 합칠 때 파일 끝이 겹치지 않게) */
 
-.zones {
+/* 과목 머리의 손볼 것 단추 */
+.course-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 8px;
+}
+
+.course-tools button[aria-expanded='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+/* 주차 막대: 옆으로 넘기는 한 줄 */
+.wk-bar {
+  margin: 12px 0 10px;
+}
+
+/* width 0 + min-width 100%: 주차가 많아도 막대가 화면 폭을 넓히지 않고 안에서 옆으로 넘긴다 */
+.wk-scroll {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  width: 0;
+  min-width: 100%;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+
+/* position: relative: 안의 화면 낭독기용 글(sr-only, absolute)이 막대 밖으로 나가 화면을 넓히지 않게 */
+.wk-pill {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: var(--fs-2);
+  white-space: nowrap;
+}
+
+.wk-pill.now {
+  border-color: var(--accent-line);
+}
+
+.wk-pill.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--text-inverse);
+}
+
+.wk-pill.drop-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.wk-tag {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: var(--fs-1);
+}
+
+.wk-exam {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.wk-count {
+  color: var(--text-muted);
+  font-size: var(--fs-1);
+}
+
+.wk-pill.on .wk-count {
+  color: inherit;
+}
+
+/* 세 열 */
+.board {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   align-items: start;
-  margin-top: 12px;
 }
 
-.zone {
+.board-col {
   min-width: 0;
-  padding: 10px 12px 12px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.board-col.drop-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.board-col-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 2px 4px 10px;
+  font-size: var(--fs-4);
+}
+
+.board-count {
+  color: var(--text-muted);
+  font-size: var(--fs-2);
+  font-weight: 400;
+}
+
+.board-col-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.board-group + .board-group {
+  margin-top: 6px;
+}
+
+.board-week {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 4px 6px;
+  font-size: var(--fs-2);
+}
+
+.board-empty,
+.board-note {
+  margin: 4px;
+  font-size: var(--fs-1);
+}
+
+.board-switch.segmented {
+  display: none;
+}
+
+/* eClass 항목 카드(강의안 열) */
+.board-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.board-items .cw-item,
+.board-items .cw-item + .cw-item {
+  margin: 0;
+  padding: 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface);
 }
 
-.zone.drop-on {
+.board-items .cw-item-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.board-items .cw-item-title {
+  font-weight: 600;
+}
+
+.board-items .cw-item-actions {
+  font-size: var(--fs-2);
+}
+
+.board-items .cw-item.drop-on {
   border-color: var(--accent);
   background: var(--accent-soft);
 }
 
-.zone-head {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  margin: 0 0 8px;
-  font-size: var(--fs-3);
+.board-assign {
+  margin: 0;
 }
 
-.zone-count {
+.board-assign-filter {
+  align-self: flex-start;
+}
+
+/* 파일 카드 */
+.fcards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fcard {
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: grab;
+}
+
+.fcard.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.fcard-open {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fcard-thumb {
+  display: block;
+  height: 64px;
+  overflow: hidden;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--surface-2);
+}
+
+.fcard-thumb.is-image {
+  height: 96px;
+  padding: 0;
+}
+
+.fcard-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.fcard-text {
+  display: -webkit-box;
+  overflow: hidden;
   color: var(--text-muted);
   font-size: var(--fs-1);
-  font-weight: 400;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 
-.zone-part + .zone-part,
-.zone-part + .file-list,
-.file-list + .zone-part {
+.fcard-ext {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--text-muted);
+  font-size: var(--fs-2);
+  font-weight: 600;
+}
+
+.fcard-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--fs-3);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fcard-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: var(--fs-1);
+}
+
+.fcard-more {
+  margin-left: auto;
+}
+
+.fcard-menu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-2);
+}
+
+.fcard-similar {
+  margin: -2px 0 0 12px;
+  font-size: var(--fs-2);
+}
+
+.fcard-similar .fcards {
+  margin-top: 6px;
+  padding-left: 8px;
+  border-left: 2px solid var(--border);
+}
+
+/* 미리보기 패널: 칸반은 줄이지 않고 오른쪽에 겹쳐 연다(세 열이 좁아지지 않게) */
+@media (min-width: 1101px) {
+  .course-page.board-page.with-preview {
+    display: block;
+  }
+
+  .board-page .pv {
+    position: fixed;
+    top: 72px;
+    right: 16px;
+    z-index: 30;
+    width: 420px;
+    box-shadow: var(--shadow-float);
+  }
+}
+
+/* 좁은 화면: 두 열, 휴대폰: 한 열씩 전환 */
+@media (max-width: 1180px) {
+  .board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .board-col[data-col='focus'] {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 760px) {
+  .board-switch.segmented {
+    display: flex;
+    margin-bottom: 8px;
+  }
+
+  .board {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .board-col.off-mobile {
+    display: none;
+  }
+}
+
+/* 출제 예상 구역 안의 묶음(FocusZone) */
+.zone-part + .zone-part {
   margin-top: 10px;
 }
 
@@ -52,25 +373,6 @@
 .zone-empty {
   margin: 8px 0 0;
   font-size: var(--fs-1);
-}
-
-.zone .cw-items {
-  margin: 0;
-}
-
-.zone .file-list li {
-  overflow-wrap: anywhere;
-}
-
-/* 넓은 화면에서도 세 칸이 좁아지면(사이드바를 펼치고 미리보기를 연 때) 위아래로 쌓는다 */
-@media (max-width: 1180px) {
-  .zones {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.course-page.with-preview .zones {
-  grid-template-columns: minmax(0, 1fr);
 }
 
 /* 자료 종류 고르기 */
@@ -97,7 +399,7 @@
   color: var(--accent-strong);
 }
 
-/* 비슷한 판 모아 보기 */
+/* 비슷한 판 모아 보기(프로젝트·모음 화면의 줄 목록) */
 .similar-others {
   margin: 2px 0 0 16px;
   font-size: var(--fs-2);

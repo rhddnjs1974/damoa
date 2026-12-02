@@ -182,7 +182,7 @@ test('AI 산출물을 여러 형식으로 내려받는다(가짜 LLM)', async ({
   // 과목 화면 산출물 탭: 과목 ZIP(산출물마다 .md, 이름 안전하게)
   await page.goto('/courses')
   await page.getByRole('link', { name: /선형대수학 03분반/ }).first().click()
-  await page.getByRole('tab', { name: /산출물/ }).click()
+  await page.getByRole('button', { name: /^AI 산출물/ }).click()
   const wait = page.waitForEvent('download')
   await page.getByRole('button', { name: '이 과목 산출물 모두 내려받기(ZIP)' }).click()
   const zipDl = await wait

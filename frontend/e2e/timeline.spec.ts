@@ -135,14 +135,13 @@ test('지난 학기 과목을 꺼내 본다(합성 데이터)', async ({ page })
   await expect(page.getByText('5년 전')).toBeVisible()
   await expect(page.getByText('이 과목과 이어지는 이번 학기 과목이 있습니다')).toBeVisible()
 
-  // 과목 화면은 주차 화면이 먼저다(11/19 결정 6). 과제 탭: 지난 과목은 낸 과제부터, 점수와 제출 파일
-  await expect(page.getByRole('tab', { name: /주차/ })).toHaveAttribute('aria-selected', 'true')
-  await page.getByRole('tab', { name: /과제/ }).click()
+  // 12/2 칸반: 지난 과목(이번 주 없음)은 전체 보기로 열리고, 과제물 열은 낸 과제부터, 점수와 제출 파일
+  await expect(page.getByRole('navigation', { name: '주차' }).getByRole('button', { name: /^전체/ })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: '낸 과제 2' })).toHaveAttribute('aria-pressed', 'true')
   const card = page.locator('.as-card').filter({ hasText: '행렬 곱 과제' })
   await expect(card.getByText('점수 18 / 20')).toBeVisible()
   await expect(page.locator('.as-card').filter({ hasText: '기말 보고서' })).toHaveCount(0)
-  await page.getByRole('button', { name: '전체 3' }).click()
+  await page.getByRole('button', { name: '전체 과제 3' }).click()
   await expect(page.locator('.as-card').filter({ hasText: '기말 보고서' })).toBeVisible()
 
   // 미리보기: 저장된 본문(eClass를 부르지 않음)
@@ -161,12 +160,12 @@ test('지난 학기 과목을 꺼내 본다(합성 데이터)', async ({ page })
   await expect(page.getByRole('dialog', { name: 'eigen.cpp 미리보기' }).getByText('eClass 토큰이 없거나 만료됐습니다')).toBeVisible()
   await page.getByRole('button', { name: '미리보기 닫기' }).click()
 
-  // 주차 탭: eClass에서 열기
-  await page.getByRole('tab', { name: /주차/ }).click()
+  // 강의안 열: eClass에서 열기
   await expect(page.getByRole('link', { name: 'eClass에서 열기' }).last()).toHaveAttribute('href', /modules\/items\/1$/)
 
   // 연관 과목: 이번 학기 과목으로 가면 선형대수학이 '먼저 들은 과목'으로
   await page.getByRole('link', { name: '머신러닝 01분반' }).first().click()
+  await page.getByRole('button', { name: '연관된 지난 과목' }).click() // 이번 학기 과목은 단추로 펼친다
   const rel = page.getByRole('region', { name: '연관된 지난 과목' })
   await expect(rel.getByRole('link', { name: '선형대수학 03분반' })).toBeVisible()
   await expect(rel.getByText('선수과목: 선형대수학 → 머신러닝 · 시험용 교육과정(합성) (선수과목)')).toBeVisible()

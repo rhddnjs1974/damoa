@@ -9,7 +9,8 @@ import { getCourseFocus } from '../api/client.ts'
 import { getCourseHighlights, setVerdict } from '../api/enrich.ts'
 import { HighlightList } from '../enrich/parts.tsx'
 
-export default function FocusZone({ courseId, week }: { courseId: string; week: number | null }) {
+// week: 주차 번호, null(주차 미정), 'all'(전체: 모든 주차를 모아 주차 이름을 붙임)
+export default function FocusZone({ courseId, week }: { courseId: string; week: number | null | 'all' }) {
   const queryClient = useQueryClient()
   const cards = useQuery({ queryKey: ['course-highlights', courseId], queryFn: () => getCourseHighlights(courseId) })
   const focus = useQuery({ queryKey: ['course-focus', courseId], queryFn: () => getCourseFocus(courseId) })
@@ -17,8 +18,17 @@ export default function FocusZone({ courseId, week }: { courseId: string; week: 
     mutationFn: ({ id, v }: { id: string; v: 'agree' | 'disagree' | null }) => setVerdict(id, v),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['course-highlights', courseId] }),
   })
-  const mine = (cards.data ?? []).filter((c) => c.week_no === week)
-  const wf = (focus.data ?? []).find((f) => f.week_no === week)
+  const all = week === 'all'
+  const mine = (cards.data ?? []).filter((c) => all || c.week_no === week)
+  const weeks = (focus.data ?? []).filter((f) => all || f.week_no === week)
+  const wf =
+    weeks.length === 0
+      ? undefined
+      : {
+          shared: weeks.flatMap((f) => f.shared.map((s) => ({ ...s, week_no: f.week_no }))),
+          emphasis: weeks.flatMap((f) => f.emphasis.map((e) => ({ ...e, week_no: f.week_no }))),
+        }
+  const wk = (n: number | null) => (all ? (n === null ? ' · 주차 미정' : ` · ${n}주차`) : '')
   const empty = !cards.isPending && !focus.isPending && mine.length === 0 && !wf
   return (
     <>
@@ -35,9 +45,13 @@ export default function FocusZone({ courseId, week }: { courseId: string; week: 
           <h5>강의 자료와 내 필기에 함께 나온 개념</h5>
           <ul className="focus-concepts">
             {wf.shared.map((s) => (
-              <li key={s.concept} title={`강의 자료: ${s.lecture_files.join(', ')}\n내 자료: ${s.my_files.join(', ')}`}>
+              <li key={`${s.week_no}-${s.concept}`} title={`강의 자료: ${s.lecture_files.join(', ')}\n내 자료: ${s.my_files.join(', ')}`}>
                 <strong>{s.concept}</strong>
-                <span className="muted"> 강의 자료 {s.lecture_files.length} · 내 자료 {s.my_files.length}</span>
+                <span className="muted">
+                  {' '}
+                  강의 자료 {s.lecture_files.length} · 내 자료 {s.my_files.length}
+                  {wk(s.week_no)}
+                </span>
               </li>
             ))}
           </ul>
@@ -53,6 +67,7 @@ export default function FocusZone({ courseId, week }: { courseId: string; week: 
                 <mark>{e.text}</mark>{' '}
                 <Link to={`/files/${e.file_id}`} className="muted">
                   {e.filename}
+                  {wk(e.week_no)}
                 </Link>
               </li>
             ))}

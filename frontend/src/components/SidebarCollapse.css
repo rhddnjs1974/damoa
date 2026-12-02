@@ -50,6 +50,11 @@
     cursor: pointer;
   }
 
+  /* 단추가 사이드바 선 밖으로 14px 나오므로 위쪽 막대 왼쪽을 그만큼 띄운다(학기 표시를 가리지 않게, 12/2) */
+  .topbar {
+    padding-left: 40px;
+  }
+
   .sidebar-toggle:hover {
     border-color: var(--accent);
     background: var(--accent);
