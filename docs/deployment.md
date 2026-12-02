@@ -240,12 +240,12 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
 
 ## 12/2 스테이징·운영 배포(12/1 회의 반영)
 
-12/2 최재원 선택 '되는 대로 운영에'(파일럿 중이라도, `docs/plan-2026-12-02.md`). 커밋 9800228까지를 스테이징(damoa-staging-crj3t8ii4)과 운영(damoa-qy1flsxdz, dpl_q4pWeYVxvy4QGWeGQhS1mpxLUZGP)에 올렸다. 바로 전 운영 배포는 11/29의 `damoa-htxoq8rtx`.
+12/2 최재원 선택 '되는 대로 운영에'(`docs/plan-2026-12-02.md`). 커밋 9800228까지를 스테이징(damoa-staging-crj3t8ii4)과 운영(damoa-qy1flsxdz, dpl_q4pWeYVxvy4QGWeGQhS1mpxLUZGP)에 올렸다. 바로 전 운영 배포는 11/29의 `damoa-htxoq8rtx`.
 - 들어간 것: 과목 화면 종류 세 구역(자료 종류 칸, 강의안 붙이기, 출제 예상 구역), 비슷한 판 모아 보기, 모음 관련 과목·모음에도 넣기, 사이드바 접기, 홈 2주 일정표, 가로 학기 타임라인(기본 화면), 필기 인식 강조·그림 자르기·주제별 정리본, 글 내보내기 주차 단위 고르기.
 - 운영 DB 마이그레이션 2개: `b0c1d2e3f4a5`(files.material_kind, collection_files), `b1c2d3e4f5a6`(file_texts.enrich_layout). 서버가 뜨며 올렸고 `/api/health` db ok.
 - 시험: 백엔드 1067개 통과. 내 PC 합성 DB에서 화면 시험 28개 통과(4개 원래 건너뜀). 스테이징 시험 계정으로 11개 통과, 10개 건너뜀, 1개 실패(home:114, 시험 계정에 수업 과목이 없어 11/29에도 같음).
 - 확인(로그인하지 않고): 운영 `/api/health` ok, 새 경로(`PUT /api/files/{id}/material-kind`, `GET /api/courses/{id}/focus`) 401, 화면 번들에 '출제 암시와 출제 예상'·'사이드바 접기'·'가로로'·'주제별 정리'·'주차 범위' 문구. 배포 뒤 요청 기록에 오류 없음.
-- 파일럿 중 배포라 파일럿 참가자마다 쓴 판이 다를 수 있다. 12/9에 파일럿 숫자를 뽑을 때 이 날짜(12/2)로 나눠 본다.
+- 인터뷰(팀원이 각자 한 명씩)는 아직 시작하지 않았다.
 
 ## 아직 확인하지 못한 것
 
