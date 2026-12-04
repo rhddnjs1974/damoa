@@ -12,6 +12,7 @@ const files = [
   'src/course/Zones.css',
   'src/components/SidebarCollapse.css',
   'src/home/StickyWeeks.css',
+  'src/notes/notes.css',
 ]
 let failed = false
 for (const file of files) {

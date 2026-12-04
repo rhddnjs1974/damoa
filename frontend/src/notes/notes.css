@@ -1,0 +1,288 @@
+/* 과목 통합 노트(12/4, src/notes/CourseNotes.tsx) */
+.course-views {
+  display: flex;
+  gap: 4px;
+  margin: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.course-views button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  padding: 6px 12px;
+  color: var(--text-muted);
+  font-size: var(--fs-3);
+}
+
+.course-views button.active {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.nt-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.nt-scopes {
+  display: flex;
+  gap: 4px;
+}
+
+.nt-scopes button {
+  border-radius: 999px;
+  font-size: var(--fs-2);
+}
+
+.nt-scopes button.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-strong);
+}
+
+.nt-scope-weeks {
+  color: var(--text-muted);
+}
+
+.nt-spacer {
+  flex: 1;
+}
+
+.nt-meta {
+  font-size: var(--fs-2);
+}
+
+.nt-range-edit {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-2);
+}
+
+.nt-range-edit input {
+  width: 4.5em;
+  margin-right: 2px;
+}
+
+.nt-empty {
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.nt-body {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  gap: 20px;
+  margin-top: 12px;
+}
+
+.nt-toc {
+  position: sticky;
+  top: 12px;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-2);
+}
+
+.nt-toc-head {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.nt-toc a {
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.nt-toc a:hover {
+  color: var(--accent);
+}
+
+.nt-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 10px;
+  font-size: var(--fs-1);
+  color: var(--text-muted);
+}
+
+.nt-legend span {
+  padding-left: 8px;
+  border-left: 3px solid var(--border);
+}
+
+.nt-legend .nt-legend-rec {
+  border-left-color: var(--warn);
+}
+
+.nt-legend .nt-legend-note {
+  border-left-color: var(--ok);
+}
+
+.nt-section {
+  margin-bottom: 20px;
+  scroll-margin-top: 72px;
+}
+
+.nt-section h3 {
+  margin: 0 0 6px;
+  font-size: var(--fs-4);
+}
+
+.nt-target h3 {
+  color: var(--accent-strong);
+}
+
+.nt-sec-weeks {
+  font-size: var(--fs-2);
+  font-weight: 400;
+}
+
+.nt-block {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-left: 3px solid transparent;
+}
+
+.nt-block.nt-rec {
+  border-left-color: var(--warn);
+}
+
+.nt-block.nt-note {
+  border-left-color: var(--ok);
+  background: var(--surface);
+}
+
+.nt-block.nt-mine {
+  border-left-color: var(--accent-line);
+}
+
+.nt-text {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.7;
+}
+
+.nt-badges {
+  margin-bottom: 4px;
+}
+
+.nt-tag {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 1px 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-1);
+}
+
+.nt-tag-rec {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.nt-tag-note {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.nt-tag-none {
+  background: var(--error-soft);
+  color: var(--error);
+}
+
+.nt-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.nt-chip {
+  display: inline-block;
+  max-width: 100%;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: var(--fs-1);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+a.nt-chip:hover {
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+
+.nt-chip-file {
+  color: var(--text-muted);
+}
+
+.nt-chip-mine {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+button.nt-chip-ref {
+  cursor: pointer;
+  color: var(--accent-strong);
+}
+
+.nt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.nt-block-actions {
+  font-size: var(--fs-1);
+}
+
+.nt-edit textarea {
+  width: 100%;
+  font: inherit;
+  line-height: 1.6;
+}
+
+.nt-add {
+  margin-left: 12px;
+}
+
+@media (max-width: 720px) {
+  .nt-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nt-toc {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+
+  .nt-legend {
+    display: none;
+  }
+
+  .nt-chip-file {
+    display: none;
+  }
+}

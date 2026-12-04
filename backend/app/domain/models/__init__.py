@@ -136,3 +136,6 @@ from app.domain.models.enums import CollectionType, CourseKind, MaterialKind, Pr
 __all__ += ["CollectionType", "CourseKind", "ProjectScope"]
 # 12/2 자료 종류와 모음에도 넣기
 __all__ += ["MaterialKind", "CollectionFile"]
+from app.domain.models.notes import CourseNote, NoteBlock, NoteSection  # noqa: E402  (12/4 통합 노트)
+
+__all__ += ["CourseNote", "NoteSection", "NoteBlock"]

@@ -64,6 +64,7 @@ import FocusZone from '../course/FocusZone.tsx'
 import { CollectionLinkedFiles, CollectionRelated } from '../course/CollectionRelated.tsx'
 import { groupSimilar } from '../course/similarGroups.ts'
 import '../course/Zones.css'
+import CourseNotes from '../notes/CourseNotes.tsx' // 12/4 통합 노트(과목 첫 화면)
 
 const STATE_LABEL: Record<string, string> = {
   SUBMITTED: '제출 완료',
@@ -1398,6 +1399,8 @@ function CourseView({ courseId }: { courseId: string }) {
   if (c.kind === 'COLLECTION') return <CollectionCourseView c={c} onOpen={open} selected={selected} onClose={close} />
 
   const sel = weekSel(c, params.get('week'))
+  // 예전 주소(?week=, ?tab=artifacts)로 들어오면 자료 탭을 연다
+  const view: 'note' | 'files' = params.get('view') === 'files' || params.has('week') || rawTab === 'artifacts' ? 'files' : 'note'
   const age = c.is_past && c.term_year !== null && c.current_term_year !== null ? c.current_term_year - c.term_year : null
   const fallback: Tool | null = rawTab === 'artifacts' && ai ? 'artifacts' : c.is_past && !c.restricted ? 'related' : null
   const shownTool: Tool | null = tool === 'none' ? null : (tool ?? fallback)
@@ -1442,6 +1445,30 @@ function CourseView({ courseId }: { courseId: string }) {
               </p>
             )}
 
+            {/* 12/4 교수님 면담·최재원 선택: 첫 화면은 통합 노트, 세 열 칸반은 '자료' 탭 */}
+            <div className="course-views" role="tablist" aria-label="과목 화면">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === 'note'}
+                className={view === 'note' ? 'active' : ''}
+                onClick={() => setParam('view', null)}
+              >
+                통합 노트
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === 'files'}
+                className={view === 'files' ? 'active' : ''}
+                onClick={() => setParam('view', 'files')}
+              >
+                자료
+              </button>
+            </div>
+            {view === 'note' && <CourseNotes courseId={c.id} />}
+            {view === 'files' && (
+              <>
             <div className="course-tools" role="group" aria-label="과목 자료 손보기">
               <PickButton target={{ courseId: c.id, week: typeof sel === 'number' ? sel : null }} label="파일 올리기" />
               {tools.map((t) => (
@@ -1471,6 +1498,8 @@ function CourseView({ courseId }: { courseId: string }) {
               setOnlyMine={setOnlyMine}
             />
             <OldVersionsShelf courseId={c.id} />
+              </>
+            )}
           </div>
           {selected && <FilePreview key={selected.id} file={selected} onClose={close} />}
         </div>
@@ -1533,7 +1562,7 @@ function LinkedFiles({ c, onOpen }: { c: CourseDetail; onOpen: Open }) {
   )
 }
 
-type ProjectTab = 'files' | 'portfolio' | 'highlights'
+type ProjectTab = 'note' | 'files' | 'portfolio' | 'highlights'
 
 function ProjectCourseView({
   c,
@@ -1546,9 +1575,10 @@ function ProjectCourseView({
   selected: FileItem | null
   onClose: () => void
 }) {
-  const [tab, setTab] = useState<ProjectTab>('files')
+  const [tab, setTab] = useState<ProjectTab>('note')
   const scope = c.project_scope ? SCOPE_LABEL[c.project_scope] : '프로젝트'
   const tabs: { key: ProjectTab; label: string }[] = [
+    { key: 'note', label: '통합 노트' }, // 12/4 프로젝트도 첫 화면은 정리본
     { key: 'files', label: `자료 ${c.unweeked_files.length}` },
     { key: 'portfolio', label: '포트폴리오 칸' },
     { key: 'highlights', label: '출제 암시' }, // 11/26 스테이징 확인에서 찾음: 프로젝트에 놓은 녹음 전사본의 카드도 보이게
@@ -1586,6 +1616,7 @@ function ProjectCourseView({
             ))}
           </div>
           <div role="tabpanel" id={`ppanel-${tab}`} aria-labelledby={`ptab-${tab}`}>
+            {tab === 'note' && <CourseNotes courseId={c.id} />}
             {tab === 'files' && (
               <>
                 <ProjectFilesShelf c={c} onOpen={onOpen} selectedId={selected?.id ?? null} />

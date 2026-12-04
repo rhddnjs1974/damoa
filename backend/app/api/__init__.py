@@ -84,3 +84,7 @@ api_router.include_router(text_export.router)
 from app.api import group_suggest  # noqa: E402
 
 api_router.include_router(group_suggest.router)
+
+from app.api import course_notes  # noqa: E402  (12/4 통합 노트)
+
+api_router.include_router(course_notes.router)

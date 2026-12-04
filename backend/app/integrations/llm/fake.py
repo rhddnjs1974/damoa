@@ -91,6 +91,34 @@ _SCRIPTED: dict[str, dict[str, Any]] = {
 }
 
 
+def _scripted_note(prompt: str) -> dict[str, Any]:
+    """12/4 통합 노트: 프롬프트의 근거 줄(E…)을 셋씩 묶어 단원 하나로, 근거마다 문단 하나(근거 앞부분을 그대로)."""
+    import json
+
+    evs: list[dict[str, Any]] = []
+    prior: list[str] = []
+    for line in prompt.splitlines():
+        if not line.startswith("{"):
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        rid = str(row.get("id") or "")
+        if rid.startswith("E"):
+            evs.append(row)
+        elif rid.startswith("M"):
+            prior.append(rid)
+    sections = []
+    for i in range(0, len(evs), 3):
+        chunk = evs[i:i + 3]
+        title = f"(시험용) {str(chunk[0].get('file') or '자료').rsplit('.', 1)[0][:14]}"
+        blocks = [{"text": f"(시험용 예시) {str(e.get('text') or '')[:160]}", "sources": [e["id"]],
+                   "see_also": prior[:1] if j == 0 else []} for j, e in enumerate(chunk)]
+        sections.append({"title": title, "blocks": blocks})
+    return {"sections": sections}
+
+
 @dataclass
 class ScriptedFakeLlmClient:
     provider: str = "fake"
@@ -102,7 +130,11 @@ class ScriptedFakeLlmClient:
         import json
 
         props = set((json_schema or {}).get("properties", {}))
-        reply = next((v for k, v in _SCRIPTED.items() if k in props), {"note": ""})
+        note_items = ((json_schema or {}).get("properties", {}).get("sections") or {}).get("items") or {}
+        if "blocks" in (note_items.get("properties") or {}):
+            reply = _scripted_note(prompt)
+        else:
+            reply = next((v for k, v in _SCRIPTED.items() if k in props), {"note": ""})
         text = json.dumps(reply, ensure_ascii=False)
         return LlmResult(text=text, input_tokens=len(prompt) // 2, output_tokens=len(text) // 2, model=self.model,
                          request_id="fake-scripted")
