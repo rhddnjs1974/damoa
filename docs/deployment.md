@@ -261,6 +261,12 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
 - 확인(로그인하지 않고): `/api/health` ok(0.68~0.80초), `GET /api/courses/{id}/notes`·`PATCH /api/note-blocks/{id}` 401, 화면 번들 `index-CVr4K90U.js`에 '통합 노트'·'AI 답 붙여넣기'·'필기로 더해짐'·'그 뒤 새 자료' 문구. 배포 뒤 요청 기록에 오류 없음.
 - 시험 계정으로 실제 쓰기 한 번: 프로젝트 과목 '자료구조 스택과 큐 스터디'(범위 안 파일 30개). 시작 0.68초, 묶음 하나 10.9초, 단원 5개·문단 8개, 모든 문단에 출처, '녹음에서 강조' 3개와 '필기로 더해짐' 1개가 붙음.
 
+## 12/4 밤 운영 배포(과목 통합 노트)
+
+최재원 요청 '운영에 올려'로 스테이징과 같은 커밋(4901fba, 기능은 7be7bd5)을 운영에 올렸다(배포 `damoa-fvisip8y8`, dpl_9v8gHCcTtsPUmXVpgXY4oFrKguh4). 바로 전 운영 배포는 12/2 오후의 `damoa-6bfa0cvkj`(되돌릴 때 그 배포를 다시 운영으로. 단 마이그레이션은 되돌려지지 않는다).
+- 운영 DB 마이그레이션 `c2d3e4f5a6b7`(course_notes, note_sections, note_blocks). 서버가 뜨며 올렸다. 마이그레이션이 실패하면 서버가 뜨지 않는데 `/api/health`가 db ok로 답했다. 새 표를 실제로 읽는 것은 로그인이 필요해 확인하지 않았다(팀원이 운영에서 노트를 한 번 열어 보면 확인된다).
+- 확인(로그인하지 않고): `/api/health` ok(0.76~1.14초), `GET /api/courses/{id}/notes`·`PATCH /api/note-blocks/{id}`·`POST /api/note-sections/{id}/blocks` 401, 화면 번들 이름이 스테이징과 같음(`index-CVr4K90U.js`), 번들에 '통합 노트'·'AI 답 붙여넣기'·'필기로 더해짐'·'그 뒤 새 자료' 문구. 배포 뒤 요청 기록에 오류 없음.
+
 ## 아직 확인하지 못한 것
 
 - GitHub 자동 배포: Vercel 계정에 GitHub 로그인 연결이 없어 연결하지 못함. 지금은 `vercel deploy --prod`로 올린다
