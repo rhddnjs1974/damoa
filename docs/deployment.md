@@ -296,6 +296,16 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
   화면 번들 `index-9GBhZyLJ.js`에 '고른 부분 AI와 고치기', '문단에 반영', '새 자료를 들어갈 단원에 더하는 중', 단어장 문구.
 - 아직 못 본 것: 스테이징 시험 계정으로 실제 AI 자동 정리·더하기·대화(시험 계정 정보를 이 작업에서 찾지 못함).
 
+## 12/5 밤 운영 배포(통합 노트 자동 정리)
+
+- 최재원 요청("운영에 올려")으로 커밋 7ac052b(기능은 23bfb42)를 운영에 올렸다. 배포 damoa-9zodznit2(dpl_6xJtwGvS3KYJGPojRyk3caHVKhVB), READY.
+- 운영 DB 마이그레이션 `a9b8c7d6e5f4`. 서버 기록에 `Running upgrade c2d3e4f5a6b7 -> a9b8c7d6e5f4`, 오류 줄 없음.
+- 로그인 없이 확인: `/api/health` db ok(0.72초), `/api/notes/pending`·`/notes/auto`·`/notes/ranges`·`/note-blocks/{id}/chat` 401,
+  화면 번들 `index-9GBhZyLJ.js`가 스테이징과 같음.
+- 되돌릴 곳: 12/5 낮 배포 damoa-m8jmbs690. 단 마이그레이션은 되돌려지지 않고, 처음 연 노트는 학기 노트 하나로 옮겨진 뒤다
+  (전 코드는 수업 과목에서 중간·기말 노트만 읽어, 되돌리면 옮겨진 노트가 수업 과목 화면에 보이지 않을 것이다. 추정, 시험하지 않음).
+- 실제 AI 자동 정리는 스테이징·운영 모두 아직 보지 못했다. 팀원이 운영에서 과목을 한 번 열면 처음 정리(또는 12/4 노트 옮기기)가 일어난다.
+
 ## 아직 확인하지 못한 것
 
 - GitHub 자동 배포: Vercel 계정에 GitHub 로그인 연결이 없어 연결하지 못함. 지금은 `vercel deploy --prod`로 올린다
