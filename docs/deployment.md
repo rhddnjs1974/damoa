@@ -285,6 +285,17 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
   스테이징과 같고 '필기에서 강조', '앞 단원', '지난 학기 비슷한 자료' 문구가 들어 있음, 배포 뒤 서버 기록에 오류 없음.
 - 되돌릴 곳: 12/4 밤 배포 damoa-fvisip8y8. 운영에서 노트 화면을 실제로 여는 것은 로그인이 필요해 확인하지 못했다.
 
+## 12/5 밤 스테이징 배포(12/5 팀 회의: 버튼 없이 정리, 학기 노트 하나)
+
+- 커밋 23bfb42(`docs/course-notes.md`, 결정은 `docs/meeting-2026-12-05.md` 5절). 배포 damoa-staging-qqp7folg7. 운영에는 올리지 않았다.
+- 마이그레이션 `a9b8c7d6e5f4`(course_notes에 ranges·busy_until·last_change, note_sections에 ekeys·terms·formulas,
+  note_blocks에 edit_via). 서버 기록에 `Running upgrade c2d3e4f5a6b7 -> a9b8c7d6e5f4`, 오류 없음.
+  12/4 중간·기말 노트는 표를 지우지 않고 처음 열 때 학기 노트로 옮긴다.
+- 시험: 백엔드 1087개 통과, 화면 빌드·린트 통과. 내 PC 화면 확인은 `docs/course-notes.md` '시험'.
+- 로그인 없이 확인: `/api/health` db ok(0.69~0.87초), `/api/notes/pending`·`/notes/auto`·`/notes/ranges`·`/note-blocks/{id}/chat` 401,
+  화면 번들 `index-9GBhZyLJ.js`에 '고른 부분 AI와 고치기', '문단에 반영', '새 자료를 들어갈 단원에 더하는 중', 단어장 문구.
+- 아직 못 본 것: 스테이징 시험 계정으로 실제 AI 자동 정리·더하기·대화(시험 계정 정보를 이 작업에서 찾지 못함).
+
 ## 아직 확인하지 못한 것
 
 - GitHub 자동 배포: Vercel 계정에 GitHub 로그인 연결이 없어 연결하지 못함. 지금은 `vercel deploy --prod`로 올린다
