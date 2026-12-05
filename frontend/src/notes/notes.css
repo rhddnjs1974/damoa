@@ -129,6 +129,10 @@
   border-left-color: var(--warn);
 }
 
+.nt-legend .nt-legend-emph {
+  border-left-color: var(--course-6);
+}
+
 .nt-legend .nt-legend-note {
   border-left-color: var(--ok);
 }
@@ -152,6 +156,30 @@
   font-weight: 400;
 }
 
+/* 12/5 단원 옆 지난 학기 비슷한 자료: 노트 글과 섞이지 않게 작게 */
+.nt-earlier {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 0 0 4px;
+  font-size: var(--fs-1);
+  color: var(--text-muted);
+}
+
+.nt-earlier-head {
+  font-weight: 600;
+}
+
+.nt-earlier-item {
+  color: var(--text-muted);
+  text-decoration: underline dotted;
+}
+
+.nt-earlier-item:hover {
+  color: var(--accent);
+}
+
 .nt-block {
   margin: 8px 0;
   padding: 8px 12px;
@@ -160,6 +188,10 @@
 
 .nt-block.nt-rec {
   border-left-color: var(--warn);
+}
+
+.nt-block.nt-emph {
+  border-left-color: var(--course-6);
 }
 
 .nt-block.nt-note {
@@ -197,6 +229,11 @@
 .nt-tag-note {
   background: var(--ok-soft);
   color: var(--ok);
+}
+
+.nt-tag-emph {
+  background: color-mix(in srgb, var(--course-6) 10%, var(--surface));
+  color: var(--course-6);
 }
 
 .nt-tag-none {

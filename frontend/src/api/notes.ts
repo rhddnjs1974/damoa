@@ -17,13 +17,28 @@ export type NoteSource =
   | { kind: 'external_ai'; at: string }
 
 export type NoteBadge =
-  { kind: 'recording'; importance: 'high' | 'mid' } | { kind: 'note_only'; weeks: number[] } | { kind: 'no_source' }
+  | { kind: 'recording'; importance: 'high' | 'mid' }
+  | { kind: 'note_emphasis'; weeks: number[] }
+  | { kind: 'note_only'; weeks: number[] }
+  | { kind: 'no_source' }
 
+// scope가 지금 노트와 같으면 같은 노트의 앞 단원(12/5), 아니면(또는 없으면) 중간 노트 단원
 export type NoteRef = {
   section_id: string
   title: string
   week_from: number | null
   week_to: number | null
+  scope?: NoteScope
+}
+
+// 12/5 단원 옆에 작게 보이는 지난 학기 다른 과목의 비슷한 자료
+export type EarlierMaterial = {
+  file_id: string
+  filename: string
+  course_name: string | null
+  term_name: string
+  shared: string[]
+  from_file_id: string
 }
 
 export type NoteBlock = {
@@ -98,4 +113,8 @@ export function deleteBlock(id: string): Promise<void> {
 
 export function addBlock(sectionId: string, text: string, origin: 'pasted' | 'user'): Promise<NoteBlock> {
   return fetchJson(`/api/note-sections/${sectionId}/blocks`, send('POST', { text, origin }))
+}
+
+export function getEarlier(courseId: string, scope: NoteScope): Promise<Record<string, EarlierMaterial[]>> {
+  return fetchJson(`/api/courses/${courseId}/notes/${scope}/earlier`)
 }

@@ -1,17 +1,21 @@
 // 과목 통합 노트(12/4 김범수 교수님 면담 '단권화', 최재원 선택 docs/meeting-2026-12-04.md 8절)
 // 과목 첫 화면. 시험 범위(중간까지, 기말까지)마다 노트 하나. 단원 > 문단, 문단마다 출처와 표시(녹음에서 강조, 필기로 더해짐)
 // AI가 쓴 문단은 고칠 수 있고, 바깥 AI 답을 붙여 넣거나 직접 쓸 수 있다. 다시 쓰기는 고친·붙여 넣은 문단을 남긴다
+// 12/5 박해용 의견 반영: '필기에서 강조' 표시, 같은 노트 안 앞 단원 참고, 단원 옆에 지난 학기 다른 과목의 비슷한 자료
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { recordRelatedOpen } from '../api/enrich.ts'
 import {
   addBlock,
   deleteBlock,
   editBlock,
+  getEarlier,
   getNotes,
   setNoteRange,
   writeNote,
   type CourseNote,
+  type EarlierMaterial,
   type NoteBlock,
   type NoteScope,
   type NoteSection,
@@ -97,6 +101,10 @@ function Badges({ block }: { block: NoteBlock }) {
           <span key={i} className="nt-tag nt-tag-rec">
             녹음에서 강조 · 출제 암시 {IMPORTANCE[b.importance]}
           </span>
+        ) : b.kind === 'note_emphasis' ? (
+          <span key={i} className="nt-tag nt-tag-emph">
+            {b.weeks.length > 0 ? `${b.weeks.join('·')}주 ` : ''}필기에서 강조 · 형광펜·밑줄
+          </span>
         ) : b.kind === 'note_only' ? (
           <span key={i} className="nt-tag nt-tag-note">
             {b.weeks.length > 0 ? `${b.weeks.join('·')}주 ` : ''}필기로 더해짐 · 강의 자료에 없음
@@ -111,7 +119,17 @@ function Badges({ block }: { block: NoteBlock }) {
   )
 }
 
-function Block({ block, onRef, invalidate }: { block: NoteBlock; onRef: (sectionId: string) => void; invalidate: () => void }) {
+function Block({
+  block,
+  scope,
+  onRef,
+  invalidate,
+}: {
+  block: NoteBlock
+  scope: NoteScope
+  onRef: (sectionId: string, scope: NoteScope) => void
+  invalidate: () => void
+}) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(block.text)
   const save = useMutation({
@@ -126,8 +144,9 @@ function Block({ block, onRef, invalidate }: { block: NoteBlock; onRef: (section
     onSuccess: invalidate,
   })
   const rec = block.badges.some((b) => b.kind === 'recording')
+  const emph = block.badges.some((b) => b.kind === 'note_emphasis')
   const noteOnly = block.badges.some((b) => b.kind === 'note_only')
-  const cls = `nt-block${rec ? ' nt-rec' : noteOnly ? ' nt-note' : ''}${block.origin !== 'ai' ? ' nt-mine' : ''}`
+  const cls = `nt-block${rec ? ' nt-rec' : emph ? ' nt-emph' : noteOnly ? ' nt-note' : ''}${block.origin !== 'ai' ? ' nt-mine' : ''}`
   return (
     <div className={cls}>
       <Badges block={block} />
@@ -155,12 +174,18 @@ function Block({ block, onRef, invalidate }: { block: NoteBlock; onRef: (section
       )}
       {block.refs.length > 0 && (
         <div className="nt-sources">
-          {block.refs.map((r) => (
-            <button key={r.section_id} type="button" className="nt-chip nt-chip-ref" onClick={() => onRef(r.section_id)}>
-              중간 노트 {weeksText(r.week_from, r.week_to)} &apos;{r.title}
-              &apos; 참고
-            </button>
-          ))}
+          {block.refs.map((r) =>
+            r.scope === scope ? (
+              <button key={r.section_id} type="button" className="nt-chip nt-chip-ref" onClick={() => onRef(r.section_id, scope)}>
+                앞 단원 &apos;{r.title}&apos; 참고
+              </button>
+            ) : (
+              <button key={r.section_id} type="button" className="nt-chip nt-chip-ref" onClick={() => onRef(r.section_id, 'midterm')}>
+                중간 노트 {weeksText(r.week_from, r.week_to)} &apos;{r.title}
+                &apos; 참고
+              </button>
+            ),
+          )}
         </div>
       )}
       <Sources block={block} />
@@ -247,6 +272,26 @@ function AddBlock({ section, invalidate }: { section: NoteSection; invalidate: (
   )
 }
 
+function Earlier({ items }: { items: EarlierMaterial[] | undefined }) {
+  if (!items || items.length === 0) return null
+  return (
+    <div className="nt-earlier" aria-label="지난 학기 비슷한 자료">
+      <span className="nt-earlier-head">지난 학기 비슷한 자료</span>
+      {items.map((x) => (
+        <Link
+          key={x.file_id}
+          to={`/files/${x.file_id}`}
+          className="nt-earlier-item"
+          title={`겹친 개념: ${x.shared.join(', ')}`}
+          onClick={() => recordRelatedOpen(x.from_file_id, x.file_id)}
+        >
+          {x.course_name ?? '과목 없음'} · {x.term_name} · {x.filename}
+        </Link>
+      ))}
+    </div>
+  )
+}
+
 function RangeEditor({ courseId, note, onDone }: { courseId: string; note: CourseNote; onDone: () => void }) {
   const queryClient = useQueryClient()
   const [from, setFrom] = useState(String(note.week_from ?? 1))
@@ -283,6 +328,12 @@ function RangeEditor({ courseId, note, onDone }: { courseId: string; note: Cours
   )
 }
 
+// 처음 고르는 범위: 가장 최근에 쓴 노트, 없으면 첫 범위
+function pickCurrent(notes: CourseNote[], scope: NoteScope | null): CourseNote | undefined {
+  const latest = [...notes].filter((n) => n.written_at).sort((a, b) => (b.written_at ?? '').localeCompare(a.written_at ?? ''))[0]
+  return notes.find((n) => n.scope === scope) ?? latest ?? notes[0]
+}
+
 export default function CourseNotes({ courseId }: { courseId: string }) {
   const queryClient = useQueryClient()
   const q = useQuery({
@@ -293,6 +344,14 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
   const [editRange, setEditRange] = useState(false)
   const [progress, setProgress] = useState<CourseNote | null>(null)
   const [target, setTarget] = useState<string | null>(null)
+  const picked = q.data ? pickCurrent(q.data.notes, scope) : undefined
+  const earlier = useQuery({
+    queryKey: ['course-notes', courseId, 'earlier', picked?.scope, picked?.written_at],
+    queryFn: () => getEarlier(courseId, picked?.scope ?? 'midterm'),
+    enabled: !!picked && picked.sections.length > 0,
+    retry: false,
+    staleTime: 60_000,
+  })
   const invalidate = () =>
     void queryClient.invalidateQueries({
       queryKey: ['course-notes', courseId],
@@ -313,15 +372,12 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
   if (q.isPending) return <p className="placeholder">통합 노트를 불러오는 중…</p>
   if (q.error || !q.data) return <p className="status status-error">통합 노트를 불러오지 못했습니다. {q.error?.message}</p>
   const notes = q.data.notes
-  // 처음 고르는 범위: 가장 최근에 쓴 노트, 없으면 첫 범위
-  const latest = [...notes].filter((n) => n.written_at).sort((a, b) => (b.written_at ?? '').localeCompare(a.written_at ?? ''))[0]
-  const current = notes.find((n) => n.scope === scope) ?? latest ?? notes[0]
+  const current = pickCurrent(notes, scope)
   if (!current) return null
   const busy = write.isPending
   const shown = busy && progress?.scope === current.scope ? progress : current
-  const midterm = notes.find((n) => n.scope === 'midterm')
-  const onRef = (sectionId: string) => {
-    if (midterm) setScope('midterm')
+  const onRef = (sectionId: string, to: NoteScope) => {
+    if (notes.some((n) => n.scope === to)) setScope(to)
     setTarget(sectionId)
   }
   const blocks = current.sections.reduce((n, s) => n + s.blocks.length, 0)
@@ -428,6 +484,7 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
             ))}
             <div className="nt-legend">
               <span className="nt-legend-rec">녹음에서 강조</span>
+              <span className="nt-legend-emph">필기에서 강조</span>
               <span className="nt-legend-note">필기로 더해짐</span>
             </div>
           </nav>
@@ -438,8 +495,9 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
                   {s.title}{' '}
                   {s.week_from !== null && <span className="muted nt-sec-weeks">{weeksText(s.week_from, s.week_to)}</span>}
                 </h3>
+                <Earlier items={earlier.data?.[s.id]} />
                 {s.blocks.map((b) => (
-                  <Block key={`${b.id}-${b.text.length}`} block={b} onRef={onRef} invalidate={invalidate} />
+                  <Block key={`${b.id}-${b.text.length}`} block={b} scope={current.scope} onRef={onRef} invalidate={invalidate} />
                 ))}
                 <AddBlock section={s} invalidate={invalidate} />
               </section>

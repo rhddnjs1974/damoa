@@ -4,6 +4,7 @@ GET    /api/courses/{course_id}/notes                     노트 범위들과 �
 PUT    /api/courses/{course_id}/notes/{scope}/range       {week_from, week_to} 시험 범위(주차) 고치기
 POST   /api/courses/{course_id}/notes/{scope}/write       쓰기·다시 쓰기 시작(근거 모으기, AI 부르지 않음)
 POST   /api/courses/{course_id}/notes/{scope}/step        묶음 하나 쓰기(화면이 다 될 때까지 다시 부름)
+GET    /api/courses/{course_id}/notes/{scope}/earlier     단원마다 지난 학기 다른 과목의 비슷한 자료(12/5)
 PATCH  /api/note-blocks/{block_id}                        {text} 문단 고치기
 DELETE /api/note-blocks/{block_id}                        문단 지우기
 POST   /api/note-sections/{section_id}/blocks             {text, origin: pasted|user} 바깥 AI 답 붙여넣기·직접 쓰기
@@ -106,7 +107,7 @@ def _out(session: Session, user: User, course: Course, note: CourseNote) -> Note
         steps_total=note.steps_total, files_in_range=st.files_in_range, stale=st.stale, undated=st.undated,
         sections=[SectionOut(id=s.id, title=s.title, week_from=s.week_from, week_to=s.week_to,
                              blocks=[BlockOut(id=b.id, text=b.text, origin=b.origin, edited=b.edited, sources=b.sources or [],
-                                              badges=b.badges or [], refs=b.refs or []) for b in blocks])
+                                              badges=svc.shown_badges(b), refs=b.refs or []) for b in blocks])
                   for s, blocks in st.sections],
     )
 
@@ -177,6 +178,25 @@ def write_step(course_id: uuid.UUID, scope: str, session: Session = Depends(get_
     return _out(session, user, course, note)
 
 
+class EarlierOut(BaseModel):
+    file_id: uuid.UUID
+    filename: str
+    course_name: str | None
+    term_name: str
+    shared: list[str]
+    from_file_id: uuid.UUID
+
+
+@router.get("/courses/{course_id}/notes/{scope}/earlier", response_model=dict[str, list[EarlierOut]])
+def earlier(course_id: uuid.UUID, scope: str, session: Session = Depends(get_session),
+            user: User = Depends(get_current_user)) -> dict[str, list[EarlierOut]]:
+    """단원 id마다 지난 학기 다른 과목의 비슷한 자료(노트 글에는 넣지 않고 화면에서 단원 옆에 작게 보임)."""
+    course = _course(session, user, course_id)
+    note = _note(session, user, course, scope)
+    st = svc.state(session, user, course, note)
+    return {k: [EarlierOut(**x) for x in v] for k, v in svc.earlier_materials(session, user, course, st).items()}
+
+
 def _own_block(session: Session, user: User, block_id: uuid.UUID) -> NoteBlock:
     block = session.get(NoteBlock, block_id)
     sec = session.get(NoteSection, block.section_id) if block else None
@@ -196,7 +216,7 @@ def edit_block(block_id: uuid.UUID, body: BlockIn, session: Session = Depends(ge
         raise _raise(exc) from None
     _log(session, user, "notes.block_edited", {"origin": block.origin})
     return BlockOut(id=block.id, text=block.text, origin=block.origin, edited=block.edited, sources=block.sources or [],
-                    badges=block.badges or [], refs=block.refs or [])
+                    badges=svc.shown_badges(block), refs=block.refs or [])
 
 
 @router.delete("/note-blocks/{block_id}", status_code=204)
@@ -220,4 +240,4 @@ def add_block(section_id: uuid.UUID, body: NewBlockIn, session: Session = Depend
         raise _raise(exc) from None
     _log(session, user, "notes.block_added", {"origin": body.origin})
     return BlockOut(id=block.id, text=block.text, origin=block.origin, edited=block.edited, sources=block.sources or [],
-                    badges=block.badges or [], refs=block.refs or [])
+                    badges=svc.shown_badges(block), refs=block.refs or [])

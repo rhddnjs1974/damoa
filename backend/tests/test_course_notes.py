@@ -1,8 +1,8 @@
 """과목 통합 노트(12/4, docs/course-notes.md). 합성 데이터와 가짜 LLM만.
 
-근거 문단 번호·종류·쪽·녹음 시각, 인용 검사(없는 번호 버림, 근거 없음 표시), 녹음 강조·필기로 더해짐 표시, 범위와 주차 미정,
-새 자료 수, 묶음 나눠 쓰기와 같은 이름 단원 합치기, 다시 쓰기에서 고친·붙여 넣은 문단 남기기, 기말 노트의 중간 노트 참고,
-AI 꺼짐, 남의 과목·문단 404.
+근거 문단 번호·종류·쪽·녹음 시각, 인용 검사(없는 번호 버림, 근거 없음 표시), 녹음 강조·필기에서 강조·필기로 더해짐 표시,
+범위와 주차 미정, 새 자료 수, 묶음 나눠 쓰기와 같은 이름 단원 합치기, 다시 쓰기에서 고친·붙여 넣은 문단 남기기,
+기말 노트의 중간 노트 참고, 같은 노트 안 앞 단원 참고(12/5), 지난 학기 비슷한 자료(12/5), AI 꺼짐, 남의 과목·문단 404.
 """
 
 from __future__ import annotations
@@ -161,12 +161,13 @@ def test_write_checks_citations_and_sets_badges(api: TestClient, session: Sessio
     b0, b1, b2 = sec["blocks"]
     assert {s["kind"] for s in b0["sources"]} == {"lecture", "recording"}
     assert {"kind": "recording", "importance": "high"} in b0["badges"]
-    assert b1["badges"] == [{"kind": "note_only", "weeks": [4]}]
+    assert b1["badges"] == [{"kind": "note_emphasis", "weeks": [4]}, {"kind": "note_only", "weeks": [4]}]
     assert b1["sources"][0]["page"] == 1 and b1["sources"][0]["emphasis"] is True
     assert b2["sources"] == [] and b2["badges"] == [{"kind": "no_source"}]
     # 지시문에는 근거 번호와 종류가 들어가고, 범위 밖 자료는 들어가지 않는다
     prompt = llm.calls[0]["prompt"]
     assert '"id": "E3"' in prompt and "녹음 출제 암시" in prompt and "캐시는 지역성" not in prompt
+    assert '"emphasis": "있음"' in prompt  # 12/5 필기 강조 근거는 표시해 넘긴다
     assert session.scalar(sa.select(sa.func.count()).select_from(AiUsageLog).where(AiUsageLog.feature == "enrich.note")) == 1
 
 
@@ -231,7 +232,8 @@ def test_final_note_refers_to_midterm_sections(api: TestClient, session: Session
     _use(llm)
     final = _write(api, course, "final")
     [block] = final["sections"][0]["blocks"]
-    assert block["refs"] == [{"section_id": mid["sections"][0]["id"], "title": "파이프라인", "week_from": 3, "week_to": 4}]
+    assert block["refs"] == [{"section_id": mid["sections"][0]["id"], "title": "파이프라인", "week_from": 3, "week_to": 4,
+                              "scope": "midterm"}]
     assert '"id": "M1"' in llm.calls[0]["prompt"] and "강의안 11주.pdf" in llm.calls[0]["prompt"]
     assert block["sources"][0]["week"] == 11
 
@@ -289,3 +291,73 @@ def test_scripted_fake_writes_note_from_prompt_evidence(api: TestClient, course:
     assert note["status"] == "done" and note["sections"]
     blocks = [b for s in note["sections"] for b in s["blocks"]]
     assert blocks and all(b["sources"] and b["text"].startswith("(시험용 예시)") for b in blocks)
+    if len(note["sections"]) > 1:
+        assert note["sections"][1]["blocks"][0]["refs"][0]["section_id"] == note["sections"][0]["id"]
+
+
+def test_same_note_refers_to_earlier_section_and_survives_rewrite(api: TestClient, session: Session, course: Course,
+                                                                   materials: dict[str, File]) -> None:
+    """12/5: 뒤 단원 문단이 앞 단원을 가리킨다. 자기 단원·없는 단원·뒤 단원 이름은 버린다. 남긴 문단의 참고는 새 단원으로 옮긴다."""
+    reply = {"sections": [
+        {"title": "파이프라인", "blocks": [{"text": "다섯 단계로 겹쳐 실행한다.", "sources": ["E1"], "see_also": [],
+                                         "builds_on": ["클럭"]}]},
+        {"title": "클럭", "blocks": [{"text": "가장 긴 단계가 클럭 주기를 정한다.", "sources": ["E3"], "see_also": [],
+                                    "builds_on": ["파이 프라인", "클럭", "없는 단원"]}]},
+    ]}
+    llm = Replies(reply)
+    _use(llm)
+    note = _write(api, course)
+    first, second = note["sections"]
+    assert first["blocks"][0]["refs"] == []  # 뒤 단원은 가리키지 않는다
+    assert second["blocks"][0]["refs"] == [{"section_id": first["id"], "title": "파이프라인", "week_from": 3, "week_to": 3,
+                                            "scope": "midterm"}]
+    assert "builds_on" in llm.calls[0]["prompt"]
+    assert api.patch(f"/api/note-blocks/{second['blocks'][0]['id']}", json={"text": "내가 고친 클럭 문단"}).status_code == 200
+    _use(Replies(reply))
+    again = _write(api, course)
+    new_first, new_second = again["sections"]
+    assert new_first["id"] != first["id"]
+    kept = next(b for b in new_second["blocks"] if b["text"] == "내가 고친 클럭 문단")
+    assert [r["section_id"] for r in kept["refs"]] == [new_first["id"]]
+
+
+def test_emphasis_badge_shown_for_notes_written_before(api: TestClient, session: Session, course: Course,
+                                                       materials: dict[str, File]) -> None:
+    """12/5 전에 쓴 노트(저장된 표시에 '필기에서 강조'가 없음)도 출처의 강조로 표시가 보인다."""
+    _use(Replies(REPLY))
+    _write(api, course)
+    for b in session.scalars(sa.select(svc.NoteBlock)).all():
+        b.badges = [x for x in b.badges or [] if x.get("kind") != "note_emphasis"]
+    session.commit()
+    b1 = _get(api, course)["notes"][0]["sections"][0]["blocks"][1]
+    assert b1["badges"] == [{"kind": "note_emphasis", "weeks": [4]}, {"kind": "note_only", "weeks": [4]}]
+
+
+def test_earlier_materials_from_past_term_other_course(api: TestClient, session: Session, user: User, course: Course,
+                                                       materials: dict[str, File]) -> None:
+    """12/5: 단원 글에 나오는 개념이 겹치는 앞선 학기 다른 과목 자료만, 단원 옆에 보일 목록으로."""
+    past_term = Term(user_id=user.id, source=Source.CANVAS, external_id="t-past", name="2025년 2학기", year=2025,
+                     season=Season.FALL, sort_key=20253)
+    later_term = Term(user_id=user.id, source=Source.CANVAS, external_id="t-later", name="2027년 1학기", year=2027,
+                      season=Season.SPRING, sort_key=20271)
+    session.add_all([past_term, later_term])
+    session.flush()
+    past = Course(user_id=user.id, term_id=past_term.id, source=Source.CANVAS, external_id="cp", name="논리회로")
+    later = Course(user_id=user.id, term_id=later_term.id, source=Source.CANVAS, external_id="cl", name="운영체제")
+    session.add_all([past, later])
+    session.commit()
+    body = "파이프라인 명령어 단계 클럭 파이프라인 명령어 단계 클럭"
+    old = _file(session, user, past, "논리회로 파이프라인.pdf", week=10, text=body, day=5)
+    _file(session, user, later, "운영체제 파이프라인.pdf", week=2, text=body, day=6)
+    reply = {"sections": [{"title": "파이프라인", "blocks": [
+        {"text": "파이프라인은 명령어를 다섯 단계로 나눠 겹쳐 실행한다.", "sources": ["E1"], "see_also": [], "builds_on": []}]}]}
+    _use(Replies(reply))
+    note = _write(api, course)
+    r = api.get(f"/api/courses/{course.id}/notes/midterm/earlier")
+    assert r.status_code == 200, r.text
+    got = r.json()
+    sec_id = note["sections"][0]["id"]
+    assert list(got) == [sec_id]
+    [item] = got[sec_id]
+    assert item["file_id"] == str(old.id) and item["course_name"] == "논리회로" and item["term_name"] == "2025년 2학기"
+    assert item["shared"] and item["from_file_id"] == str(materials["lec"].id)

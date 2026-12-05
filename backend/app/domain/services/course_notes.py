@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import uuid
 from collections.abc import Sequence
@@ -35,6 +36,7 @@ from app.domain.models import (
     MaterialKind,
     NoteBlock,
     NoteSection,
+    Term,
     User,
     utcnow,
 )
@@ -302,8 +304,9 @@ _SCHEMA: dict[str, Any] = {
                                 "text": {"type": "string"},
                                 "sources": {"type": "array", "items": {"type": "string"}},
                                 "see_also": {"type": "array", "items": {"type": "string"}},
+                                "builds_on": {"type": "array", "items": {"type": "string"}},
                             },
-                            "required": ["text", "sources", "see_also"],
+                            "required": ["text", "sources", "see_also", "builds_on"],
                             "additionalProperties": False,
                         },
                     },
@@ -326,6 +329,8 @@ def _ev_line(e: Evidence) -> str:
         row["time"] = e.time
     if e.importance:
         row["importance"] = IMPORTANCE.get(e.importance, e.importance)
+    if e.emphasis:
+        row["emphasis"] = "있음"
     row["text"] = e.text
     return json.dumps(row, ensure_ascii=False)
 
@@ -342,8 +347,11 @@ def _prompt(note: CourseNote, course_name: str, evs: Sequence[Evidence], earlier
         "- kind가 '녹음 출제 암시'이고 중요도가 높음·중간인 근거는 반드시 다루고 그 id를 인용합니다.",
         "- kind가 '필기'인 근거에만 있는 내용(강의 자료에 없는 것)도 빠뜨리지 않습니다. 학생이 수업 중에 더 적은 내용입니다.",
         "- ⟦손글씨: …⟧는 손으로 쓴 글, ⟦강조: …⟧는 형광펜·밑줄 등으로 강조한 곳입니다. 노트 본문에는 이 표시를 쓰지 않습니다.",
+        "- emphasis가 '있음'인 근거(학생이 필기에 강조 표시한 곳)는 빠뜨리지 않고 다루고 그 id를 인용합니다.",
         "- 과제 자료는 개념 이해에 도움이 될 때만 씁니다. 수업 안내, 출석, 인사 같은 내용은 뺍니다.",
         "- see_also는 아래 '앞 범위 노트 단원'과 이어지는 내용일 때 그 id(M…)를 적고, 없으면 빈 목록입니다.",
+        "- builds_on은 이 노트에서 앞에 나온 단원(앞 묶음에서 쓴 단원 포함)에서 설명한 개념을 이어 쓰는 문단일 때 그 단원 이름을 "
+        "그대로 적고, 없으면 빈 목록입니다. 앞 단원에서 이미 설명한 개념은 길게 되풀이하지 않습니다. 자기 단원 이름은 적지 않습니다.",
     ]
     if earlier_titles:
         lines.append("- 앞 묶음에서 이미 쓴 단원 이름(같은 주제면 같은 이름을 씁니다): " + ", ".join(earlier_titles[:60]))
@@ -439,6 +447,9 @@ def step(session: Session, user: User, course: Course, note: CourseNote, client:
             if not isinstance(s, dict):
                 continue
             title = " ".join(str(s.get("title") or "").split())[:60] or "기타"
+            key = _key(title)
+            # 12/5 같은 노트 안 앞 단원 참고: 이 단원보다 앞에 생긴 단원 이름만 받는다(자기 단원 제외)
+            before = {_key(x["title"]): x["title"] for x in sections if _key(x["title"]) != key}
             blocks = []
             for b in s.get("blocks") or []:
                 if not isinstance(b, dict):
@@ -448,11 +459,12 @@ def step(session: Session, user: User, course: Course, note: CourseNote, client:
                     continue
                 cites = [c for c in dict.fromkeys(str(x).strip() for x in b.get("sources") or []) if c in allowed]
                 see = [prior_ids[str(x).strip()] for x in b.get("see_also") or [] if str(x).strip() in prior_ids]
-                blocks.append({"text": text, "sources": cites,
-                               "refs": [{k: p[k] for k in ("section_id", "title", "week_from", "week_to")} for p in see]})
+                prev = [before[k] for k in dict.fromkeys(_key(str(x)) for x in b.get("builds_on") or []) if k in before][:3]
+                blocks.append({"text": text, "sources": cites, "prev": prev,
+                               "refs": [{**{k: p[k] for k in ("section_id", "title", "week_from", "week_to")},
+                                         "scope": "midterm"} for p in see]})
             if not blocks:
                 continue
-            key = _key(title)
             match = next((x for x in sections if _key(x["title"]) == key), None)
             if match is None and len(sections) < MAX_SECTIONS:
                 sections.append({"title": title, "blocks": blocks})
@@ -481,12 +493,36 @@ def _key(title: str) -> str:
     return "".join(title.split()).casefold()
 
 
+def _same_ref(sec: NoteSection, scope: str) -> dict[str, Any]:
+    return {"section_id": str(sec.id), "title": sec.title, "week_from": sec.week_from, "week_to": sec.week_to, "scope": scope}
+
+
+def emphasis_badges(sources: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """12/5 '필기에서 강조': 필기 인식이 형광펜·밑줄 등을 ⟦강조⟧로 표시한 근거를 인용한 문단(서버가 근거로 정함)."""
+    marked = [s for s in sources if s.get("emphasis")]
+    if not marked:
+        return []
+    return [{"kind": "note_emphasis", "weeks": sorted({s["week"] for s in marked if s.get("week") is not None})}]
+
+
+def shown_badges(block: NoteBlock) -> list[dict[str, Any]]:
+    """저장된 표시에 '필기에서 강조'가 없으면 출처로 더한다(12/5 전에 쓴 노트도 다시 쓰지 않고 보이게)."""
+    badges = list(block.badges or [])
+    if block.origin == "ai" and not any(b.get("kind") == "note_emphasis" for b in badges):
+        extra = emphasis_badges(block.sources or [])
+        if extra:
+            at = 1 if badges and badges[0].get("kind") == "recording" else 0
+            badges[at:at] = extra
+    return badges
+
+
 def badges_for(sources: Sequence[dict[str, Any]], *, range_has_lecture: bool) -> list[dict[str, Any]]:
     kinds = {s.get("kind") for s in sources}
     out: list[dict[str, Any]] = []
     rec = [s.get("importance") for s in sources if s.get("kind") == "recording" and s.get("importance") in ("high", "mid")]
     if rec:
         out.append({"kind": "recording", "importance": "high" if "high" in rec else "mid"})
+    out += emphasis_badges(sources)
     if "note" in kinds and not kinds & {"lecture", "recording"} and range_has_lecture:
         weeks = sorted({s["week"] for s in sources if s.get("kind") == "note" and s.get("week") is not None})
         out.append({"kind": "note_only", "weeks": weeks})
@@ -520,9 +556,11 @@ def _finish(session: Session, note: CourseNote, evidence: dict[str, Evidence]) -
         for i, b in enumerate(s["blocks"]):
             sources = [evidence[c].source() for c in b["sources"] if c in evidence]
             weeks += [x["week"] for x in sources if x.get("week") is not None]
+            same = [_same_ref(new_sections[_key(t)], note.scope) for t in b.get("prev") or []
+                    if _key(t) in new_sections and new_sections[_key(t)].id != sec.id]
             session.add(NoteBlock(section_id=sec.id, position=i, text=b["text"], origin="ai", edited=False,
                                   sources=sources, badges=badges_for(sources, range_has_lecture=range_has_lecture),
-                                  refs=b.get("refs") or []))
+                                  refs=[*(b.get("refs") or []), *same]))
         counts[sec.id] = len(s["blocks"])
         if weeks:
             sec.week_from, sec.week_to = min(weeks), max(weeks)
@@ -534,6 +572,14 @@ def _finish(session: Session, note: CourseNote, evidence: dict[str, Evidence]) -
             session.flush()
             new_sections[_key(title)] = sec
             counts[sec.id] = 0
+        # 남긴 문단의 같은 노트 참고는 옛 단원을 가리키므로 같은 이름의 새 단원으로 옮긴다(없으면 뺀다)
+        if any(r.get("scope") == note.scope for r in b.refs or []):
+            moved = [r for r in b.refs or [] if r.get("scope") != note.scope]
+            for r in b.refs or []:
+                target = new_sections.get(_key(str(r.get("title") or ""))) if r.get("scope") == note.scope else None
+                if target is not None and target.id != sec.id:
+                    moved.append(_same_ref(target, note.scope))
+            b.refs = moved
         b.section_id = sec.id
         b.position = counts[sec.id]
         counts[sec.id] += 1
@@ -611,3 +657,63 @@ def state(session: Session, user: User, course: Course, note: CourseNote) -> Not
             blocks[b.section_id].append(b)
     return NoteState(note=note, sections=[(s, blocks[s.id]) for s in secs], files_in_range=len(current), stale=stale,
                      undated=undated)
+
+
+# --- 지난 학기 비슷한 자료(12/5 박해용 의견: 노트에는 넣지 않고 단원 옆에 작게) ------------------------------------------
+
+EARLIER_PER_SECTION = 2
+
+
+def earlier_materials(session: Session, user: User, course: Course, st: NoteState) -> dict[str, list[dict[str, Any]]]:
+    """단원마다, 앞선 학기 다른 과목 자료 가운데 그 단원과 개념이 겹치는 것(파일 연관 자료와 같은 개념 뽑기, 비용 없음).
+
+    단원의 개념 = 단원 문단이 인용한 파일의 핵심 개념 가운데 단원 글에 실제로 나오는 것. 한 파일은 노트 전체에서 한 번만 보인다.
+    """
+    from app.domain.services.enrich import GENERIC_CONCEPTS, _corpus, ensure_concepts
+
+    term = session.get(Term, course.term_id) if course.term_id else None
+    if term is None or not st.sections:
+        return {}
+    concepts, concept_df, _ = ensure_concepts(session, user.id)
+    n = max(1, len(concepts))
+    terms = {t.id: t for t in session.scalars(sa.select(Term).where(Term.user_id == user.id)).all()}
+    names = {c.id: c.name for c in session.scalars(sa.select(Course).where(Course.user_id == user.id)).all()}
+    past = [f for f, _ in _corpus(session, user.id)
+            if f.course_id is not None and f.course_id != course.id and f.term_id in terms
+            and terms[f.term_id].sort_key < term.sort_key and concepts.get(f.id)]
+    if not past:
+        return {}
+    shown: set[uuid.UUID] = set()
+    out: dict[str, list[dict[str, Any]]] = {}
+    for sec, blocks in st.sections:
+        text = " ".join([sec.title, *(b.text for b in blocks)]).casefold()
+        cited: list[uuid.UUID] = []
+        for b in blocks:
+            for src in b.sources or []:
+                try:
+                    fid = uuid.UUID(str(src.get("file_id")))
+                except ValueError:
+                    continue
+                if fid not in cited:
+                    cited.append(fid)
+        mine = {c for fid in cited for c in concepts.get(fid, []) if c not in GENERIC_CONCEPTS and c.casefold() in text}
+        if not mine:
+            continue
+        scored = []
+        for f in past:
+            if f.id in shown:
+                continue
+            shared = sorted(mine & set(concepts[f.id]), key=lambda c: concept_df.get(c, 0))
+            if not shared or (len(shared) < 2 and concept_df.get(shared[0], 0) > 3):
+                continue  # 흔한 개념 하나만 겹치면 연관이라 하기 어렵다(파일 연관 자료와 같은 규칙)
+            score = sum(math.log((1 + n) / (1 + concept_df.get(c, 0))) + 1.0 for c in shared)
+            scored.append((score, f, shared))
+        scored.sort(key=lambda x: (-x[0], x[1].filename))
+        picks = []
+        for _, f, shared in scored[:EARLIER_PER_SECTION]:
+            shown.add(f.id)
+            picks.append({"file_id": str(f.id), "filename": f.filename, "course_name": names.get(f.course_id),
+                          "term_name": terms[f.term_id].name, "shared": shared[:3], "from_file_id": str(cited[0])})
+        if picks:
+            out[str(sec.id)] = picks
+    return out

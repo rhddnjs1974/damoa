@@ -113,8 +113,11 @@ def _scripted_note(prompt: str) -> dict[str, Any]:
     for i in range(0, len(evs), 3):
         chunk = evs[i:i + 3]
         title = f"(시험용) {str(chunk[0].get('file') or '자료').rsplit('.', 1)[0][:14]}"
+        # 12/5 같은 노트 안 앞 단원 참고: 둘째 단원부터 첫 문단이 첫 단원을 가리킨다
+        first = sections[0]["title"] if sections else None
         blocks = [{"text": f"(시험용 예시) {str(e.get('text') or '')[:160]}", "sources": [e["id"]],
-                   "see_also": prior[:1] if j == 0 else []} for j, e in enumerate(chunk)]
+                   "see_also": prior[:1] if j == 0 else [], "builds_on": [first] if j == 0 and first else []}
+                  for j, e in enumerate(chunk)]
         sections.append({"title": title, "blocks": blocks})
     return {"sections": sections}
 

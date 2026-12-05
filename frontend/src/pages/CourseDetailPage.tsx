@@ -1575,12 +1575,13 @@ function ProjectCourseView({
   selected: FileItem | null
   onClose: () => void
 }) {
-  const [tab, setTab] = useState<ProjectTab>('note')
+  // 12/5 박해용 의견: 프로젝트·수상·자격증은 분류가 주 기능이라 첫 화면은 자료. 통합 노트 탭은 뒤에 남긴다
+  const [tab, setTab] = useState<ProjectTab>('files')
   const scope = c.project_scope ? SCOPE_LABEL[c.project_scope] : '프로젝트'
   const tabs: { key: ProjectTab; label: string }[] = [
-    { key: 'note', label: '통합 노트' }, // 12/4 프로젝트도 첫 화면은 정리본
     { key: 'files', label: `자료 ${c.unweeked_files.length}` },
     { key: 'portfolio', label: '포트폴리오 칸' },
+    { key: 'note', label: '통합 노트' },
     { key: 'highlights', label: '출제 암시' }, // 11/26 스테이징 확인에서 찾음: 프로젝트에 놓은 녹음 전사본의 카드도 보이게
   ]
   return (
