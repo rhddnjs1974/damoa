@@ -40,6 +40,7 @@ import { privacyRequired } from './api/client.ts'
 import { FeedbackButton } from './components/FeedbackButton.tsx' // 11/20 6번 묶음 의견 보내기
 import SearchTaskPage from './pages/SearchTaskPage.tsx' // 11/20 파일럿 탐색 실험(6번 묶음 후보 4)
 import SearchTaskBanner from './components/SearchTaskBanner.tsx'
+import NotesAutoUpdater from './notes/NotesAutoUpdater.tsx' // 12/5 통합 노트 자동 정리
 import Icon, { type IconName } from './components/Icon.tsx' // 11/20 7번 묶음: 직접 그린 아이콘(docs/icons.md)
 // 11/26 파일 처리 단계(docs/enrich.md): 파일 화면, 필기 인식 이어 하기, 녹음 받아 적기 진행
 import FilePage from './pages/FilePage.tsx'
@@ -511,6 +512,8 @@ function Shell({ me }: { me: Me }) {
               onMenu={() => (menuOpen ? closeMenu(true) : setMenuAt(location.pathname))}
             />
             <AnalyticsBridge me={me} />
+            {/* 12/5 통합 노트 자동 정리(화면 없음) */}
+            <NotesAutoUpdater />
             <ConsentBanner me={me} />
             <SearchTaskBanner />
             {/* 화면 하나가 예외를 내도 메뉴·검색창은 남긴다. 주소가 바뀌면 다시 그린다 */}

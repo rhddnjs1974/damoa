@@ -92,34 +92,59 @@ _SCRIPTED: dict[str, dict[str, Any]] = {
 
 
 def _scripted_note(prompt: str) -> dict[str, Any]:
-    """12/4 통합 노트: 프롬프트의 근거 줄(E…)을 셋씩 묶어 단원 하나로, 근거마다 문단 하나(근거 앞부분을 그대로)."""
+    """통합 노트: 프롬프트의 근거 줄(E…)을 셋씩 묶어 단원 하나로, 근거마다 문단 하나(근거 앞부분을 그대로).
+    12/5: 단원을 다시 쓰는 지시문('쓸 단원: …')이면 그 이름으로 쓰고, 단원마다 단어장 하나와 수식(근거에 '='가 있으면) 하나."""
     import json
 
+    targets: list[tuple[str, list[dict[str, Any]]]] = []
     evs: list[dict[str, Any]] = []
-    prior: list[str] = []
     for line in prompt.splitlines():
+        if line.startswith("쓸 단원: "):
+            title = json.loads(line[len("쓸 단원: "):].split(" (새 단원)")[0])
+            targets.append((title, []))
+            continue
         if not line.startswith("{"):
             continue
         try:
             row = json.loads(line)
         except ValueError:
             continue
-        rid = str(row.get("id") or "")
-        if rid.startswith("E"):
-            evs.append(row)
-        elif rid.startswith("M"):
-            prior.append(rid)
-    sections = []
-    for i in range(0, len(evs), 3):
-        chunk = evs[i:i + 3]
-        title = f"(시험용) {str(chunk[0].get('file') or '자료').rsplit('.', 1)[0][:14]}"
-        # 12/5 같은 노트 안 앞 단원 참고: 둘째 단원부터 첫 문단이 첫 단원을 가리킨다
+        if str(row.get("id") or "").startswith("E"):
+            (targets[-1][1] if targets else evs).append(row)
+    chunks = targets or [(f"(시험용) {str(c[0].get('file') or '자료').rsplit('.', 1)[0][:14]}", c)
+                         for c in (evs[i:i + 3] for i in range(0, len(evs), 3))]
+    sections: list[dict[str, Any]] = []
+    for title, chunk in chunks:
+        if not chunk:
+            continue
         first = sections[0]["title"] if sections else None
         blocks = [{"text": f"(시험용 예시) {str(e.get('text') or '')[:160]}", "sources": [e["id"]],
-                   "see_also": prior[:1] if j == 0 else [], "builds_on": [first] if j == 0 and first else []}
-                  for j, e in enumerate(chunk)]
-        sections.append({"title": title, "blocks": blocks})
+                   "builds_on": [first] if j == 0 and first else []} for j, e in enumerate(chunk)]
+        e0 = chunk[0]
+        terms = [{"name": title.replace("(시험용) ", "")[:20], "text": f"(시험용 예시) {str(e0.get('text') or '')[:60]}",
+                  "sources": [e0["id"]]}]
+        eq = next((e for e in chunk if "=" in str(e.get("text") or "")), None)
+        formulas = [{"name": "(시험용) 수식", "expr": str(eq.get("text"))[:80], "text": "(시험용 예시) 근거의 수식",
+                     "sources": [eq["id"]]}] if eq else []
+        sections.append({"title": title, "blocks": blocks, "terms": terms, "formulas": formulas})
     return {"sections": sections}
+
+
+def _scripted_route(prompt: str) -> dict[str, Any]:
+    """12/5 자료 더하기 단원 고르기: 새 근거를 모두 첫 단원(S1)에 넣는다. 단원이 없으면 새 단원 하나."""
+    import json
+
+    has_s1 = '"id": "S1"' in prompt
+    assign = []
+    for line in prompt.splitlines():
+        if line.startswith("{"):
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if str(row.get("id") or "").startswith("E"):
+                assign.append({"id": row["id"], "section": "S1" if has_s1 else "", "new_title": "" if has_s1 else "(시험용) 새 단원"})
+    return {"assign": assign}
 
 
 @dataclass
@@ -136,6 +161,16 @@ class ScriptedFakeLlmClient:
         note_items = ((json_schema or {}).get("properties", {}).get("sections") or {}).get("items") or {}
         if "blocks" in (note_items.get("properties") or {}):
             reply = _scripted_note(prompt)
+        elif "assign" in props:
+            reply = _scripted_route(prompt)
+        elif props == {"reply", "proposal"}:
+            raw = prompt.split("문단: ", 1)[-1].splitlines()[0]
+            try:
+                para = str(json.loads(raw))
+            except ValueError:
+                para = raw.strip('"')
+            reply = {"reply": "(시험용 예시) 고른 부분을 근거에 맞춰 풀어 썼습니다.",
+                     "proposal": "(시험용 예시) 고친 문단입니다. " + para[:400]}
         else:
             reply = next((v for k, v in _SCRIPTED.items() if k in props), {"note": ""})
         text = json.dumps(reply, ensure_ascii=False)

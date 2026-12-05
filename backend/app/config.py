@@ -77,6 +77,9 @@ class Settings(BaseSettings):
     # 사용자당 하루 처리 호출 수(필기 인식은 쪽 묶음 하나가 한 번, 정한 값). 한 달 예산은 AI_MONTHLY_BUDGET_USD를 같이 쓴다
     ENRICH_DAILY: int = 40
     ENRICH_MAX_PAGES: int = 40  # 필기 인식으로 읽는 PDF 앞쪽 상한(정한 값)
+    # 12/5 통합 노트 하루 부름 수(처음 쓰기 묶음, 자료 더하기, AI와 고치기 모두. 파일 처리와 따로 센다, 정한 값).
+    # 12/5 팀 회의 '비용 걱정 덜 하기, 사용성이 중요'. 한 달 예산은 AI_MONTHLY_BUDGET_USD를 같이 쓴다
+    NOTES_DAILY: int = 150
 
     # 11/19 결정 11: 1인 저장 상한(바이트). 내가 올린 실물 파일(옛 판·백업본 포함) 크기 합. 넘으면 올리기를 거절한다
     STORAGE_LIMIT_BYTES: int = 200 * 1024 * 1024

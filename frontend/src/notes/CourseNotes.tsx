@@ -1,26 +1,31 @@
-// 과목 통합 노트(12/4 김범수 교수님 면담 '단권화', 최재원 선택 docs/meeting-2026-12-04.md 8절)
-// 과목 첫 화면. 시험 범위(중간까지, 기말까지)마다 노트 하나. 단원 > 문단, 문단마다 출처와 표시(녹음에서 강조, 필기로 더해짐)
-// AI가 쓴 문단은 고칠 수 있고, 바깥 AI 답을 붙여 넣거나 직접 쓸 수 있다. 다시 쓰기는 고친·붙여 넣은 문단을 남긴다
-// 12/5 박해용 의견 반영: '필기에서 강조' 표시, 같은 노트 안 앞 단원 참고, 단원 옆에 지난 학기 다른 과목의 비슷한 자료
+// 과목 통합 노트(12/4 김범수 교수님 면담 '단권화', 12/5 팀 회의·최재원 선택 docs/meeting-2026-12-05.md 5절)
+// 과목 첫 화면. 학기 노트 하나가 단원별로 이어지고(주차 제목 없음), 위에서 시험 범위(전체, 중간, 기말)를 고르면 그 범위 단원만 보인다.
+// 버튼 없이 정리된다: 처음 열 때, 새 자료가 들어왔을 때 새 자료가 들어간 단원만 다시 쓴다(지난 학기 과목은 '새 자료 더하기'로).
+// 오른쪽 칸: 고른 문단의 출처, 고른 부분을 AI와 고치기(반영한 글만 남음), 단어장, 수식 모음.
+// 문단은 직접 고치거나 바깥 AI 답을 붙여 넣을 수 있고, 고친·붙여 넣은 문단은 다시 정리해도 남는다
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { recordRelatedOpen } from '../api/enrich.ts'
 import {
   addBlock,
+  chatBlock,
   deleteBlock,
   editBlock,
   getEarlier,
   getNotes,
-  setNoteRange,
+  setRanges,
   writeNote,
+  type ChatTurn,
   type CourseNote,
   type EarlierMaterial,
+  type FileSource,
   type NoteBlock,
-  type NoteScope,
   type NoteSection,
   type NoteSource,
+  type RangeKey,
 } from '../api/notes.ts'
+import { isRunning, runAuto } from './autoRunner.ts'
 import './notes.css'
 
 const KIND_LABEL: Record<string, string> = {
@@ -35,6 +40,10 @@ const IMPORTANCE: Record<string, string> = {
   mid: '중간',
   low: '낮음',
 }
+const RANGE_LABEL: Record<RangeKey, string> = { midterm: '중간', final: '기말' }
+
+type View = 'all' | RangeKey
+type PanelTab = 'sources' | 'chat' | 'terms' | 'formulas'
 
 function weeksText(a: number | null, b: number | null): string {
   if (a === null) return ''
@@ -62,34 +71,32 @@ function sourceText(s: NoteSource): string {
   return parts.join(' ')
 }
 
-function Sources({ block }: { block: NoteBlock }) {
-  // 같은 파일·쪽·시각은 한 번만
+// 같은 파일·쪽·시각은 한 번만
+function uniqueSources<T extends NoteSource>(list: T[]): T[] {
   const seen = new Set<string>()
-  const list = block.sources.filter((s) => {
+  return list.filter((s) => {
     const key = s.kind === 'external_ai' ? 'ext' : `${s.file_id}|${s.page ?? ''}|${s.time ?? ''}|${s.kind}`
     if (seen.has(key)) return false
     seen.add(key)
     return true
   })
-  if (list.length === 0 && block.origin === 'ai') return null
-  return (
-    <div className="nt-sources">
-      {list.map((s, i) =>
-        s.kind === 'external_ai' ? (
-          <span key={i} className="nt-chip">
-            {sourceText(s)}
-          </span>
-        ) : (
-          <Link key={i} className="nt-chip" to={`/files/${s.file_id}`} title={s.filename}>
-            {sourceText(s)}
-            <span className="nt-chip-file"> · {s.filename}</span>
-          </Link>
-        ),
-      )}
-      {block.edited && <span className="nt-chip nt-chip-mine">내가 고침</span>}
-      {block.origin === 'user' && <span className="nt-chip nt-chip-mine">내가 씀</span>}
-    </div>
-  )
+}
+
+function inView(sec: NoteSection, range: [number, number] | undefined): boolean {
+  if (!range || sec.week_from === null) return true // 주차 없는 단원은 어느 범위에서나 보인다
+  return sec.week_from <= range[1] && (sec.week_to ?? sec.week_from) >= range[0]
+}
+
+function useNarrow(px: number): boolean {
+  const query = `(max-width: ${px}px)`
+  const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const m = window.matchMedia(query)
+    const on = () => setNarrow(m.matches)
+    m.addEventListener('change', on)
+    return () => m.removeEventListener('change', on)
+  }, [query])
+  return narrow
 }
 
 function Badges({ block }: { block: NoteBlock }) {
@@ -121,17 +128,23 @@ function Badges({ block }: { block: NoteBlock }) {
 
 function Block({
   block,
-  scope,
+  selected,
+  onSelect,
+  onAsk,
   onRef,
   invalidate,
 }: {
   block: NoteBlock
-  scope: NoteScope
-  onRef: (sectionId: string, scope: NoteScope) => void
+  selected: boolean
+  onSelect: () => void
+  onAsk: (selection: string) => void
+  onRef: (sectionId: string) => void
   invalidate: () => void
 }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(block.text)
+  const [picked, setPicked] = useState<{ text: string; top: number; left: number } | null>(null)
+  const textRef = useRef<HTMLParagraphElement>(null)
   const save = useMutation({
     mutationFn: () => editBlock(block.id, draft),
     onSuccess: () => {
@@ -143,15 +156,30 @@ function Block({
     mutationFn: () => deleteBlock(block.id),
     onSuccess: invalidate,
   })
+  // 문단 안에서 글을 끌어 고르면 바로 위에 'AI와 고치기' 단추를 띄운다(12/5 드래그 대화)
+  const onPick = () => {
+    const sel = window.getSelection()
+    const p = textRef.current
+    if (!sel || sel.isCollapsed || !p || !p.contains(sel.anchorNode) || !p.contains(sel.focusNode)) {
+      setPicked(null)
+      return
+    }
+    const text = sel.toString().trim()
+    if (!text) return setPicked(null)
+    const r = sel.getRangeAt(0).getBoundingClientRect()
+    const box = p.getBoundingClientRect()
+    setPicked({ text, top: r.top - box.top - 34, left: Math.max(0, Math.min(r.left - box.left, box.width - 170)) })
+  }
   const rec = block.badges.some((b) => b.kind === 'recording')
   const emph = block.badges.some((b) => b.kind === 'note_emphasis')
   const noteOnly = block.badges.some((b) => b.kind === 'note_only')
-  const cls = `nt-block${rec ? ' nt-rec' : emph ? ' nt-emph' : noteOnly ? ' nt-note' : ''}${block.origin !== 'ai' ? ' nt-mine' : ''}`
+  const cls = `nt-block${rec ? ' nt-rec' : emph ? ' nt-emph' : noteOnly ? ' nt-note' : ''}${block.origin !== 'ai' ? ' nt-mine' : ''}${selected ? ' nt-selected' : ''}`
+  const sources = uniqueSources(block.sources)
   return (
-    <div className={cls}>
+    <div className={cls} onClick={() => !editing && onSelect()}>
       <Badges block={block} />
       {editing ? (
-        <div className="nt-edit">
+        <div className="nt-edit" onClick={(e) => e.stopPropagation()}>
           <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={4} aria-label="문단 고치기" />
           <div className="nt-actions">
             <button type="button" className="primary" disabled={save.isPending || !draft.trim()} onClick={() => save.mutate()}>
@@ -170,49 +198,92 @@ function Block({
           {save.error && <p className="status status-error">{save.error.message}</p>}
         </div>
       ) : (
-        <p className="nt-text">{block.text}</p>
-      )}
-      {block.refs.length > 0 && (
-        <div className="nt-sources">
-          {block.refs.map((r) =>
-            r.scope === scope ? (
-              <button key={r.section_id} type="button" className="nt-chip nt-chip-ref" onClick={() => onRef(r.section_id, scope)}>
-                앞 단원 &apos;{r.title}&apos; 참고
-              </button>
-            ) : (
-              <button key={r.section_id} type="button" className="nt-chip nt-chip-ref" onClick={() => onRef(r.section_id, 'midterm')}>
-                중간 노트 {weeksText(r.week_from, r.week_to)} &apos;{r.title}
-                &apos; 참고
-              </button>
-            ),
+        <div className="nt-text-wrap">
+          <p className="nt-text" ref={textRef} onMouseUp={onPick} onKeyUp={onPick} onTouchEnd={() => window.setTimeout(onPick, 50)}>
+            {block.text}
+          </p>
+          {picked && (
+            <button
+              type="button"
+              className="nt-pick"
+              style={{ top: picked.top, left: picked.left }}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation()
+                onAsk(picked.text)
+                setPicked(null)
+              }}
+            >
+              고른 부분 AI와 고치기
+            </button>
           )}
         </div>
       )}
-      <Sources block={block} />
-      {!editing && (
-        <div className="nt-actions nt-block-actions">
-          <button
-            type="button"
-            className="link-button"
-            onClick={() => {
-              setDraft(block.text)
-              setEditing(true)
-            }}
-          >
-            고치기
-          </button>
-          <button
-            type="button"
-            className="link-button"
-            disabled={remove.isPending}
-            onClick={() => {
-              if (window.confirm('이 문단을 지울까요? AI가 쓴 문단은 다시 쓰기를 하면 새로 생길 수 있습니다.')) remove.mutate()
-            }}
-          >
-            지우기
-          </button>
+      {block.refs.length > 0 && (
+        <div className="nt-sources">
+          {block.refs.map((r) => (
+            <button
+              key={r.section_id}
+              type="button"
+              className="nt-chip nt-chip-ref"
+              onClick={(e) => {
+                e.stopPropagation()
+                onRef(r.section_id)
+              }}
+            >
+              &apos;{r.title}&apos; 단원 참고
+            </button>
+          ))}
         </div>
       )}
+      <div className="nt-block-foot">
+        {sources.length > 0 && (
+          <span className="nt-chip">
+            출처 {sources.length}
+            {sources[0].kind !== 'external_ai' && sources[0].week !== null ? ` · ${sources[0].week}주` : ''}
+            {sources.length > 1 ? ' 외' : ''}
+          </span>
+        )}
+        {block.edited && <span className="nt-chip nt-chip-mine">{block.edit_via === 'chat' ? 'AI와 고침' : '내가 고침'}</span>}
+        {block.origin === 'user' && <span className="nt-chip nt-chip-mine">내가 씀</span>}
+        {!editing && (
+          <span className="nt-actions nt-block-actions">
+            <button
+              type="button"
+              className="link-button"
+              onClick={(e) => {
+                e.stopPropagation()
+                setDraft(block.text)
+                setEditing(true)
+              }}
+            >
+              고치기
+            </button>
+            <button
+              type="button"
+              className="link-button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onAsk('')
+              }}
+            >
+              AI와 고치기
+            </button>
+            <button
+              type="button"
+              className="link-button"
+              disabled={remove.isPending}
+              onClick={(e) => {
+                e.stopPropagation()
+                if (window.confirm('이 문단을 지울까요? AI가 쓴 문단은 새 자료가 들어와 단원을 다시 쓰면 새로 생길 수 있습니다.'))
+                  remove.mutate()
+              }}
+            >
+              지우기
+            </button>
+          </span>
+        )}
+      </div>
     </div>
   )
 }
@@ -244,7 +315,7 @@ function AddBlock({ section, invalidate }: { section: NoteSection; invalidate: (
     <div className="nt-edit nt-add">
       <p className="muted">
         {origin === 'pasted'
-          ? `ChatGPT·Claude 같은 바깥 AI에서 받은 답을 붙여 넣으면 '${section.title}' 단원 끝에 '외부 AI 답'으로 들어갑니다. 글과 목록까지 받습니다.`
+          ? `ChatGPT·Claude 같은 바깥 AI에서 받은 답을 붙여 넣으면 '${section.title}' 단원 끝에 '외부 AI 답'으로 들어갑니다.`
           : `'${section.title}' 단원 끝에 내가 쓴 문단으로 들어갑니다.`}
       </p>
       <textarea
@@ -294,27 +365,36 @@ function Earlier({ items }: { items: EarlierMaterial[] | undefined }) {
 
 function RangeEditor({ courseId, note, onDone }: { courseId: string; note: CourseNote; onDone: () => void }) {
   const queryClient = useQueryClient()
-  const [from, setFrom] = useState(String(note.week_from ?? 1))
-  const [to, setTo] = useState(String(note.week_to ?? 1))
+  const r = note.ranges ?? {}
+  const [v, setV] = useState({
+    mf: String(r.midterm?.[0] ?? 1),
+    mt: String(r.midterm?.[1] ?? 7),
+    ff: String(r.final?.[0] ?? 9),
+    ft: String(r.final?.[1] ?? 16),
+  })
   const save = useMutation({
-    mutationFn: () => setNoteRange(courseId, note.scope, Number(from), Number(to)),
+    mutationFn: () =>
+      setRanges(courseId, {
+        midterm: [Number(v.mf), Number(v.mt)],
+        final: [Number(v.ff), Number(v.ft)],
+      }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: ['course-notes', courseId],
-      })
+      void queryClient.invalidateQueries({ queryKey: ['course-notes', courseId] })
       onDone()
     },
   })
-  const bad = !(Number(from) >= 1 && Number(to) >= Number(from) && Number(to) <= 30)
+  const ok = (a: string, b: string) => Number(a) >= 1 && Number(b) >= Number(a) && Number(b) <= 30
+  const bad = !ok(v.mf, v.mt) || !ok(v.ff, v.ft)
+  const num = (k: keyof typeof v, label: string) => (
+    <input type="number" min={1} max={30} value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} aria-label={label} />
+  )
   return (
     <span className="nt-range-edit">
       <label>
-        <input type="number" min={1} max={30} value={from} onChange={(e) => setFrom(e.target.value)} aria-label="시작 주차" />
-        주부터
+        중간 {num('mf', '중간 시작 주차')}~{num('mt', '중간 끝 주차')}주
       </label>
       <label>
-        <input type="number" min={1} max={30} value={to} onChange={(e) => setTo(e.target.value)} aria-label="끝 주차" />
-        주까지
+        기말 {num('ff', '기말 시작 주차')}~{num('ft', '기말 끝 주차')}주
       </label>
       <button type="button" className="primary" disabled={bad || save.isPending} onClick={() => save.mutate()}>
         저장
@@ -328,10 +408,266 @@ function RangeEditor({ courseId, note, onDone }: { courseId: string; note: Cours
   )
 }
 
-// 처음 고르는 범위: 가장 최근에 쓴 노트, 없으면 첫 범위
-function pickCurrent(notes: CourseNote[], scope: NoteScope | null): CourseNote | undefined {
-  const latest = [...notes].filter((n) => n.written_at).sort((a, b) => (b.written_at ?? '').localeCompare(a.written_at ?? ''))[0]
-  return notes.find((n) => n.scope === scope) ?? latest ?? notes[0]
+function SourceRow({ s }: { s: NoteSource }) {
+  if (s.kind === 'external_ai') return <li className="nt-src">{sourceText(s)}</li>
+  return (
+    <li className="nt-src">
+      <Link to={`/files/${s.file_id}`} className="nt-src-head" title={s.filename}>
+        {sourceText(s)} · {s.filename}
+      </Link>
+      {'quote' in s && typeof (s as { quote?: string }).quote === 'string' && (
+        <span className="nt-src-quote">&ldquo;{(s as { quote?: string }).quote}&rdquo;</span>
+      )}
+    </li>
+  )
+}
+
+function ItemSources({ list }: { list: FileSource[] }) {
+  return (
+    <span className="nt-item-src">
+      {uniqueSources(list).map((s, i) => (
+        <Link key={i} to={`/files/${s.file_id}`} title={s.filename}>
+          {sourceText(s)}
+        </Link>
+      ))}
+    </span>
+  )
+}
+
+type Chat = { blockId: string; selection: string; turns: ChatTurn[]; proposal: string | null; applied: boolean }
+
+function ChatPanel({
+  chat,
+  block,
+  onChange,
+  invalidate,
+}: {
+  chat: Chat
+  block: NoteBlock | undefined
+  onChange: (c: Chat) => void
+  invalidate: () => void
+}) {
+  const [msg, setMsg] = useState('')
+  const ask = useMutation({
+    mutationFn: (message: string) => chatBlock(chat.blockId, { selection: chat.selection, message, history: chat.turns }),
+    onSuccess: (res, message) => {
+      onChange({
+        ...chat,
+        turns: [...chat.turns, { role: 'user', text: message }, { role: 'ai', text: res.reply }],
+        proposal: res.proposal,
+        applied: false,
+      })
+      setMsg('')
+    },
+  })
+  const apply = useMutation({
+    mutationFn: (text: string) => editBlock(chat.blockId, text, 'chat'),
+    onSuccess: () => {
+      onChange({ ...chat, proposal: null, applied: true })
+      invalidate()
+    },
+  })
+  if (!block) return <p className="muted">문단이 지워졌습니다.</p>
+  const send = () => {
+    if (msg.trim() && !ask.isPending) ask.mutate(msg.trim())
+  }
+  return (
+    <div className="nt-chat">
+      <p className="nt-chat-target">
+        {chat.selection ? (
+          <>
+            고른 부분: <mark>{chat.selection.length > 120 ? `${chat.selection.slice(0, 120)}…` : chat.selection}</mark>
+          </>
+        ) : (
+          <>문단 전체: {block.text.length > 100 ? `${block.text.slice(0, 100)}…` : block.text}</>
+        )}
+      </p>
+      {chat.turns.length === 0 && (
+        <p className="muted nt-meta">
+          예: &ldquo;예시 하나 넣어 줘&rdquo;, &ldquo;더 짧게&rdquo;, &ldquo;이 부분이 왜 그런지 설명해 줘&rdquo;. AI는 이 문단의
+          출처 자료만 보고 답합니다. 고친 안은 &lsquo;문단에 반영&rsquo;을 눌러야 노트에 들어갑니다.
+        </p>
+      )}
+      <div className="nt-chat-log" aria-live="polite">
+        {chat.turns.map((t, i) => (
+          <div key={i} className={t.role === 'user' ? 'nt-chat-me' : 'nt-chat-ai'}>
+            {t.text}
+          </div>
+        ))}
+        {ask.isPending && <div className="nt-chat-ai muted">답을 쓰는 중…</div>}
+      </div>
+      {chat.proposal && (
+        <div className="nt-proposal">
+          <div className="nt-proposal-head">고친 안</div>
+          <p>{chat.proposal}</p>
+          <div className="nt-actions">
+            <button type="button" className="primary" disabled={apply.isPending} onClick={() => apply.mutate(chat.proposal ?? '')}>
+              문단에 반영
+            </button>
+            <button type="button" onClick={() => onChange({ ...chat, proposal: null })}>
+              그대로 두기
+            </button>
+          </div>
+          {apply.error && <p className="status status-error">{apply.error.message}</p>}
+        </div>
+      )}
+      {chat.applied && <p className="status status-ok">문단에 반영했습니다. 다시 정리해도 이 문단은 남습니다.</p>}
+      <div className="nt-chat-input">
+        <textarea
+          value={msg}
+          rows={2}
+          placeholder="이 부분을 어떻게 고칠까요?"
+          aria-label="AI에게 할 말"
+          onChange={(e) => setMsg(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              send()
+            }
+          }}
+        />
+        <button type="button" className="primary" disabled={!msg.trim() || ask.isPending} onClick={send}>
+          보내기
+        </button>
+      </div>
+      {ask.error && <p className="status status-error">{ask.error.message}</p>}
+    </div>
+  )
+}
+
+function Panel({
+  tab,
+  setTab,
+  block,
+  sections,
+  chat,
+  setChat,
+  canWrite,
+  onSection,
+  invalidate,
+}: {
+  tab: PanelTab
+  setTab: (t: PanelTab) => void
+  block: NoteBlock | undefined
+  sections: NoteSection[]
+  chat: Chat | null
+  setChat: (c: Chat | null) => void
+  canWrite: boolean
+  onSection: (id: string) => void
+  invalidate: () => void
+}) {
+  const terms = sections.flatMap((s) => s.terms.map((t) => ({ ...t, sec: s })))
+  const formulas = sections.flatMap((s) => s.formulas.map((f) => ({ ...f, sec: s })))
+  const tabs: [PanelTab, string][] = [
+    ['sources', '출처'],
+    ['chat', 'AI와 고치기'],
+    ['terms', `단어장 ${terms.length}`],
+    ['formulas', `수식 ${formulas.length}`],
+  ]
+  return (
+    <aside className="nt-panel" aria-label="노트 옆 칸">
+      <div className="nt-panel-tabs" role="tablist">
+        {tabs.map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="nt-panel-body">
+        {tab === 'sources' &&
+          (block ? (
+            uniqueSources(block.sources).length > 0 ? (
+              <ul className="nt-src-list">
+                {uniqueSources(block.sources).map((s, i) => (
+                  <SourceRow key={i} s={s} />
+                ))}
+              </ul>
+            ) : (
+              <p className="muted">이 문단은 출처가 없습니다{block.origin === 'user' ? '(내가 쓴 문단)' : ''}.</p>
+            )
+          ) : (
+            <p className="muted">문단을 누르면 그 문단이 어느 자료(몇 주, 몇 쪽, 녹음 몇 분)에서 왔는지 여기 보입니다.</p>
+          ))}
+        {tab === 'chat' &&
+          (!canWrite ? (
+            <p className="muted">AI가 꺼져 있어 대화할 수 없습니다.</p>
+          ) : chat ? (
+            <ChatPanel chat={chat} block={block?.id === chat.blockId ? block : undefined} onChange={setChat} invalidate={invalidate} />
+          ) : (
+            <p className="muted">문단에서 글을 끌어 고르거나 문단 아래 &lsquo;AI와 고치기&rsquo;를 누르면, 그 부분을 두고 AI와 이야기하며 고칠 수 있습니다.</p>
+          ))}
+        {tab === 'terms' &&
+          (terms.length === 0 ? (
+            <p className="muted">이 범위 단원에서 뽑은 용어가 없습니다.</p>
+          ) : (
+            <dl className="nt-terms">
+              {terms.map((t, i) => (
+                <div key={i} className="nt-term">
+                  <dt>{t.name}</dt>
+                  <dd>
+                    {t.text}
+                    <span className="nt-item-meta">
+                      <button type="button" className="link-button" onClick={() => onSection(t.sec.id)}>
+                        {t.sec.title}
+                      </button>
+                      <ItemSources list={t.sources} />
+                    </span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ))}
+        {tab === 'formulas' &&
+          (formulas.length === 0 ? (
+            <p className="muted">이 범위 자료에 나온 수식이 없습니다.</p>
+          ) : (
+            <ul className="nt-formulas">
+              {formulas.map((f, i) => (
+                <li key={i}>
+                  <div className="nt-formula-name">{f.name}</div>
+                  <code className="nt-formula">{f.expr}</code>
+                  {f.text && <div>{f.text}</div>}
+                  <span className="nt-item-meta">
+                    <button type="button" className="link-button" onClick={() => onSection(f.sec.id)}>
+                      {f.sec.title}
+                    </button>
+                    <ItemSources list={f.sources} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ))}
+      </div>
+    </aside>
+  )
+}
+
+function Status({ note, files }: { note: CourseNote; files: number }) {
+  if (note.status === 'writing') {
+    const total = Math.max(note.steps_total, 1)
+    const at = Math.min(note.steps_done + 1, total)
+    const what =
+      note.mode === 'add' ? '새 자료를 들어갈 단원에 더하는 중' : note.written_at ? '노트를 전체 다시 정리하는 중' : `자료 ${files}개를 읽어 노트를 처음 정리하는 중`
+    return (
+      <span className="nt-status nt-status-busy" role="status">
+        {what}
+        {total > 1 ? ` (${at}/${total})` : ''}
+      </span>
+    )
+  }
+  const lc = note.last_change
+  if (!lc || !note.written_at) return null
+  const added =
+    lc.mode === 'add'
+      ? `'${lc.files[0] ?? '새 자료'}'${lc.file_count > 1 ? ` 외 ${lc.file_count - 1}개` : ''}를 ${
+          lc.sections.length > 0 ? `'${lc.sections.join("', '")}'에` : '노트에'
+        } 더함`
+      : '전체 정리'
+  return (
+    <span className="nt-status muted">
+      {when(lc.at)} {added}
+    </span>
+  )
 }
 
 export default function CourseNotes({ courseId }: { courseId: string }) {
@@ -340,137 +676,190 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
     queryKey: ['course-notes', courseId],
     queryFn: () => getNotes(courseId),
   })
-  const [scope, setScope] = useState<NoteScope | null>(null)
+  const note = q.data?.note
+  const [view, setView] = useState<View>('all')
   const [editRange, setEditRange] = useState(false)
-  const [progress, setProgress] = useState<CourseNote | null>(null)
   const [target, setTarget] = useState<string | null>(null)
-  const picked = q.data ? pickCurrent(q.data.notes, scope) : undefined
+  const [selected, setSelected] = useState<string | null>(null)
+  const [tab, setTab] = useState<PanelTab>('sources')
+  const [chat, setChat] = useState<Chat | null>(null)
+  const [runError, setRunError] = useState<string | null>(null)
+  const narrow = useNarrow(960)
   const earlier = useQuery({
-    queryKey: ['course-notes', courseId, 'earlier', picked?.scope, picked?.written_at],
-    queryFn: () => getEarlier(courseId, picked?.scope ?? 'midterm'),
-    enabled: !!picked && picked.sections.length > 0,
+    queryKey: ['course-notes', courseId, 'earlier', note?.written_at],
+    queryFn: () => getEarlier(courseId),
+    enabled: !!note && note.sections.length > 0,
     retry: false,
     staleTime: 60_000,
   })
-  const invalidate = () =>
-    void queryClient.invalidateQueries({
-      queryKey: ['course-notes', courseId],
-    })
-  const write = useMutation({
-    mutationFn: (s: NoteScope) => writeNote(courseId, s, setProgress),
-    onSettled: () => {
-      setProgress(null)
-      invalidate()
-    },
+  const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['course-notes', courseId] })
+  const run = (force = false) => {
+    setRunError(null)
+    runAuto(queryClient, courseId, { force }).catch((e: Error) => setRunError(e.message))
+  }
+  const rewrite = useMutation({
+    mutationFn: () =>
+      writeNote(courseId, (n) =>
+        queryClient.setQueryData(['course-notes', courseId], (old: typeof q.data) => (old ? { ...old, note: n } : old)),
+      ),
+    onSettled: invalidate,
   })
+
+  // 버튼 없이 정리: 열었을 때 할 일이 있으면 시작한다(같은 탭에서 이미 돌고 있으면 그 진행을 같이 본다)
+  const autoKey = note && q.data?.can_write && note.auto ? `${note.auto}|${note.stale}|${note.files}` : null
+  const started = useRef<string | null>(null)
+  useEffect(() => {
+    if (!autoKey || started.current === autoKey || isRunning(courseId)) return
+    started.current = autoKey
+    run()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoKey, courseId])
 
   useEffect(() => {
     if (!target) return
     document.getElementById(`note-sec-${target}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }, [target, scope, q.data])
+  }, [target, view])
+
+  const shownSections = useMemo(() => {
+    if (!note) return []
+    const range = view === 'all' ? undefined : note.ranges?.[view]
+    return note.sections.filter((s) => inView(s, range))
+  }, [note, view])
 
   if (q.isPending) return <p className="placeholder">통합 노트를 불러오는 중…</p>
-  if (q.error || !q.data) return <p className="status status-error">통합 노트를 불러오지 못했습니다. {q.error?.message}</p>
-  const notes = q.data.notes
-  const current = pickCurrent(notes, scope)
-  if (!current) return null
-  const busy = write.isPending
-  const shown = busy && progress?.scope === current.scope ? progress : current
-  const onRef = (sectionId: string, to: NoteScope) => {
-    if (notes.some((n) => n.scope === to)) setScope(to)
-    setTarget(sectionId)
+  if (q.error || !q.data || !note) return <p className="status status-error">통합 노트를 불러오지 못했습니다. {q.error?.message}</p>
+  const canWrite = q.data.can_write
+  const writing = note.status === 'writing'
+  const blocks = note.sections.flatMap((s) => s.blocks)
+  const selBlock = blocks.find((b) => b.id === selected)
+  const onAsk = (block: NoteBlock, selection: string) => {
+    setSelected(block.id)
+    setChat((c) => (c && c.blockId === block.id && c.selection === selection ? c : { blockId: block.id, selection, turns: [], proposal: null, applied: false }))
+    setTab('chat')
   }
-  const blocks = current.sections.reduce((n, s) => n + s.blocks.length, 0)
+  const goSection = (id: string) => {
+    if (!shownSections.some((s) => s.id === id)) setView('all')
+    setTarget(id)
+  }
+  const panel = (
+    <Panel
+      tab={tab}
+      setTab={setTab}
+      block={selBlock}
+      sections={shownSections}
+      chat={chat}
+      setChat={setChat}
+      canWrite={canWrite}
+      onSection={goSection}
+      invalidate={invalidate}
+    />
+  )
+  const ranges = note.ranges
 
   return (
     <section className="nt" aria-label="통합 노트">
       <div className="nt-bar">
-        {notes.length > 1 && (
+        {ranges && (
           <div className="nt-scopes" role="tablist" aria-label="시험 범위">
-            {notes.map((n) => (
-              <button
-                key={n.scope}
-                type="button"
-                role="tab"
-                aria-selected={n.scope === current.scope}
-                className={n.scope === current.scope ? 'active' : ''}
-                onClick={() => {
-                  setScope(n.scope)
-                  setEditRange(false)
-                  setTarget(null)
-                }}
-              >
-                {n.label}
-                {n.week_from !== null && <span className="nt-scope-weeks"> · {weeksText(n.week_from, n.week_to)}</span>}
-              </button>
-            ))}
+            {(['all', 'midterm', 'final'] as View[]).map((k) => {
+              const r = k === 'all' ? undefined : ranges[k]
+              if (k !== 'all' && !r) return null
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  role="tab"
+                  aria-selected={view === k}
+                  className={view === k ? 'active' : ''}
+                  onClick={() => {
+                    setView(k)
+                    setTarget(null)
+                  }}
+                >
+                  {k === 'all' ? '전체' : RANGE_LABEL[k]}
+                  {r && <span className="nt-scope-weeks"> · {weeksText(r[0], r[1])}</span>}
+                </button>
+              )
+            })}
           </div>
         )}
-        {current.week_from !== null &&
+        {ranges &&
           (editRange ? (
-            <RangeEditor courseId={courseId} note={current} onDone={() => setEditRange(false)} />
+            <RangeEditor courseId={courseId} note={note} onDone={() => setEditRange(false)} />
           ) : (
-            <button type="button" className="link-button" disabled={busy} onClick={() => setEditRange(true)}>
+            <button type="button" className="link-button" onClick={() => setEditRange(true)}>
               범위 고치기
             </button>
           ))}
         <span className="nt-spacer" />
-        {current.written_at && (
-          <span className="muted nt-meta">
-            {when(current.written_at)}에 씀{current.stale > 0 ? ` · 그 뒤 새 자료 ${current.stale}개` : ''}
-          </span>
+        <Status note={note} files={note.files} />
+        {canWrite && note.past && note.stale > 0 && !writing && (
+          <button type="button" onClick={() => run(true)}>
+            새 자료 {note.stale}개 더하기
+          </button>
         )}
-        {q.data.can_write && current.files_in_range > 0 && (
+        {canWrite && note.written_at && !writing && (
           <button
             type="button"
-            className={current.written_at ? '' : 'primary'}
-            disabled={busy}
-            onClick={() => write.mutate(current.scope)}
+            className="link-button"
+            disabled={rewrite.isPending}
+            onClick={() => {
+              if (window.confirm('노트 전체를 처음부터 다시 정리할까요? 내가 고친 문단과 붙여 넣은 문단은 남습니다. 자료가 많으면 1분 넘게 걸립니다.'))
+                rewrite.mutate()
+            }}
           >
-            {busy ? '쓰는 중…' : current.written_at ? '다시 쓰기' : '노트 쓰기'}
+            전체 다시 정리
           </button>
         )}
       </div>
 
-      {busy && shown.status === 'writing' && (
-        <p className="notice">
-          범위 안 자료를 읽어 노트를 쓰는 중입니다
-          {shown.steps_total > 1 ? ` (묶음 ${Math.min(shown.steps_done + 1, shown.steps_total)}/${shown.steps_total})` : ''}. 자료
-          양에 따라 1분 넘게 걸릴 수 있습니다.
+      {(runError || rewrite.error) && <p className="status status-error">{runError ?? rewrite.error?.message}</p>}
+      {!writing && note.status === 'failed' && note.error && (
+        <p className="status status-error">
+          지난번 정리가 끝나지 않았습니다. {note.error}{' '}
+          {canWrite && (
+            <button type="button" className="link-button" onClick={() => run(true)}>
+              다시 시도
+            </button>
+          )}
         </p>
       )}
-      {write.error && <p className="status status-error">{write.error.message}</p>}
-      {!busy && current.status === 'failed' && current.error && (
-        <p className="status status-error">지난번 쓰기가 끝나지 않았습니다. {current.error}</p>
-      )}
-      {!q.data.can_write && <p className="notice">AI가 꺼져 있어 노트를 쓸 수 없습니다. 이미 쓴 노트는 읽고 고칠 수 있습니다.</p>}
-      {current.undated > 0 && (
-        <p className="muted nt-meta">
-          주차가 정해지지 않은 자료 {current.undated}개는 넣지 않았습니다. 자료 탭에서 주차를 정하면 들어갑니다.
+      {!canWrite && <p className="notice">AI가 꺼져 있어 노트를 정리할 수 없습니다. 이미 쓴 노트는 읽고 고칠 수 있습니다.</p>}
+      {note.past && !note.written_at && canWrite && note.files > 0 && !writing && (
+        <p className="notice">
+          지난 학기 과목이라 자동으로 정리하지 않습니다.{' '}
+          <button type="button" className="link-button" onClick={() => run(true)}>
+            자료 {note.files}개로 노트 만들기
+          </button>
         </p>
       )}
 
-      {current.sections.length === 0 ? (
+      {note.sections.length === 0 ? (
         <div className="nt-empty">
-          {current.files_in_range === 0 ? (
+          {note.files === 0 ? (
             <p>
-              이 범위({weeksText(current.week_from, current.week_to) || '전체'}
-              )에 글이 있는 자료가 아직 없습니다. 자료 탭에서 강의안, 필기, 녹음 전사본을 올리면 노트를 쓸 수 있습니다.
+              글이 있는 자료가 아직 없습니다. 자료 탭에서 강의안, 필기, 녹음 전사본을 올리면 버튼을 누르지 않아도 단원별 노트로
+              정리됩니다.
             </p>
-          ) : current.written_at ? (
-            <p>노트에 넣을 내용을 찾지 못했습니다. 자료를 더 올린 뒤 다시 써 주세요.</p>
+          ) : writing ? (
+            <p>
+              자료 {note.files}개(강의 자료, 필기, 녹음 출제 암시)를 읽어 단원별로 정리하고 있습니다. 문단마다 어느 자료에서
+              왔는지 붙입니다. 자료 양에 따라 1분 넘게 걸릴 수 있고, 다른 화면으로 가도 계속 정리합니다.
+            </p>
+          ) : note.written_at ? (
+            <p>노트에 넣을 내용을 찾지 못했습니다. 자료를 더 올리면 다시 정리합니다.</p>
           ) : (
-            <p>
-              아직 이 범위의 통합 노트가 없습니다. &apos;노트 쓰기&apos;를 누르면 범위 안 자료 {current.files_in_range}개(강의
-              자료, 필기, 녹음 출제 암시)를 읽어 단원별로 정리하고, 문단마다 어느 자료에서 왔는지 붙입니다.
-            </p>
+            <p>곧 자료 {note.files}개로 노트를 정리합니다.</p>
           )}
         </div>
       ) : (
         <div className="nt-body">
           <nav className="nt-toc" aria-label="단원">
-            <div className="nt-toc-head">단원 {current.sections.length}</div>
-            {current.sections.map((s) => (
+            <div className="nt-toc-head">
+              단원 {shownSections.length}
+              {view !== 'all' && <span className="muted"> / 전체 {note.sections.length}</span>}
+            </div>
+            {shownSections.map((s) => (
               <a
                 key={s.id}
                 href={`#note-sec-${s.id}`}
@@ -489,7 +878,10 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
             </div>
           </nav>
           <div className="nt-sections">
-            {current.sections.map((s) => (
+            {shownSections.length === 0 && (
+              <p className="muted">이 범위({view !== 'all' && ranges?.[view] ? weeksText(ranges[view]![0], ranges[view]![1]) : ''})에 든 단원이 없습니다.</p>
+            )}
+            {shownSections.map((s) => (
               <section key={s.id} id={`note-sec-${s.id}`} className={`nt-section${target === s.id ? ' nt-target' : ''}`}>
                 <h3>
                   {s.title}{' '}
@@ -497,17 +889,27 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
                 </h3>
                 <Earlier items={earlier.data?.[s.id]} />
                 {s.blocks.map((b) => (
-                  <Block key={`${b.id}-${b.text.length}`} block={b} scope={current.scope} onRef={onRef} invalidate={invalidate} />
+                  <div key={`${b.id}-${b.text.length}`}>
+                    <Block
+                      block={b}
+                      selected={selected === b.id}
+                      onSelect={() => setSelected(b.id)}
+                      onAsk={(sel) => onAsk(b, sel)}
+                      onRef={goSection}
+                      invalidate={invalidate}
+                    />
+                    {narrow && selected === b.id && <div className="nt-inline-panel">{panel}</div>}
+                  </div>
                 ))}
                 <AddBlock section={s} invalidate={invalidate} />
               </section>
             ))}
             <p className="muted nt-meta">
-              AI가 범위 안 자료를 묶어 쓴 노트라 빠지거나 틀린 곳이 있을 수 있습니다. 문단 아래 출처를 누르면 원래 자료가
-              열립니다.
-              {blocks > 0 ? ` 문단 ${blocks}개.` : ''}
+              AI가 과목 자료를 단원별로 묶어 쓴 노트라 빠지거나 틀린 곳이 있을 수 있습니다. 문단을 누르면 출처가 보이고, 출처를
+              누르면 원래 자료가 열립니다. 문단 {blocks.length}개.
             </p>
           </div>
+          {!narrow && panel}
         </div>
       )}
     </section>
