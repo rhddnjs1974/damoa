@@ -214,6 +214,18 @@ def _canvas_course_ids(user_id: uuid.UUID) -> sa.Select[tuple[uuid.UUID]]:
     return sa.select(Course.id).where(Course.user_id == user_id, Course.source == Source.CANVAS)
 
 
+def eclass_data_exists(session: Session, user_id: uuid.UUID) -> bool:
+    """eClass 토큰이나 eClass에서 가져온 학기·과목·파일·일정이 하나라도 있는지(12/6 학교 바꾸기 조건)."""
+    checks = (
+        sa.select(LmsConnection.id).where(LmsConnection.user_id == user_id, LmsConnection.token_ciphertext.is_not(None)),
+        sa.select(Term.id).where(Term.user_id == user_id, Term.source == Source.CANVAS),
+        sa.select(Course.id).where(Course.user_id == user_id, Course.source == Source.CANVAS),
+        sa.select(File.id).where(File.user_id == user_id, File.source == Source.CANVAS),
+        sa.select(CalendarEvent.id).where(CalendarEvent.user_id == user_id, CalendarEvent.source == Source.CANVAS),
+    )
+    return any(session.scalar(sa.select(q.exists())) for q in checks)
+
+
 def eclass_counts(session: Session, user_id: uuid.UUID) -> EclassCounts:
     def count(model: type, *conditions: sa.ColumnElement[bool]) -> int:
         return int(session.scalar(sa.select(sa.func.count()).select_from(model).where(*conditions)) or 0)

@@ -34,6 +34,7 @@ from app.api.deps import AdapterFactory, SessionFactory, get_adapter_factory, ge
 from app.api.files import sweep_orphan_blobs
 from app.config import settings
 from app.domain.models import ConnectionStatus, LmsConnection, SyncRun, SyncStatus, User, utcnow
+from app.domain.services import schools
 from app.domain.services.lms_sync import AUTH_FAILED_PREFIX, SyncScope
 from app.integrations.blob_store import blob_enabled
 from app.integrations.lms.base import LmsAuthError
@@ -119,15 +120,15 @@ def _release(conn: sa.Connection | None) -> None:
 
 
 def _candidates(session: Session) -> list[tuple[uuid.UUID, uuid.UUID]]:
-    """(연동 id, 사용자 id). 마지막 동기화가 오래된 순(한 번도 안 한 사용자 먼저)."""
-    base_url = settings.CANVAS_BASE_URL.strip().rstrip("/")
+    """(연동 id, 사용자 id). 마지막 동기화가 오래된 순(한 번도 안 한 사용자 먼저). 12/6부터 연결할 수 있는 학교 주소 전부."""
+    base_urls = schools.allowed_base_urls(settings.CANVAS_BASE_URL)
     query = (
         sa.select(LmsConnection.id, LmsConnection.user_id)
         .join(User, User.id == LmsConnection.user_id)
         .where(
             LmsConnection.token_ciphertext.is_not(None),
             LmsConnection.status != ConnectionStatus.DISCONNECTED,
-            LmsConnection.base_url == base_url,
+            LmsConnection.base_url.in_(base_urls),
             User.password_hash.is_not(None),
         )
         .order_by(LmsConnection.last_synced_at.asc().nulls_first(), LmsConnection.id)

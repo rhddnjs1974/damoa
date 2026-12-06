@@ -218,6 +218,11 @@ Canvas로 가져올 수 있는 것: 과목·학기 전체 이력, 과제·마감
 설정(`backend/.env`, 커밋 금지):
 
 - `CANVAS_BASE_URL=https://eclass3.cau.ac.kr` (`canvas.cau.ac.kr`은 안내 포털이라 API 없음)
+- **12/6부터 학교를 고를 수 있습니다**(`backend/app/domain/services/schools.py`). 목록은 중앙대(`https://eclass3.cau.ac.kr`)와 성균관대(`https://canvas.skku.edu`) 두 곳입니다. `CANVAS_BASE_URL`은 처음 연결할 때의 기본 학교입니다.
+  - 주소를 직접 넣게 하지 않습니다. 서버가 사용자의 토큰을 목록 밖 주소로 보내지 않게 하려는 것입니다.
+  - 성균관대는 12/6 로그인 없이 확인했습니다. `/api/v1/courses`가 중앙대와 같은 Canvas 401 JSON으로, `/api/v1/users/self`가 같은 404 JSON으로 응답했습니다. 실제 토큰으로 과목·과제·강의 자료(LearningX)를 받는지는 아직 확인하지 않았습니다.
+  - 학교는 설정 화면에서 바꿉니다(`PUT /api/lms/school`). eClass 토큰과 eClass에서 가져온 학기·과목·파일·일정이 없을 때만 바꿀 수 있습니다. 과목 등은 `(user_id, source, external_id)`로 찾아서 두 학교의 eClass 번호가 겹칠 수 있기 때문입니다(data-model.md 미결 1). 바꾸면 이전 연동 행을 지우고 새 학교로 하나 만듭니다.
+  - 자동 동기화는 목록의 모든 학교 연동을 돌립니다. 내 PC 개발용 예비 토큰(`CANVAS_ACCESS_TOKEN`)은 기본 학교 연동에만 씁니다.
 - `CANVAS_ACCESS_TOKEN` 또는 `CANVAS_SESSION_COOKIE` 중 하나. **둘 다 있으면 토큰을 씁니다.** 둘 다 없으면 `LmsAuthError`.
 - 토큰 발급: eClass > 계정 > 설정(`/profile/settings`) > 새 액세스 토큰. 만료일을 짧게 두고, 학기가 끝나면 같은 화면에서 삭제합니다.
 - 세션 쿠키: 로그인한 브라우저의 개발자 도구 → Network 탭 → `api/v1/...` 요청 → Request Headers의 `Cookie` 값 **전체**를 넣는 것이 가장 확실합니다(`이름=값; 이름2=값2`). 값 하나만 넣으면 Canvas 오픈소스 기본 이름 `_normandy_session`으로 보냅니다 — eClass의 실제 세션 쿠키 이름은 미확인입니다.

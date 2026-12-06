@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { deleteLmsToken, getSyncState, saveLmsToken, type Me } from '../api/client.ts'
+import { deleteLmsToken, getSyncState, saveLmsToken, setLmsSchool, type Me } from '../api/client.ts'
 import SyncPanel from '../components/SyncPanel.tsx'
 import { AnalyticsCard } from '../components/AnalyticsConsent.tsx'
 import StorageCard from '../components/StorageCard.tsx'
@@ -28,6 +28,10 @@ function TokenCard({ me }: { me: Me }) {
     },
   })
   const remove = useMutation({ mutationFn: deleteLmsToken, onSuccess: refresh })
+  // 12/6: 학교마다 eClass 주소가 다르다. 토큰과 eClass 데이터가 없을 때만 바꿀 수 있다(두 학교 데이터가 섞이지 않게)
+  const changeSchool = useMutation({ mutationFn: setLmsSchool, onSuccess: refresh })
+  const schools = me.lms.schools ?? []
+  const schoolName = me.lms.school?.name
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
@@ -37,8 +41,33 @@ function TokenCard({ me }: { me: Me }) {
   return (
     <section className="card">
       <h2>내 eClass 연결</h2>
+      {schools.length > 1 && (
+        <div className="form">
+          <label>
+            학교
+            <select
+              value={me.lms.school?.key ?? ''}
+              onChange={(e) => changeSchool.mutate(e.target.value)}
+              disabled={!me.lms.can_change_school || changeSchool.isPending}
+            >
+              {!me.lms.school && <option value="">{me.lms.base_url}</option>}
+              {schools.map((s) => (
+                <option key={s.key} value={s.key}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!me.lms.can_change_school && (
+            <p className="muted">
+              학교를 바꾸려면 먼저 아래 'eClass에서 가져온 데이터만 지우기'에서 eClass 연결과 가져온 데이터를 지워 주세요.
+            </p>
+          )}
+          {changeSchool.error && <p className="status status-error">{changeSchool.error.message}</p>}
+        </div>
+      )}
       <p className="muted">
-        eClass({me.lms.base_url})에서 발급한 액세스 토큰을 넣으면 내 과목·과제·제출물과 교수님이 올린 강의 자료를 가져옵니다. 토큰은 암호화해서
+        {schoolName ? `${schoolName} ` : ''}eClass({me.lms.base_url})에서 발급한 액세스 토큰을 넣으면 내 과목·과제·제출물과 교수님이 올린 강의 자료를 가져옵니다. 토큰은 암호화해서
         저장하고, 화면에 다시 보여 주지 않습니다.
       </p>
       <ol className="muted">

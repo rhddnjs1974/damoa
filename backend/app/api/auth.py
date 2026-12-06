@@ -22,9 +22,10 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
+import sqlalchemy as sa
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.api.deps import (
     SESSION_COOKIE,
@@ -52,6 +53,8 @@ from app.domain.services.auth import (
     normalize_email,
     signup,
 )
+from app.domain.services import schools
+from app.domain.services.account import eclass_data_exists
 from app.domain.services.lms_sync import connection_problem
 from app.domain.services.metrics import log_event
 from app.domain.services.privacy import PRIVACY_VERSION, privacy_contact
@@ -79,8 +82,18 @@ class LoginIn(BaseModel):
     password: str = Field(max_length=200)
 
 
+class SchoolOut(BaseModel):
+    key: str
+    name: str
+    base_url: str
+
+
 class LmsOut(BaseModel):
     base_url: str
+    # 12/6: 학교마다 eClass 주소가 다르다. school은 지금 연결한 학교(목록에 없는 주소면 None, 내 PC·테스트용 주소)
+    school: SchoolOut | None = None
+    schools: list[SchoolOut] = []
+    can_change_school: bool = False  # eClass 토큰과 가져온 데이터가 없을 때만 학교를 바꿀 수 있다
     configured: bool  # 동기화할 수 있는지
     token_saved: bool  # 내가 화면에서 넣은 토큰이 있는지
     token_set_at: datetime | None
@@ -143,9 +156,18 @@ def _set_cookie(response: Response, user: User, secret: str) -> None:
     )
 
 
+def _school_out(school: schools.School) -> SchoolOut:
+    return SchoolOut(key=school.key, name=school.name, base_url=school.base_url)
+
+
 def _lms_out(connection: LmsConnection) -> LmsOut:
+    session = object_session(connection)
+    current = schools.school_by_url(connection.base_url)
     return LmsOut(
         base_url=connection.base_url,
+        school=_school_out(current) if current else None,
+        schools=[_school_out(s) for s in schools.SCHOOLS],
+        can_change_school=session is not None and not eclass_data_exists(session, connection.user_id),
         configured=lms_configured(connection),
         token_saved=bool(connection.token_ciphertext),
         token_set_at=connection.token_set_at,
@@ -334,6 +356,42 @@ def save_token(
     connection.token_set_at = utcnow()
     connection.status = ConnectionStatus.ACTIVE
     connection.last_error = None
+    session.commit()
+    return _lms_out(connection)
+
+
+class SchoolIn(BaseModel):
+    school: str = Field(min_length=1, max_length=20)
+
+
+@router.put("/lms/school", response_model=LmsOut)
+def change_school(
+    body: SchoolIn,
+    session: Session = Depends(get_session),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
+) -> LmsOut:
+    """eClass를 연결할 학교를 바꾼다(12/6). 목록에 있는 학교만, eClass 토큰과 가져온 데이터가 없을 때만.
+
+    두 학교 데이터가 섞이면 eClass 번호가 겹칠 수 있어서다(app/domain/services/schools.py). 바꾸면 토큰이 없는
+    이전 연동 행은 지우고 새 학교로 하나 만든다(동기화 기록은 연동이 비워진 채 남는다).
+    """
+    user, connection = lms
+    school = schools.school_by_key(body.school.strip())
+    if school is None:
+        raise _bad("연결할 수 없는 학교입니다")
+    if connection.base_url == school.base_url:
+        return _lms_out(connection)
+    if eclass_data_exists(session, user.id):
+        raise _bad(
+            "학교를 바꾸려면 먼저 아래 'eClass에서 가져온 데이터만 지우기'에서 eClass 연결과 가져온 데이터를 지워 주세요",
+            status.HTTP_409_CONFLICT,
+        )
+    session.execute(sa.delete(LmsConnection).where(LmsConnection.user_id == user.id))
+    connection = LmsConnection(
+        user_id=user.id, provider=connection.provider, base_url=school.base_url, status=ConnectionStatus.ACTIVE
+    )
+    session.add(connection)
+    log_event(session, "lms.school_changed", user_id=user.id, props={"school": school.key})
     session.commit()
     return _lms_out(connection)
 

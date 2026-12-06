@@ -632,8 +632,14 @@ export function importLectureMaterials(courseId: string): Promise<LectureImport>
 
 // ---- 로그인·내 eClass 토큰 ------------------------------------------------------
 
+// 12/6: eClass를 연결할 수 있는 학교(서버 app/domain/services/schools.py의 목록)
+export type School = { key: string; name: string; base_url: string }
+
 export type LmsState = {
   base_url: string
+  school?: School | null // 목록에 없는 주소(내 PC·테스트용)면 null
+  schools?: School[]
+  can_change_school?: boolean // eClass 토큰과 가져온 데이터가 없을 때만 true
   configured: boolean
   token_saved: boolean
   token_set_at: string | null
@@ -688,6 +694,10 @@ export async function logout(): Promise<void> {
 
 export function saveLmsToken(token: string): Promise<LmsState> {
   return fetchJson('/api/lms/token', jsonInit('PUT', { token }))
+}
+
+export function setLmsSchool(school: string): Promise<LmsState> {
+  return fetchJson('/api/lms/school', jsonInit('PUT', { school }))
 }
 
 export function deleteLmsToken(): Promise<LmsState> {

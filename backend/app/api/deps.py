@@ -24,6 +24,7 @@ from app.config import settings
 from app.db import SessionLocal, get_session
 from app.domain.models import ConnectionStatus, LmsConnection, User
 from app.domain.models import LmsProvider as DbLmsProvider
+from app.domain.services import schools
 from app.domain.services.auth import read_session_token
 from app.domain.services.reuse import kst_date, mark_active
 from app.domain.services.token_box import TokenBoxError, decrypt_token
@@ -109,16 +110,34 @@ def note_active(session: Session, user: User) -> None:
         session.rollback()
 
 
-def get_lms(user: User = Depends(get_current_user), session: Session = Depends(get_session)) -> tuple[User, LmsConnection]:
-    """로그인한 사용자와 그 사용자의 eClass 연동. 처음이면 연동 행을 만든다(토큰은 비어 있음)."""
-    base_url = settings.CANVAS_BASE_URL.strip().rstrip("/")
-    query = sa.select(LmsConnection).where(
-        LmsConnection.user_id == user.id,
-        LmsConnection.provider == DbLmsProvider.CANVAS,
-        LmsConnection.base_url == base_url,
+def current_connection(session: Session, user: User) -> LmsConnection | None:
+    """사용자가 지금 쓰는 eClass 연동(연결할 수 있는 학교 주소 중 하나). 없으면 None."""
+    query = (
+        sa.select(LmsConnection)
+        .where(
+            LmsConnection.user_id == user.id,
+            LmsConnection.provider == DbLmsProvider.CANVAS,
+            LmsConnection.base_url.in_(schools.allowed_base_urls(settings.CANVAS_BASE_URL)),
+        )
+        .order_by(LmsConnection.token_ciphertext.is_(None), LmsConnection.created_at.desc(), LmsConnection.id)
     )
-    connection = session.scalars(query).first()
+    return session.scalars(query).first()
+
+
+def get_lms(user: User = Depends(get_current_user), session: Session = Depends(get_session)) -> tuple[User, LmsConnection]:
+    """로그인한 사용자와 그 사용자의 eClass 연동. 처음이면 기본 학교(CANVAS_BASE_URL)로 연동 행을 만든다(토큰은 비어 있음).
+
+    12/6: 학교마다 eClass 주소가 다르다(app/domain/services/schools.py). 사용자가 고른 학교의 연동 행 하나를 쓴다.
+    여러 행이 남아 있으면 토큰이 있는 것, 그다음 최근에 만든 것.
+    """
+    connection = current_connection(session, user)
     if connection is None:
+        base_url = schools.normalize_base_url(settings.CANVAS_BASE_URL)
+        query = sa.select(LmsConnection).where(
+            LmsConnection.user_id == user.id,
+            LmsConnection.provider == DbLmsProvider.CANVAS,
+            LmsConnection.base_url == base_url,
+        )
         try:
             connection = LmsConnection(
                 user_id=user.id, provider=DbLmsProvider.CANVAS, base_url=base_url, status=ConnectionStatus.ACTIVE
@@ -131,13 +150,18 @@ def get_lms(user: User = Depends(get_current_user), session: Session = Depends(g
     return user, connection
 
 
-def _env_token_allowed() -> bool:
-    return not settings.is_production and bool((settings.CANVAS_ACCESS_TOKEN or "").strip())
+def _env_token_allowed(connection: LmsConnection) -> bool:
+    """내 PC 개발용 예비 토큰(.env)을 이 연동에 써도 되는지. 그 토큰은 기본 학교 것이라 다른 학교 주소로는 보내지 않는다."""
+    return (
+        not settings.is_production
+        and bool((settings.CANVAS_ACCESS_TOKEN or "").strip())
+        and connection.base_url == schools.normalize_base_url(settings.CANVAS_BASE_URL)
+    )
 
 
 def lms_configured(connection: LmsConnection) -> bool:
     """이 연동으로 동기화할 수 있는지(토큰이 저장돼 있거나, 내 PC 개발용 예비 토큰이 있음)."""
-    return bool(connection.token_ciphertext) or _env_token_allowed()
+    return bool(connection.token_ciphertext) or _env_token_allowed(connection)
 
 
 def get_adapter_factory(secret: str = Depends(get_secret)) -> AdapterFactory:
@@ -147,7 +171,7 @@ def get_adapter_factory(secret: str = Depends(get_secret)) -> AdapterFactory:
                 token = decrypt_token(connection.token_ciphertext, secret)
             except TokenBoxError as exc:
                 raise LmsAuthError(str(exc)) from None
-        elif _env_token_allowed():
+        elif _env_token_allowed(connection):
             token = (settings.CANVAS_ACCESS_TOKEN or "").strip()
         else:
             raise LmsAuthError("eClass 토큰이 없습니다. 설정 화면에서 내 eClass 액세스 토큰을 넣어 주세요")
