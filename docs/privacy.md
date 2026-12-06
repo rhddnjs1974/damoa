@@ -16,7 +16,7 @@
 
 **모으는 것**
 - 계정: 이메일, 화면에 보일 이름, 비밀번호(scrypt 해시만), 가입 구분, 안내 동의 시각과 판(`users`).
-- eClass에서 가져온 것(본인이 토큰을 넣었을 때, 팀원과 파일럿 참가자 모두): 학기·과목, 주차와 강의 자료 목록, 과제, 내 제출 상태와 점수, 제출물 첨부의 본문, eClass 일정·공지(제목·시각·링크), eClass 쪽 내 사용자 번호(`lms_connections.external_user_id`, 실명은 저장하지 않음, `app/domain/services/lms_sync.py`). 토큰은 암호문으로만 저장(`lms_connections.token_ciphertext`). eClass에는 읽기만 한다. 11/20~11/28에는 파일럿 참가자가 토큰을 넣을 수 없었다(`PUT /api/lms/token`이 403). 11/28 회의에서 파일럿도 연결하기로 바꿨고, 파일럿 데이터를 지우는 날(12/31)에 토큰과 eClass에서 가져온 것도 계정과 함께 지운다.
+- eClass에서 가져온 것(본인이 토큰을 넣었을 때, 팀원과 파일럿 참가자 모두): 학기·과목, 주차와 강의 자료 목록, 강의 자료 원본(12/6부터, PDF와 파일만, `files.origin=LMS_MATERIAL`, 1인 저장 상한에 듦, `docs/eclass-materials.md`)과 그 본문, 과제, 내 제출 상태와 점수, 제출물 첨부의 본문, eClass 일정·공지(제목·시각·링크), eClass 쪽 내 사용자 번호(`lms_connections.external_user_id`, 실명은 저장하지 않음, `app/domain/services/lms_sync.py`). 토큰은 암호문으로만 저장(`lms_connections.token_ciphertext`). eClass에 글을 쓰거나 과제를 내지 않고 진도·출석도 보내지 않는다. 강의 자료를 받으려는 LTI 런치가 eClass에 '항목을 열었다'로 남을 수 있다(12/6부터, 안내에 적음). 11/20~11/28에는 파일럿 참가자가 토큰을 넣을 수 없었다(`PUT /api/lms/token`이 403). 11/28 회의에서 파일럿도 연결하기로 바꿨고, 파일럿 데이터를 지우는 날(12/31)에 토큰과 eClass에서 가져온 것도 계정과 함께 지운다.
 - 직접 올리거나 적은 것: 올린 파일과 뽑은 본문, 과목·주차 분류, 포트폴리오, 달력 일정, AI 결과물과 문제 풀이 기록.
 - PC 로컬 폴더(쓸 때만): 이름·경로·크기·수정 시각·지문·본문 앞부분을 후보 계산에 보내고 서버는 저장하지 않는다. 승인한 파일만 올린다(`docs/local-folder.md`).
 - 검색어와 결과 클릭(`search_events`).
@@ -31,6 +31,7 @@
 
 **보내는 곳**
 - Anthropic(미국, Claude API).
+  - 통합 노트(12/4~): 정리·더하기·AI와 고치기 때 그 과목 자료에서 자른 근거 문단, 자료 이름, 주차, 과목 이름, 노트 단원 제목과 문단(`app/domain/services/course_notes.py`). 필기 인식은 사진·PDF 쪽 그림, 녹음 출제 암시는 전사본에서 고른 구간, 빈칸 추측은 빈칸 둘레 글과 과목 자료 낱말 목록(`course_dictionary`, `app/domain/services/enrich.py`). 판 2026-12-06에 안내에 더함(그 전 판에는 빠져 있었음).
   - AI 학습 도구: 고른 자료의 본문과 자료 이름, 과목 이름, 고른 범위의 eClass 주차 항목 이름(`app/domain/services/ai_tools.py` `generate`, 화면 `ToolPage.tsx`의 안내와 같음).
   - AI로 과목 찾기(사용자가 누를 때만): 파일 본문 앞 3,000자(`SEND_CHARS`)와 과목 목록. 목록은 이번 학기 과목과 학기 정보가 없는 과목이고, 이번 학기를 정할 수 없으면 모든 과목이다. 과목마다 과목 이름, 학기 이름, 주차 항목(eClass 모듈) 이름을 넣는다. 과목 30개(`MAX_COURSES`), 과목마다 주차 항목 20개(`MAX_WEEK_LINES`), 항목 이름 80자까지. 파일 이름·다른 파일·사용자 정보는 보내지 않는다(`app/domain/services/classify_ai.py` `load_options`, `build_request`).
   - 사람 검증 채점 스크립트(팀원만, 팀이 실행할 때만): `scripts/judge_ai_quality.py --yes`가 팀원이 검증 화면에서 채점한 AI 결과물 항목의 글과 그 결과물에 넣은 자료의 발췌를 보낸다(자료 이름·결과물 제목은 보내지 않음). 검증 화면은 팀원만 쓰므로 파일럿 참가자의 자료는 들어가지 않는다.

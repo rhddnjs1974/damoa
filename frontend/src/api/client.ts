@@ -1677,6 +1677,7 @@ export type EclassData = {
   courses: number
   assignments: number
   files: number // eClass 제출물 첨부
+  lecture_materials?: number // 12/6 eClass에서 받은 강의 자료
   calendar_events: number
   artifacts: number // 과목과 함께 지워지는 내 AI 결과물
   my_files_unlinked: number // 남지만 과목 연결이 풀리는 내가 올린 파일

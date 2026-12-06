@@ -492,7 +492,7 @@ def test_eclass_delete_clears_hints_taken_from_eclass_submissions(
     client: TestClient, session: Session, user: User, storage: Path
 ) -> None:
     ids = _seed_eclass(session, user)
-    lms_file = session.scalars(sa.select(File).where(File.source == Source.CANVAS)).one()
+    lms_file = session.scalars(sa.select(File).where(File.origin == FileOrigin.LMS_SUBMISSION)).one()
     batch = uuid.uuid4()
     from_eclass = SearchTask(user_id=user.id, batch_id=batch, position=1, file_id=lms_file.id, course_id=ids["course"],
                              week_no=3, hint="제출물 본문에서 고른 구절입니다 다섯 낱말 이상", status=SearchTaskStatus.GAVE_UP,
@@ -562,7 +562,10 @@ def _seed_eclass(session: Session, user: User) -> dict[str, uuid.UUID]:
     my_note = File(user_id=user.id, origin=FileOrigin.USER_UPLOAD, filename="필기.pdf", course_id=course.id, term_id=term.id,
                    week_no=1, module_item_id=item.id, storage_key="uploads/cc/note.pdf", size_bytes=1)
     my_other = File(user_id=user.id, origin=FileOrigin.USER_UPLOAD, filename="다른 필기.pdf", course_id=manual.id, week_no=2)
-    session.add_all([lms_file, my_note, my_other])
+    # 12/6 eClass에서 받은 강의 자료: 제출물과 따로 세고 함께 지운다
+    lecture = File(user_id=user.id, origin=FileOrigin.LMS_MATERIAL, filename="1주차.pdf", source=Source.CANVAS,
+                   external_id="lx:c1", course_id=course.id, term_id=term.id, week_no=1)
+    session.add_all([lms_file, my_note, my_other, lecture])
     session.flush()
     session.add(SubmissionFile(submission_id=submission.id, file_id=lms_file.id))
     lms_event = CalendarEvent(user_id=user.id, kind=CalendarKind.LMS_EVENT, title="eClass 일정", start_at=utcnow(),
@@ -580,8 +583,8 @@ def _seed_eclass(session: Session, user: User) -> dict[str, uuid.UUID]:
 def test_eclass_data_counts_then_delete_keeps_my_files(client: TestClient, session: Session, user: User, storage: Path) -> None:
     ids = _seed_eclass(session, user)
     counts = client.get("/api/account/eclass-data").json()
-    assert counts == {"connected": True, "terms": 1, "courses": 1, "assignments": 1, "files": 1, "calendar_events": 1,
-                      "artifacts": 1, "my_files_unlinked": 1, "assignment_links": 0}
+    assert counts == {"connected": True, "terms": 1, "courses": 1, "assignments": 1, "files": 1, "lecture_materials": 1,
+                      "calendar_events": 1, "artifacts": 1, "my_files_unlinked": 1, "assignment_links": 0}
     res = client.delete("/api/account/eclass-data")
     assert res.status_code == 200 and res.json()["courses"] == 1
 

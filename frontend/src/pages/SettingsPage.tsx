@@ -38,7 +38,7 @@ function TokenCard({ me }: { me: Me }) {
     <section className="card">
       <h2>내 eClass 연결</h2>
       <p className="muted">
-        eClass({me.lms.base_url})에서 발급한 액세스 토큰을 넣으면 내 과목·과제·제출물을 가져옵니다. 토큰은 암호화해서
+        eClass({me.lms.base_url})에서 발급한 액세스 토큰을 넣으면 내 과목·과제·제출물과 교수님이 올린 강의 자료를 가져옵니다. 토큰은 암호화해서
         저장하고, 화면에 다시 보여 주지 않습니다.
       </p>
       <ol className="muted">

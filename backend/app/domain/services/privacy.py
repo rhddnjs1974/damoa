@@ -20,7 +20,7 @@ __all__ = [
 ]
 
 # 안내 판 번호. 안내 본문(화면·docs/privacy.md)을 바꿀 때 함께 올린다
-PRIVACY_VERSION = "2026-11-29"  # 11/29: 파일럿 참가자도 eClass 연결(11/28 회의)
+PRIVACY_VERSION = "2026-12-06"  # 12/6: eClass 강의 자료 원본 받기, 통합 노트·필기 인식이 Claude로 보내는 것(11/29: 파일럿도 eClass 연결)
 OPERATOR = "중앙대 캡스톤디자인 다모아 팀"
 # 파일럿 참가자 데이터를 지우는 날(scripts/delete_pilot_data.py를 이날 돌린다)
 PILOT_DATA_DELETE_DATE = "2026-12-31"

@@ -88,6 +88,7 @@ function eclassSummary(d: EclassData): string {
     `과목 ${d.courses}개`,
     `과제 ${d.assignments}개`,
     `제출물 첨부 ${d.files}개`,
+    `eClass 강의 자료 ${d.lecture_materials ?? 0}개`,
     `eClass 일정·공지 ${d.calendar_events}개`,
   ].join(', ')
 }

@@ -57,6 +57,7 @@ from app.domain.models import (
     EventLog,
     Feedback,
     File,
+    FileOrigin,
     LmsConnection,
     SearchEvent,
     SearchTask,
@@ -200,10 +201,11 @@ class EclassCounts:
     terms: int
     courses: int
     assignments: int
-    files: int  # eClass 제출물 첨부(파일 행)
+    files: int  # eClass 제출물 첨부(파일 행). 강의 자료는 lecture_materials로 따로 센다
     calendar_events: int
     artifacts: int  # 과목과 함께 지워지는 내 AI 결과물
     my_files_unlinked: int  # 과목 연결만 풀리는 내가 올린 파일
+    lecture_materials: int = 0  # 12/6 eClass에서 받은 강의 자료(함께 지워짐, Blob 실물 포함)
     assignment_links: int = 0  # 풀리는 '과제에 붙인 내 파일' 연결(과제와 함께 지워지고 다시 동기화해도 돌아오지 않음)
     storage_keys: list[str] = field(default_factory=list)
 
@@ -227,7 +229,9 @@ def eclass_counts(session: Session, user_id: uuid.UUID) -> EclassCounts:
         terms=count(Term, Term.user_id == user_id, Term.source == Source.CANVAS),
         courses=count(Course, Course.user_id == user_id, Course.source == Source.CANVAS),
         assignments=count(Assignment, Assignment.course_id.in_(courses)),
-        files=count(File, File.user_id == user_id, File.source == Source.CANVAS),
+        files=count(File, File.user_id == user_id, File.source == Source.CANVAS, File.origin != FileOrigin.LMS_MATERIAL),
+        lecture_materials=count(File, File.user_id == user_id, File.source == Source.CANVAS,
+                                File.origin == FileOrigin.LMS_MATERIAL),
         calendar_events=count(CalendarEvent, CalendarEvent.user_id == user_id, CalendarEvent.source == Source.CANVAS),
         artifacts=count(Artifact, Artifact.user_id == user_id, Artifact.course_id.in_(courses), Artifact.project_id.is_(None)),
         my_files_unlinked=count(

@@ -204,7 +204,8 @@ class EclassDataOut(BaseModel):
     terms: int
     courses: int
     assignments: int
-    files: int
+    files: int  # 제출물 첨부
+    lecture_materials: int  # 12/6 eClass에서 받은 강의 자료(함께 지워짐)
     calendar_events: int
     artifacts: int  # 과목과 함께 지워지는 내 AI 결과물
     my_files_unlinked: int  # 남지만 과목 연결이 풀리는 내가 올린 파일
@@ -213,7 +214,7 @@ class EclassDataOut(BaseModel):
 
 def _eclass_out(c: EclassCounts) -> EclassDataOut:
     return EclassDataOut(
-        connected=c.connected, terms=c.terms, courses=c.courses, assignments=c.assignments, files=c.files,
+        connected=c.connected, terms=c.terms, courses=c.courses, assignments=c.assignments, files=c.files, lecture_materials=c.lecture_materials,
         calendar_events=c.calendar_events, artifacts=c.artifacts, my_files_unlinked=c.my_files_unlinked,
         assignment_links=c.assignment_links,
     )
