@@ -72,6 +72,7 @@ function RunSummary({ run, now }: { run: SyncRun; now: number }) {
   if (run.status !== 'FAILED') {
     parts.push(`과목 ${run.course_count}개 (과제·주차 ${run.detail_course_count ?? 0}개 과목)`)
   }
+  if ((run.lecture_imported ?? 0) > 0) parts.push(`eClass 강의 자료 ${run.lecture_imported}개 받음`)
   if (run.finished_at) parts.push(`${seconds(run.started_at, run.finished_at).toFixed(1)}초`)
   if (run.error_count > 0) parts.push(`오류 ${run.error_count}건`)
   return (

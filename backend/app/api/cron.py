@@ -47,6 +47,8 @@ router = APIRouter(prefix="/cron", tags=["cron"])
 # advisory lock과 이 간격(같은 1시간 창 안)으로 막힌다
 AUTO_MIN_INTERVAL = timedelta(hours=6)
 START_BUDGET_SECONDS = 150.0  # 이 시간이 지나면 새 사용자를 시작하지 않는다(한 사람 이번 학기 동기화 실측 13.6초)
+# 12/6 자동 동기화 한 사람이 eClass 강의 자료에 쓰는 시간(정한 값). 150초에 시작해도 150 + 13.6 + 30 < 300초(함수 한도)
+AUTO_LECTURE_SECONDS = 30.0
 MIN_CRON_SECRET = 16
 TRIGGER_AUTO = "auto"
 _CRON_LOCK = 72_017_116  # 같은 일정이 겹쳐 두 번 와도 한 번만 돈다(PostgreSQL advisory lock 번호)
@@ -244,7 +246,8 @@ def _sync_one(
             run_id = run.id
     # 수동 버튼과 같은 실행 함수. 실패도 sync_runs에 남기고 예외를 밖으로 내지 않는다
     sync_api.run_sync_in_background(
-        session_factory, adapter, user_id, connection_id, run_id, SyncScope.CURRENT_TERM
+        session_factory, adapter, user_id, connection_id, run_id, SyncScope.CURRENT_TERM,
+        lecture_seconds=AUTO_LECTURE_SECONDS,
     )
     with session_factory() as session:
         finished = session.get(SyncRun, run_id)

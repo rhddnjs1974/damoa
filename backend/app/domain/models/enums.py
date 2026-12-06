@@ -135,6 +135,7 @@ class FileOrigin(StrEnum):
     USER_UPLOAD = "USER_UPLOAD"  # 사용자가 올린 학습 자료(필기 등)
     PROFILE_EVIDENCE = "PROFILE_EVIDENCE"  # 자격증·수상 증빙
     PROJECT = "PROJECT"  # 프로젝트·대외활동 자료
+    LMS_MATERIAL = "LMS_MATERIAL"  # eClass 주차 항목(LearningX)에서 받은 강의 자료 원본(12/6). external_id = "lx:<원본 번호>"
 
 
 class ArtifactKind(StrEnum):

@@ -88,6 +88,13 @@ eClass는 `per_page=100`으로 요청해도 **한 페이지에 50개까지만** 
 - LearningX 내부 API와 LTI 런치 경로는 쓰지 않습니다. 프로브의 런치 단계는 `--lti`를 붙일 때만 돕니다.
 - 학교에 공식 접근 방법을 문의합니다. 초안은 `docs/school-inquiry.md`입니다. 답이 오면 이 절에 덧붙입니다.
 
+### 결정 바꿈 (2026-12-06, 최재원)
+
+학교 라이선스 문제가 없음을 확인하고 위 11/14 결정을 바꿨습니다. 강의 자료(PDF와 파일)를 LTI 런치와 LearningX 내부 API로 직접 받습니다.
+12/6 실측으로 4·5단계가 풀렸습니다: content_id는 `attendance_items?include_detail=true`(Bearer `xn_api_token`, `include_detail`이 없으면 500)가 주고,
+원본은 `commons/contents?content_id=`의 `download_url`을 eClass 뷰어 Referer와 함께 받으면 됩니다(Referer가 없으면 500).
+받는 길, 상한, 실측 수치는 `eclass-materials.md`에 있습니다. 학교 문의(`school-inquiry.md`)는 더 하지 않아도 됩니다.
+
 ### 부수 효과
 
 LTI 런치는 학교 서버에 "학생이 항목을 열었다"로 기록될 수 있습니다. 11/14에는 이미 열어 본 항목(이산수학 강의01)으로만 런치했고, 진도 보고(`progress`) 요청은 보내지 않았습니다.

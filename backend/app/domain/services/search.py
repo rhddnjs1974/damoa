@@ -224,7 +224,7 @@ def _search(session: Session, user_id: uuid.UUID, query: str, terms: list[str], 
             .outerjoin(FileText, FileText.file_id == File.id)
             .where(
                 File.user_id == user_id,
-                File.origin.in_([FileOrigin.USER_UPLOAD, FileOrigin.LMS_SUBMISSION]),
+                File.origin.in_([FileOrigin.USER_UPLOAD, FileOrigin.LMS_SUBMISSION, FileOrigin.LMS_MATERIAL]),
                 File.superseded_by_id.is_(None),
                 _all_terms([File.filename, FileText.text], terms),
             )

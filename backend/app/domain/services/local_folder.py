@@ -30,7 +30,7 @@ MAX_PREVIEW_ITEMS = 50  # 한 요청에 보낼 수 있는 파일 수(배포 서�
 MAX_PREVIEW_CHARS = 20_000  # 본문은 앞에서 이만큼만 쓴다(11/16 실측: 분류 정확도가 전체 본문과 같음, docs/local-folder.md)
 # '이미 있음'·'새 판'을 견줄 내 파일: 직접 올린 자료(과목 자료). 포트폴리오 증빙·프로젝트 파일은 과목 자료가 아니라 빼고,
 # eClass 제출물은 지문이 없어(메타데이터만) 이름이 같아도 내용이 다른지 알 수 없다(11/16 검토)
-_COMPARABLE = (FileOrigin.USER_UPLOAD,)
+_COMPARABLE = (FileOrigin.USER_UPLOAD, FileOrigin.LMS_MATERIAL)  # 12/6 eClass에서 받은 강의 자료도 '이미 있음'
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 
 

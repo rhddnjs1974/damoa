@@ -218,7 +218,7 @@ def _eligible_materials(session: Session, user_ids: Iterable[uuid.UUID], end: da
                 files = session.scalars(
                     sa.select(File.id).where(
                         File.user_id == uid, File.term_id.in_(past_ids), File.superseded_by_id.is_(None),
-                        File.origin.in_([FileOrigin.LMS_SUBMISSION, FileOrigin.USER_UPLOAD]),
+                        File.origin.in_([FileOrigin.LMS_SUBMISSION, FileOrigin.USER_UPLOAD, FileOrigin.LMS_MATERIAL]),
                     )
                 ).all()
                 out.update(("file", str(f)) for f in files)

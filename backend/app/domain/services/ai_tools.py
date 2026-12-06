@@ -227,7 +227,7 @@ def list_sources(session: Session, user: User, course: Course, week_from: int | 
     uploads = session.execute(
         sa.select(File, FileText.char_count, FileText.text if with_text else sa.literal(""))
         .join(FileText, FileText.file_id == File.id)
-        .where(File.user_id == user.id, File.course_id == course.id, File.origin == FileOrigin.USER_UPLOAD,
+        .where(File.user_id == user.id, File.course_id == course.id, File.origin.in_([FileOrigin.USER_UPLOAD, FileOrigin.LMS_MATERIAL]),
                File.superseded_by_id.is_(None), FileText.char_count > 0)
         .order_by(File.week_no.is_(None), File.week_no, File.filename)
     ).all()

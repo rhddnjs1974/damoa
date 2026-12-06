@@ -53,6 +53,8 @@ def infer(filename: str, *, origin: FileOrigin, enrich_kind: str | None, in_assi
           module_item: bool) -> tuple[MaterialKind, str]:
     """사용자가 고르지 않은 파일의 종류와 이유 한 줄."""
     name = filename.lower()
+    if origin == FileOrigin.LMS_MATERIAL:
+        return MaterialKind.LECTURE, "eClass 강의 자료"
     if origin == FileOrigin.LMS_SUBMISSION:
         return MaterialKind.ASSIGNMENT, "eClass에 낸 제출물"
     if in_assignment:

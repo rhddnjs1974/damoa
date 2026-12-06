@@ -1,0 +1,266 @@
+"""eClass 강의 자료(강의안) 직접 가져오기. 12/6 최재원 결정(학교 라이선스 확인, docs/eclass-materials.md).
+
+- 받는 것: 과목 주차 항목의 외부 도구(LearningX) 안에 있는 PDF와 파일(PPT·한글 등). 영상은 받지 않는다(저장 한도).
+- 언제: 동기화가 끝난 뒤 이번 학기 과목(app/api/sync.py), 과목 화면의 'eClass 강의안 가져오기'(지난 학기 과목도).
+- 저장: files 행 하나(origin LMS_MATERIAL, source = 연동 종류, external_id "lx:<원본 번호>"). 과목·학기·주차(eClass 주차)와
+  그 주차 항목(module_item_id)을 붙인다. 실물은 내가 올린 파일과 같은 곳(배포 서버 Blob, 내 PC 저장 폴더)에 두고 1인 저장
+  상한에 든다. 본문을 뽑아 분류·검색·통합 노트가 쓴다.
+- 다시 받지 않기: 같은 원본 번호의 행이 있으면 건너뛴다. 사용자가 지운 강의 자료와 이미 올린 파일과 내용이 똑같아 받지 않은
+  원본은 event_logs에 `lecture_material.skip`(원본 번호와 이유)로 남겨 다음에도 받지 않는다(새 칸을 만들지 않음, 12/6 최재원 결정).
+- 상한: 한 번에 MAX_FILES_PER_RUN개, 시간 예산 안에서만. 남은 것은 다음 동기화나 버튼으로 이어 받는다
+  (배포 서버는 동기화를 요청 안에서 최대 300초 돌림).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import mimetypes
+import time
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import sqlalchemy as sa
+from sqlalchemy.orm import Session
+
+from app.domain.models import (
+    Course,
+    CourseModule,
+    EventLog,
+    File,
+    FileOrigin,
+    FileText,
+    ModuleItem,
+    ModuleItemKind,
+    Source,
+    User,
+)
+from app.domain.services.enrich import plan_on_upload
+from app.domain.services.metrics import log_event
+from app.domain.services.my_files import LECTURE_SKIP_EVENT, MyFileError, check_room
+from app.domain.services.similar_files import find_new_pairs_safely
+from app.domain.services.uploads import MAX_UPLOAD_BYTES, _storage_key, _write_blob, clean_filename, ensure_local_blob
+from app.integrations.extract import extract_text
+from app.integrations.lms.base import (
+    DOWNLOADABLE_MATERIALS,
+    LmsAdapter,
+    LmsAuthError,
+    LmsCapability,
+    LmsError,
+    LmsPermissionError,
+    lecture_item_id,
+    lecture_tool_url,
+)
+
+SKIP_EVENT = LECTURE_SKIP_EVENT
+IMPORT_EVENT = "lecture_material.import"
+MAX_FILES_PER_RUN = 30  # 정한 값. 이번 학기 8과목 첫 가져오기도 몇 번에 나눠 끝난다
+SYNC_SECONDS = 120.0  # 동기화 뒤에 쓰는 시간(정한 값). 동기화 자체는 이번 학기 2.6초(11/14 실측)
+BUTTON_SECONDS = 150.0  # 과목 화면 버튼 한 번(정한 값, 배포 서버 요청 300초 안)
+MAX_MATERIAL_BYTES = MAX_UPLOAD_BYTES  # 직접 올리기와 같은 50MB
+
+
+@dataclass
+class ImportReport:
+    courses: int = 0  # 강의 자료 목록을 받은 과목 수
+    imported: int = 0
+    same: int = 0  # 이미 올린 파일과 내용이 같아 받지 않음
+    videos: int = 0  # 영상이라 받지 않음(목록에만 있음)
+    remaining: int = 0  # 개수·시간 상한, 저장 공간 부족으로 다음에
+    failed: int = 0
+    no_room: bool = False
+    errors: list[str] = field(default_factory=list)
+    file_ids: list[uuid.UUID] = field(default_factory=list)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"courses": self.courses, "imported": self.imported, "same": self.same, "videos": self.videos,
+                "remaining": self.remaining, "failed": self.failed, "no_room": self.no_room, "errors": self.errors[:10]}
+
+
+def key_of(content_id: str) -> str:
+    return f"lx:{content_id}"
+
+
+def lecture_tools(session: Session, course: Course) -> list[ModuleItem]:
+    """과목 주차 항목 중 LearningX 강의 항목(런치에 쓸 도구 id와 주소가 있는 것), 주차·항목 순서대로."""
+    rows = session.scalars(
+        sa.select(ModuleItem)
+        .join(CourseModule, CourseModule.id == ModuleItem.module_id)
+        .where(CourseModule.course_id == course.id, ModuleItem.kind == ModuleItemKind.EXTERNAL_TOOL,
+               ModuleItem.content_external_id.is_not(None))
+        .order_by(CourseModule.position.nulls_last(), ModuleItem.position.nulls_last())
+    ).all()
+    return [r for r in rows if lecture_tool_url(r.external_url)]
+
+
+def has_lecture_tools(session: Session, course: Course) -> bool:
+    return bool(lecture_tools(session, course))
+
+
+def _known_keys(session: Session, user: User) -> set[str]:
+    have = set(session.scalars(
+        sa.select(File.external_id).where(File.user_id == user.id, File.origin == FileOrigin.LMS_MATERIAL,
+                                          File.external_id.is_not(None))
+    ).all())
+    for props in session.scalars(sa.select(EventLog.props).where(EventLog.user_id == user.id, EventLog.name == SKIP_EVENT)):
+        if isinstance(props, dict) and props.get("key"):
+            have.add(str(props["key"]))
+    return have
+
+
+def _modified(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None and 2000 <= parsed.year <= 2100 else None
+
+
+def _name(name: str, content_type: str) -> str:
+    out = clean_filename(name)
+    if content_type == "pdf" and not out.lower().endswith(".pdf"):
+        out = (out + ".pdf")[-255:]
+    return out
+
+
+# 배포 서버의 Blob에 올리는 함수(경로, 내용, 종류 → storage_key). API가 blob_store.server_uploader()를 넘긴다
+Uploader = Callable[[str, bytes, str | None], str]
+
+
+def _store(storage_dir: Path, upload: Uploader | None, user: User, name: str, data: bytes, sha: str) -> tuple[str, bool]:
+    """실물을 두고 (storage_key, 내 PC 저장인지). 배포 서버는 Blob(사용자 경로 아래 고유 경로), 내 PC는 저장 폴더."""
+    if upload is not None:
+        return upload(f"u/{user.id}/{uuid.uuid4().hex}/{name}", data, mimetypes.guess_type(name)[0]), False
+    key = _storage_key(sha, name)
+    _write_blob(storage_dir, key, data)
+    return key, True
+
+
+def import_materials(
+    session: Session,
+    user: User,
+    adapter: LmsAdapter,
+    courses: list[Course],
+    storage_dir: Path,
+    storage_limit: int,
+    *,
+    seconds: float,
+    max_files: int = MAX_FILES_PER_RUN,
+    upload: Uploader | None = None,
+) -> ImportReport:
+    """과목들의 eClass 강의 자료 중 아직 없는 것을 받는다. 파일마다 commit한다. eClass 인증 실패는 LmsAuthError로 올린다."""
+    report = ImportReport()
+    if not adapter.supports(LmsCapability.LECTURE_MATERIALS):
+        return report
+    deadline = time.monotonic() + seconds
+    known = _known_keys(session, user)
+    source = Source(str(adapter.provider))
+    lx: Any = None
+    try:
+        for course in courses:
+            tools = lecture_tools(session, course)
+            if not tools or not course.external_id:
+                continue
+            first = tools[0]
+            try:
+                if lx is None:
+                    lx = adapter.open_lecture_materials(course.external_id, first.content_external_id or "", first.external_url or "")
+                try:
+                    materials = lx.list_materials(course.external_id)
+                except LmsPermissionError:
+                    # 앞 과목에서 연 접속이 이 과목에 통하지 않으면 이 과목 항목으로 한 번 더 연다(12/6 실측에서는 같은 접속으로 열림)
+                    lx.close()
+                    lx = adapter.open_lecture_materials(course.external_id, first.content_external_id or "", first.external_url or "")
+                    materials = lx.list_materials(course.external_id)
+            except LmsAuthError:
+                raise
+            except LmsError as exc:
+                report.failed += 1
+                report.errors.append(f"{course.name}: {exc}"[:200])
+                continue
+            report.courses += 1
+            by_item = {lecture_item_id(t.external_url): t for t in tools}
+            for m in materials:
+                if m.content_type not in DOWNLOADABLE_MATERIALS:
+                    report.videos += m.content_type == "mp4"
+                    continue
+                if not m.downloadable or key_of(m.content_id or "") in known:
+                    continue
+                if report.no_room or report.imported >= max_files or time.monotonic() > deadline:
+                    report.remaining += 1
+                    continue
+                if _import_one(session, user, course, source, lx, m, by_item.get(m.item_id), storage_dir, upload,
+                               storage_limit, known, report):
+                    session.commit()
+    finally:
+        if lx is not None:
+            lx.close()
+    if report.imported or report.same or report.failed:
+        log_event(session, IMPORT_EVENT, user_id=user.id, props=report.as_dict())
+        session.commit()
+    if report.imported:
+        find_new_pairs_safely(session, user.id)
+    return report
+
+
+def _import_one(
+    session: Session, user: User, course: Course, source: Source, lx: Any, m: Any, item: ModuleItem | None,
+    storage_dir: Path, upload: Uploader | None, storage_limit: int, known: set[str], report: ImportReport,
+) -> bool:
+    key = key_of(m.content_id)
+    try:
+        data, raw_name = lx.download(m, MAX_MATERIAL_BYTES)
+    except LmsAuthError:
+        raise
+    except LmsError as exc:
+        report.failed += 1
+        report.errors.append(f"{m.title}: {exc}"[:200])
+        return False
+    name = _name(raw_name, m.content_type)
+    sha = hashlib.sha256(data).hexdigest()
+    same = session.scalars(
+        sa.select(File.id).where(File.user_id == user.id, File.sha256 == sha, File.superseded_by_id.is_(None)).limit(1)
+    ).first()
+    if same is not None:
+        # 사용자가 이미 올린 강의안과 똑같다. 두 벌로 두면 노트·검색에 같은 글이 두 번 들어가므로 받지 않는다
+        log_event(session, SKIP_EVENT, user_id=user.id, props={"key": key, "reason": "same", "file_id": str(same)})
+        known.add(key)
+        report.same += 1
+        return True
+    try:
+        check_room(session, user.id, len(data), storage_limit)
+    except MyFileError:
+        report.no_room = True
+        report.remaining += 1
+        return False
+    try:
+        storage_key, local = _store(storage_dir, upload, user, name, data, sha)
+    except OSError as exc:
+        report.failed += 1
+        report.errors.append(f"{m.title}: 저장 실패({type(exc).__name__})")
+        return False
+    file = File(
+        user_id=user.id, origin=FileOrigin.LMS_MATERIAL, source=source, external_id=key, filename=name,
+        content_type=mimetypes.guess_type(name)[0], size_bytes=len(data), storage_key=storage_key, sha256=sha,
+        course_id=course.id, term_id=course.term_id, week_no=None if course.is_user_made else m.week_no,
+        module_item_id=item.id if item is not None else None, modified_at=_modified(m.updated_at),
+    )
+    session.add(file)
+    session.flush()
+    if local:
+        ensure_local_blob(storage_dir, storage_key, data)
+    extracted = extract_text(name, data)
+    session.add(FileText(
+        file_id=file.id, method=extracted.method, text=extracted.text, char_count=extracted.char_count,
+        truncated=extracted.truncated, error=extracted.error,
+        **plan_on_upload(name, extracted.method, extracted.char_count, data),
+    ))
+    known.add(key)
+    report.imported += 1
+    report.file_ids.append(file.id)
+    return True

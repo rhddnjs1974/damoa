@@ -14,6 +14,7 @@
   정하고 서버는 확인만 한다. random_suffix=False(무작위 꼬리 없음)와 allowOverwrite=False를 함께 주면 같은 경로에 실물이
   이미 있을 때 두 번째 올리기가 거절되므로(같은 라이브러리 index.d.ts의 allowOverwrite 설명) 토큰 하나로 실물 하나만
   만들 수 있다(11/20 재검토 4번).
+- put_blob: 서버가 eClass에서 받은 강의 자료를 올린다(12/6).
 - delete_blob: 사용자가 내 파일을 지울 때, 등록을 거절할 때 실물을 지운다(11/19 결정 11). 실패하면 BlobReadError(호출하는
   쪽이 기록만 하고 넘어감).
 - list_blobs: 고아 실물 정리(하루 1회 작업)가 저장소에 있는 실물 목록을 읽는다(경로, 크기, 올린 시각).
@@ -30,7 +31,7 @@ import hmac
 import json
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import datetime
 
 __all__ = [
@@ -41,6 +42,8 @@ __all__ = [
     "delete_blob",
     "list_blobs",
     "make_client_token",
+    "put_blob",
+    "server_uploader",
     "read_blob",
 ]
 
@@ -113,6 +116,40 @@ def read_blob(pathname: str, max_bytes: int) -> bytes:
     if len(body) > max_bytes:
         raise BlobReadError(f"파일이 {max_bytes // (1024 * 1024)}MB를 넘습니다")
     return body
+
+
+def put_blob(pathname: str, data: bytes, content_type: str | None = None) -> None:
+    """서버가 받은 실물을 비공개 Blob 하나로 올린다(12/6 eClass 강의 자료). 같은 경로가 있으면 거절(덮어쓰기 금지).
+
+    브라우저가 바로 올리는 길(make_client_token)과 달리 서버가 eClass에서 받은 파일을 넣을 때만 쓴다. 실패하면 BlobReadError.
+    """
+    if not blob_enabled():
+        raise BlobReadError("Blob 읽기·쓰기 토큰이 설정되지 않았습니다")
+    from vercel.blob.sync import BlobError
+    from vercel.blob.sync import put_blob as _put
+
+    try:
+        _put(pathname, data, access="private", content_type=content_type, add_random_suffix=False, allow_overwrite=False)
+    except BlobError as exc:
+        raise BlobReadError(f"파일 저장소에 올리지 못했습니다({type(exc).__name__})") from None
+
+
+def server_uploader() -> Callable[[str, bytes, str | None], str] | None:
+    """배포 서버(Blob 켜짐)면 '경로·내용·종류 → storage_key'로 올리는 함수, 아니면 None(내 PC 저장 폴더를 쓴다).
+
+    domain은 이 모듈을 import하지 않으므로(tests/test_boundaries.py) API가 이 함수를 넘긴다. 실패는 OSError로 바꿔 준다.
+    """
+    if not (os.environ.get("VERCEL") and blob_enabled()):
+        return None
+
+    def upload(pathname: str, data: bytes, content_type: str | None) -> str:
+        try:
+            put_blob(pathname, data, content_type)
+        except BlobReadError as exc:
+            raise OSError(str(exc)) from None
+        return BLOB_KEY_PREFIX + pathname
+
+    return upload
 
 
 def delete_blob(pathnames: list[str]) -> None:

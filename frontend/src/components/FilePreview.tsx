@@ -143,6 +143,10 @@ function FilePreview({ file, onClose }: { file: FileItem; onClose: () => void })
             <>
               eClass 제출물 <SourceBadge kind="eclass" />
             </>
+          ) : file.origin === 'LMS_MATERIAL' ? (
+            <>
+              eClass 강의 자료 <SourceBadge kind="eclass" />
+            </>
           ) : (
             <>
               내가 올린 파일 <SourceBadge kind="user" />

@@ -40,6 +40,7 @@ from app.integrations.lms.base import (
 )
 from app.integrations.lms.canvas import mapper
 from app.integrations.lms.canvas.client import DEFAULT_TIMEOUT, CanvasClient
+from app.integrations.lms.canvas.learningx import LearningXSession, open_learningx
 
 API = "/api/v1"
 # calendar_events·announcements의 context_codes[]는 Canvas가 한 요청에 10개까지 받는다(공식 문서)
@@ -87,6 +88,8 @@ class CanvasAdapter(LmsAdapter):
             # 오류로 적고 계속한다(401은 권한 부족으로 본다). 끄려면 아래 두 줄을 빼면 된다(홈은 직접 넣은 일정만 보임)
             LmsCapability.CALENDAR,
             LmsCapability.ANNOUNCEMENTS,
+            # 12/6: 주차 항목 외부 도구(LearningX) 안의 강의 자료. LearningX 항목이 없는 과목은 도메인이 부르지 않는다
+            LmsCapability.LECTURE_MATERIALS,
         }
     )
 
@@ -101,6 +104,7 @@ class CanvasAdapter(LmsAdapter):
     ) -> None:
         # transport: 테스트에서 httpx.MockTransport를 넣는다
         self._client = client or CanvasClient(base_url, auth, timeout=timeout, transport=transport)
+        self._transport = transport  # 강의 자료 접속(learningx.py)도 같은 transport를 쓴다(시험)
         self.base_url = self._client.base_url
         # 화면·로그에 써도 되는 인증 방식 이름(비밀값 없음)
         self.auth_label: str = getattr(auth, "label", type(auth).__name__)
@@ -165,6 +169,13 @@ class CanvasAdapter(LmsAdapter):
             permission_scoped=True,
         )
         return [mapper.map_attachment(row) for row in rows if isinstance(row, Mapping)]
+
+    def open_lecture_materials(self, course_external_id: str, tool_id: str, tool_url: str) -> LearningXSession:
+        """주차 항목 하나로 LearningX에 런치해 강의 자료 접속을 연다(learningx.py, 12/6 실측 경로)."""
+        return open_learningx(
+            lambda path, params: self._client.get_json(path, params), self.base_url, course_external_id, tool_id, tool_url,
+            transport=self._transport,
+        )
 
     def list_calendar_events(
         self, course_external_ids: Sequence[str], start: datetime, end: datetime

@@ -16,6 +16,7 @@ DELETE /api/assignments/{id}/files/{file_id}    떼기
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 from datetime import date, datetime
 from typing import Any, Literal
 
@@ -31,7 +32,10 @@ from app.api.collections import (
     list_collections,
     related_courses,
 )
-from app.api.deps import get_lms
+from app.api.deps import AdapterFactory, get_adapter_factory, get_lms, get_storage_dir
+from app.config import settings
+from app.integrations import blob_store
+from app.integrations.lms.base import LmsAuthError
 from app.api.files import FileOut, file_out, preview_of
 from app.db import get_session
 from app.domain.classify.loader import term_windows
@@ -75,6 +79,7 @@ from app.domain.services.course_weeks import (
     week_range,
     week_start_of,
 )
+from app.domain.services import lecture_materials
 from app.domain.services.course_focus import course_focus
 from app.domain.services.material_kind import kind_of, kinds_for
 from app.domain.services.metrics import log_event
@@ -308,6 +313,9 @@ class CourseDetailOut(BaseModel):
     html_url: str | None = None
     details_synced: bool = True
     upload_count: int = 0
+    # 12/6 eClass 강의 자료: 받아 둔 수, 이 과목 주차에 LearningX 강의 항목이 있어 가져올 수 있는지
+    lecture_material_count: int = 0
+    lecture_source: bool = False
     current_term_year: int | None = None  # 'N년 전' 계산용(이번 학기의 연도)
     today: date | None = None  # 서버가 본 오늘(한국 날짜). 화면이 '이번 주'·마감 지남을 같은 기준으로 본다
     weeks: list[WeekOut]
@@ -469,6 +477,7 @@ def course_detail(
         ).all()
     )
     upload_count = 0
+    material_count = 0  # 12/6 eClass에서 받은 강의 자료 수
     kinds = kinds_for(session, files)  # 12/2 자료 종류(한 번에 추론)
     # 12/2 칸반 카드 미리보기(본문 앞 400자만 읽어 다듬음)
     previews = {
@@ -480,7 +489,8 @@ def course_detail(
     for file in files:
         if file.id in linked or file.id in orphans:
             continue
-        upload_count += file.origin != FileOrigin.LMS_SUBMISSION
+        upload_count += file.origin not in (FileOrigin.LMS_SUBMISSION, FileOrigin.LMS_MATERIAL)
+        material_count += file.origin == FileOrigin.LMS_MATERIAL
         out = file_out(session, file, kinds.get(file.id), previews.get(file.id))
         if file.module_item_id is not None and file.module_item_id in item_outs:
             # 강의안 항목에 붙인 파일(내 필기, 12/2부터 강의안 원본도)은 그 항목 바로 아래에(주차 칸에 한 번 더 넣지 않는다)
@@ -555,6 +565,8 @@ def course_detail(
         html_url=course.html_url,
         details_synced=details_synced or user_made,  # 프로젝트 과목·모음은 eClass에서 가져올 것이 없다
         upload_count=upload_count,
+        lecture_material_count=material_count,
+        lecture_source=not user_made and lecture_materials.has_lecture_tools(session, course),
         current_term_year=next((t.year for t in terms if t.id == current), None),
         today=today,
         weeks=[weeks[k] for k in sorted(weeks)],
@@ -716,6 +728,53 @@ class WeekFocusOut(BaseModel):
     week_no: int | None
     shared: list[SharedConceptOut]
     emphasis: list[EmphasisOut]
+
+
+class LectureImportOut(BaseModel):
+    imported: int
+    same: int  # 이미 올린 파일과 똑같아 받지 않음
+    videos: int  # 영상이라 받지 않음
+    remaining: int  # 상한·저장 공간 때문에 다음에
+    failed: int
+    no_room: bool
+    errors: list[str]
+
+
+@router.post("/courses/{course_id}/lecture-materials", response_model=LectureImportOut)
+def import_lecture_materials(
+    course_id: uuid.UUID,
+    session: Session = Depends(get_session),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
+    adapter_factory: AdapterFactory = Depends(get_adapter_factory),
+    storage_dir: Path = Depends(get_storage_dir),
+) -> LectureImportOut:
+    """이 과목의 eClass 강의 자료(PDF·파일) 중 아직 없는 것을 받는다(12/6). 지난 학기 과목도 된다.
+
+    한 번에 lecture_materials.MAX_FILES_PER_RUN개, BUTTON_SECONDS 안에서. remaining이 0보다 크면 화면이 다시 부른다.
+    """
+    user, connection = lms
+    course = session.get(Course, course_id)
+    if course is None or course.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "과목이 없습니다"})
+    if course.is_user_made or not lecture_materials.has_lecture_tools(session, course):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail={"message": "이 과목에는 eClass 강의 자료 항목이 없습니다. 먼저 동기화해 주세요"})
+    try:
+        adapter = adapter_factory(connection)
+    except LmsAuthError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": str(exc)}) from None
+    try:
+        with adapter:
+            report = lecture_materials.import_materials(
+                session, user, adapter, [course], storage_dir, int(settings.STORAGE_LIMIT_BYTES),
+                seconds=lecture_materials.BUTTON_SECONDS, upload=blob_store.server_uploader(),
+            )
+    except LmsAuthError:
+        session.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail={"message": "eClass 인증이 만료되었습니다. 설정에서 토큰을 다시 넣어 주세요"}) from None
+    return LectureImportOut(imported=report.imported, same=report.same, videos=report.videos, remaining=report.remaining,
+                            failed=report.failed, no_room=report.no_room, errors=report.errors[:5])
 
 
 @router.get("/courses/{course_id}/focus", response_model=list[WeekFocusOut])

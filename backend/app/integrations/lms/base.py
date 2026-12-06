@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import enum
+import re
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -43,6 +44,8 @@ class LmsCapability(enum.StrEnum):
     # 11/19 홈 달력. eClass가 학생 토큰에 주는지는 아직 실측 전(docs/lms-adapter.md 8절)
     CALENDAR = "calendar"  # 과목 달력 일정(제목·시각·링크)
     ANNOUNCEMENTS = "announcements"  # 과목 공지(제목·올린 시각·링크, 본문은 쓰지 않음)
+    # 12/6 주차 항목 외부 도구(중앙대 LearningX) 안의 강의 자료 원본. 학교 라이선스 확인 뒤 최재원 결정
+    LECTURE_MATERIALS = "lecture_materials"
 
 
 class SubmissionState(enum.StrEnum):
@@ -282,6 +285,38 @@ def unique_terms(courses: Iterable[LmsCourse]) -> list[LmsTerm]:
 # ---------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class LectureMaterial:
+    """강의 자료 항목 하나(값만, 비밀 없음). 12/6 eClass(LearningX) 강의 자료 받기(canvas/learningx.py)."""
+
+    item_id: str
+    course_id: str
+    title: str
+    week_no: int | None
+    content_type: str  # pdf, file, mp4, ...
+    content_id: str | None
+    file_name: str | None
+    published: bool
+    updated_at: str | None
+
+    @property
+    def downloadable(self) -> bool:
+        return self.content_type in DOWNLOADABLE_MATERIALS and bool(self.content_id) and self.published
+
+
+DOWNLOADABLE_MATERIALS = frozenset({"pdf", "file"})  # 12/6 최재원 결정: PDF와 파일만(영상은 받지 않음)
+
+
+def lecture_tool_url(external_url: str | None) -> bool:
+    """주차 항목의 외부 도구 주소가 LearningX 강의 항목인지(…/learningx/lti/…/items/view/{번호})."""
+    return bool(external_url) and re.search(r"/learningx/lti/[^?#]*/items/view/\d+", external_url or "") is not None
+
+
+def lecture_item_id(external_url: str | None) -> str | None:
+    m = re.search(r"/items/view/(\d+)", external_url or "")
+    return m.group(1) if m else None
+
+
 class LmsError(Exception):
     """LMS 연동 오류의 최상위. status_code·path는 있으면 채운다(path에는 query string 없음)."""
 
@@ -374,6 +409,13 @@ class LmsAdapter(ABC):
     ) -> list[LmsAnnouncement]:
         """과목들의 공지 중 [start, end) 기간에 올린 것. 기본은 미지원(capability ANNOUNCEMENTS)."""
         raise LmsNotSupportedError(f"{self.provider} 어댑터는 공지 목록을 지원하지 않습니다")
+
+    def open_lecture_materials(self, course_external_id: str, tool_id: str, tool_url: str) -> Any:
+        """주차 항목의 외부 도구(도구 id·주소)로 강의 자료 접속을 연다(capability LECTURE_MATERIALS). 기본은 미지원.
+
+        돌려주는 객체: list_materials(과목 id), download(항목, max_bytes) → (내용, 파일 이름), close().
+        """
+        raise LmsNotSupportedError(f"{self.provider} 어댑터는 강의 자료 받기를 지원하지 않습니다")
 
     def close(self) -> None:
         """네트워크 연결 등 자원 정리. 기본은 할 일 없음."""

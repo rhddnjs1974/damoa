@@ -168,7 +168,7 @@ def load_candidates(
         .where(
             File.user_id == user_id,
             File.course_id.in_(ids),
-            File.origin == FileOrigin.USER_UPLOAD,
+            File.origin.in_([FileOrigin.USER_UPLOAD, FileOrigin.LMS_MATERIAL]),  # 12/6 eClass 강의 자료도 과목 근거
             File.superseded_by_id.is_(None),  # 백업본·이전 버전은 같은 내용이 남는 쪽에 있다
         )
         .order_by(File.created_at.desc())
@@ -298,7 +298,7 @@ def load_prior_files(session: Session, user_id: uuid.UUID, files: Sequence[Batch
     rows = session.execute(
         sa.select(File.id, File.filename, File.modified_at, File.course_id).where(
             File.user_id == user_id,
-            File.origin == FileOrigin.USER_UPLOAD,
+            File.origin.in_([FileOrigin.USER_UPLOAD, FileOrigin.LMS_MATERIAL]),  # 12/6 eClass 강의 자료도 과목 근거
             File.course_id.is_not(None),
             File.superseded_by_id.is_(None),
         )

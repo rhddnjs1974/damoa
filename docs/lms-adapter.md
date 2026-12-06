@@ -52,6 +52,7 @@ flowchart LR
 | `list_course_files(course_external_id)` | `list[LmsAttachment]` | COURSE_FILES | 강의자료 파일 목록. **Canvas@중앙대는 미지원**(4절) |
 | `list_calendar_events(course_external_ids, start, end)` | `list[LmsCalendarEvent]` | CALENDAR | 11/19. 과목들의 달력 일정 중 [start, end)에 걸친 것. 기본 구현은 `LmsNotSupportedError` |
 | `list_announcements(course_external_ids, start, end)` | `list[LmsAnnouncement]` | ANNOUNCEMENTS | 11/19. 과목들의 공지 중 그 기간에 올린 것(본문 없이). 기본 구현은 `LmsNotSupportedError` |
+| `open_lecture_materials(course_external_id, tool_id, tool_url)` | 강의 자료 접속(`list_materials`, `download`, `close`) | LECTURE_MATERIALS | 12/6. 주차 항목의 외부 도구로 런치해 강의 자료 목록과 원본을 받음. Canvas만 구현, 기본 구현은 `LmsNotSupportedError` |
 | `supports(cap)` / `require(cap)` | `bool` / 없음 | — | 호출 전에 지원 여부 확인. `require`는 미지원이면 `LmsNotSupportedError` |
 | `capabilities` | `frozenset[LmsCapability]` | — | 어댑터가 실제로 가져올 수 있는 기능 집합 |
 
@@ -194,8 +195,8 @@ with get_adapter("canvas", settings) as adapter:
 | 무엇 | 결과(인수인계 4.3) | 어댑터 처리 |
 |---|---|---|
 | 강의자료 파일 목록 `GET /api/v1/courses/:id/files` | **401** "사용자에게 이 동작을 수행할 권한이 없음" (학생 권한 차단) | `capabilities`에서 `COURSE_FILES` 제외. `list_course_files()`는 실제로 호출해 401이면 `LmsPermissionError`를 그대로 올림(빈 목록으로 숨기지 않음) |
-| LearningX API `GET /learningx/api/v1/...` | **401**. 별도 인증 필요 | 호출하지 않음. 어댑터에 구현 없음 |
-| 모듈 항목의 실제 강의자료 | 항목 대부분이 `type: "ExternalTool"`이고 `external_url`이 LearningX(`/learningx/lti/lecture_attendance/items/view/...`)를 가리킴 | 항목 제목·링크(`html_url`, `external_url`)만 가져옴. 파일 실물은 못 가져옴 |
+| LearningX API `GET /learningx/api/v1/...` | Canvas 토큰으로는 **401**. LTI 런치가 심는 `xn_api_token`을 Bearer로 보내면 열림(12/6) | 12/6부터 강의 자료 받기에만 씀(`canvas/learningx.py`, `eclass-materials.md`) |
+| 모듈 항목의 실제 강의자료 | 항목 대부분이 `type: "ExternalTool"`이고 `external_url`이 LearningX(`/learningx/lti/lecture_attendance/items/view/...`)를 가리킴 | 동기화는 항목 제목·링크만. 실물은 `open_lecture_materials`(LECTURE_MATERIALS)로 PDF와 파일만 받음(12/6) |
 | `GET /api/v1/courses/:id/folders` | "course files" 폴더 하나만 보임 | 사용하지 않음(파일 목록이 401이라 의미 없음) |
 
 **제품 결정**: 교수가 올린 강의자료 실물은 Canvas API로 가져올 수 없으므로 **사용자가 직접 업로드**합니다(`files.origin = USER_UPLOAD`). 업로드한 파일은 자동 분류(M2)가 과목·주차를 제안하고, 주차 구조(모듈 이름 "week1"~"week14")는 Canvas에서 가져온 `LmsModule`을 씁니다. 크롤링·LearningX 우회는 하지 않습니다(인수인계 1절: 공식 API만 사용).

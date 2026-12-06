@@ -450,3 +450,12 @@
 .col-related-edit li {
   padding: 2px 0;
 }
+
+/* 12/6 eClass 강의 자료 가져오기 */
+.lecture-import {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 10px 0 0;
+}

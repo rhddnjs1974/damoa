@@ -118,15 +118,18 @@ export type SyncRun = {
   module_count: number
   error_count: number
   // 진행 중일 때만: 'courses' 과목 목록 받는 중, 'details' 과목별 과제·주차(끝낸 과목 수/대상 과목 수)
-  progress_stage: 'courses' | 'details' | null
+  // 'lectures'(12/6): 동기화 뒤 이번 학기 eClass 강의 자료를 받는 중
+  progress_stage: 'courses' | 'details' | 'lectures' | null
   progress_done: number | null
   progress_total: number | null
+  lecture_imported?: number | null // 이 동기화 뒤 받은 eClass 강의 자료 수
 }
 
 // 진행 중 동기화를 한 줄로('과목 3/7'). 진행 정보가 없으면(옛 서버, 막 시작) null
 export function syncProgressText(run: SyncRun | null | undefined): string | null {
   if (!run || run.status !== 'RUNNING' || !run.progress_stage) return null
   if (run.progress_stage === 'courses') return '과목 목록 받는 중'
+  if (run.progress_stage === 'lectures') return 'eClass 강의 자료 받는 중'
   if (!run.progress_total) return '과목 정리 중'
   return `과목 ${run.progress_done ?? 0}/${run.progress_total}`
 }
@@ -588,6 +591,9 @@ export type CourseDetail = {
   html_url: string | null
   details_synced: boolean
   upload_count: number
+  // 12/6 eClass 강의 자료: 받아 둔 수, 이 과목에서 가져올 수 있는지(주차에 LearningX 강의 항목이 있음)
+  lecture_material_count?: number
+  lecture_source?: boolean
   current_term_year: number | null
   today: string | null // 서버가 본 오늘(한국 날짜)
   weeks: CourseWeek[]
@@ -606,6 +612,21 @@ export type CollectionRelatedCourse = { id: string; name: string; term_label: st
 
 export function getCourse(id: string): Promise<CourseDetail> {
   return fetchJson(`/api/courses/${id}`)
+}
+
+// 12/6 eClass 강의 자료(PDF·파일)를 받는다. remaining이 0보다 크면 다시 부르면 이어 받는다
+export type LectureImport = {
+  imported: number
+  same: number
+  videos: number
+  remaining: number
+  failed: number
+  no_room: boolean
+  errors: string[]
+}
+
+export function importLectureMaterials(courseId: string): Promise<LectureImport> {
+  return fetchJson(`/api/courses/${courseId}/lecture-materials`, { method: 'POST' })
 }
 
 // ---- 로그인·내 eClass 토큰 ------------------------------------------------------

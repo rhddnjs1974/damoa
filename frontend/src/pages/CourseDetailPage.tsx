@@ -65,6 +65,7 @@ import { CollectionLinkedFiles, CollectionRelated } from '../course/CollectionRe
 import { groupSimilar } from '../course/similarGroups.ts'
 import '../course/Zones.css'
 import CourseNotes from '../notes/CourseNotes.tsx' // 12/4 통합 노트(과목 첫 화면)
+import LectureImportBar from '../course/LectureImportBar.tsx' // 12/6 eClass 강의 자료 가져오기
 
 const STATE_LABEL: Record<string, string> = {
   SUBMITTED: '제출 완료',
@@ -258,7 +259,8 @@ function MyFiles({ files, onOpen, selectedId }: { files: FileItem[]; onOpen: Ope
     <ul className="file-list plain">
       {groups.map(({ lead: f, others }) => (
         <li key={f.id}>
-          <FileChip file={f} onOpen={onOpen} selected={selectedId === f.id} /> <SourceBadge kind="user" /> <FileRowTools f={f} />
+          <FileChip file={f} onOpen={onOpen} selected={selectedId === f.id} />{' '}
+          <SourceBadge kind={f.origin === 'LMS_MATERIAL' ? 'eclass' : 'user'} /> <FileRowTools f={f} />
           {others.length > 0 && <SimilarOthers others={others} onOpen={onOpen} selectedId={selectedId} courseId={f.course_id} />}
         </li>
       ))}
@@ -1430,6 +1432,9 @@ function CourseView({ courseId }: { courseId: string }) {
               {c.is_current && <span className="badge">이번 학기</span>}
               {age !== null && <span className="pill">{age <= 0 ? '올해' : `${age}년 전`}</span>}
               <span className="muted">내가 올린 파일 {c.upload_count}개</span>
+              {(c.lecture_material_count ?? 0) > 0 && (
+                <span className="muted">eClass 강의 자료 {c.lecture_material_count}개</span>
+              )}
               <CourseSimilarLink courseId={c.id} />
               <CreditControl c={c} />
               {c.html_url && (
@@ -1438,6 +1443,7 @@ function CourseView({ courseId }: { courseId: string }) {
                 </a>
               )}
             </div>
+            {c.lecture_source && <LectureImportBar courseId={c.id} />}
             {c.restricted && (
               <p className="notice">eClass가 기간이 지난 이 과목의 이름과 과제를 더 이상 주지 않습니다. 과목 번호만 알 수 있습니다.</p>
             )}

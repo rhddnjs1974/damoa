@@ -56,7 +56,10 @@ from app.domain.models import (
     SubmissionFile,
 )
 
+LECTURE_SKIP_EVENT = "lecture_material.skip"  # 다시 받지 않을 eClass 강의 자료(lecture_materials.py가 읽음)
+
 __all__ = [
+    "LECTURE_SKIP_EVENT",
     "ORPHAN_MIN_AGE",
     "PHOTO_TYPES",
     "DeleteResult",
@@ -245,6 +248,12 @@ def delete_my_file(session: Session, user_id: uuid.UUID, file: File) -> DeleteRe
     session.execute(sa.delete(ProjectFile).where(ProjectFile.file_id.in_(ids)))
     session.execute(sa.delete(SubmissionFile).where(SubmissionFile.file_id.in_(ids)))
     _cut_artifact_sources(session, user_id, id_set)
+    # 12/6 eClass 강의 자료를 지우면 다음 동기화에서 다시 받지 않게 남긴다(services/lecture_materials.py)
+    from app.domain.services.metrics import log_event
+
+    for target in targets:
+        if target.origin == FileOrigin.LMS_MATERIAL and target.external_id:
+            log_event(session, LECTURE_SKIP_EVENT, user_id=user_id, props={"key": target.external_id, "reason": "deleted"})
     # 옛 판이 대표를 가리키는 외래키 때문에 옛 판부터 지운다(뒤에서부터)
     for target in reversed(targets):
         target.superseded_by_id = None

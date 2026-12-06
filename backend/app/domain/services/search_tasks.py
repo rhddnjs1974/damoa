@@ -155,7 +155,7 @@ def _eligible(session: Session, user_id: uuid.UUID) -> sa.Select[tuple[uuid.UUID
             File.superseded_by_id.is_(None),
             FileText.char_count >= HINT_MIN,
             sa.or_(
-                sa.and_(File.origin == FileOrigin.USER_UPLOAD, File.storage_key.is_not(None)),
+                sa.and_(File.origin.in_([FileOrigin.USER_UPLOAD, FileOrigin.LMS_MATERIAL]), File.storage_key.is_not(None)),
                 File.origin == FileOrigin.LMS_SUBMISSION,
             ),
         )

@@ -16,6 +16,7 @@ import os
 import threading
 import uuid
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any, Literal
 
 import sqlalchemy as sa
@@ -32,9 +33,13 @@ from app.api.deps import (
     lms_configured,
 )
 from app.db import get_session
-from app.domain.models import LmsConnection, SyncRun, SyncStatus, User, utcnow
+from app.config import settings
+from app.integrations import blob_store
+from app.domain.models import Course, CourseKind, LmsConnection, SyncRun, SyncStatus, Term, User, utcnow
+from app.domain.services import lecture_materials
 from app.domain.services.lms_sync import SyncScope, connection_problem, sync
-from app.integrations.lms.base import LmsAdapter, LmsAuthError
+from app.domain.services.reuse import current_term
+from app.integrations.lms.base import LmsAdapter, LmsAuthError, LmsCapability
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +48,8 @@ router = APIRouter(prefix="/sync", tags=["sync"])
 STALE_AFTER = timedelta(minutes=15)
 # 배포 서버는 함수가 300초면 끊기므로(vercel.json maxDuration) 그보다 조금 넘으면 멈춘 것으로 본다
 STALE_AFTER_INLINE = timedelta(minutes=6)
+# 동기화 뒤 강의 자료 받기(12/6)는 SYNC_SECONDS 안에서 끝나므로, 이보다 오래 "받는 중"이면 함수가 끊긴 것으로 본다
+LECTURE_STALE = timedelta(seconds=lecture_materials.SYNC_SECONDS + 60)
 STALE_MESSAGE = "서버가 동기화 도중 멈춰 실패로 처리했습니다"
 _start_lock = threading.Lock()  # "실행 중인지 확인 → 새 기록 생성"을 한 번에(같은 프로세스 안)
 
@@ -65,9 +72,11 @@ class SyncRunOut(BaseModel):
     module_count: int
     error_count: int
     # 진행 중일 때만: 어느 단계인지('courses' 과목 목록 받는 중, 'details' 과목별 과제·주차)와 끝낸 과목 수/대상 과목 수
-    progress_stage: Literal["courses", "details"] | None = None
+    # 'lectures'(12/6): 동기화는 끝났고 이번 학기 eClass 강의 자료를 받는 중. 그동안 status를 RUNNING으로 보여 화면이 계속 묻게 한다
+    progress_stage: Literal["courses", "details", "lectures"] | None = None
     progress_done: int | None = None
     progress_total: int | None = None
+    lecture_imported: int | None = None  # 이 동기화 뒤 받은 eClass 강의 자료 수(없으면 None)
 
 
 class SyncStateOut(BaseModel):
@@ -81,14 +90,27 @@ class SyncStateOut(BaseModel):
     run: SyncRunOut | None
 
 
+def _lectures_running(run: SyncRun, lectures: Any) -> bool:
+    """동기화 뒤 강의 자료를 받는 중인지. 함수가 중간에 끊겨 표시가 남아도 LECTURE_STALE가 지나면 끝난 것으로 본다."""
+    if run.status == SyncStatus.RUNNING or run.finished_at is None:
+        return False
+    if not isinstance(lectures, dict) or not lectures.get("running"):
+        return False
+    return utcnow() - run.finished_at < LECTURE_STALE
+
+
 def _run_out(run: SyncRun) -> SyncRunOut:
     details: dict[str, Any] = run.details or {}
     progress = details.get("progress") if run.status == SyncStatus.RUNNING else None
     if not isinstance(progress, dict) or progress.get("stage") not in ("courses", "details"):
         progress = None
+    lectures = details.get("lecture_materials")
+    lectures_running = _lectures_running(run, lectures)
+    imported = lectures.get("imported") if isinstance(lectures, dict) else None
     return SyncRunOut(
         id=run.id,
-        status=run.status,
+        status=SyncStatus.RUNNING if lectures_running else run.status,
+        lecture_imported=imported if isinstance(imported, int) else None,
         scope=details.get("scope"),
         trigger=details.get("trigger"),
         current_term=details.get("current_term"),
@@ -99,7 +121,7 @@ def _run_out(run: SyncRun) -> SyncRunOut:
         assignment_count=run.assignment_count or 0,
         module_count=run.module_count or 0,
         error_count=len(run.errors or []),
-        progress_stage=progress["stage"] if progress else None,
+        progress_stage="lectures" if lectures_running else progress["stage"] if progress else None,
         progress_done=int(progress.get("done") or 0) if progress else None,
         progress_total=int(progress.get("total") or 0) if progress else None,
     )
@@ -141,8 +163,13 @@ def run_sync_in_background(
     connection_id: uuid.UUID,
     run_id: uuid.UUID,
     scope: SyncScope,
+    lecture_seconds: float = lecture_materials.SYNC_SECONDS,
 ) -> None:
-    """응답을 보낸 뒤 실행된다. 결과는 sync_runs에 남으므로 여기서는 돌려주지 않는다."""
+    """응답을 보낸 뒤 실행된다. 결과는 sync_runs에 남으므로 여기서는 돌려주지 않는다.
+
+    동기화가 끝나면(실패가 아니면) 이번 학기 과목의 eClass 강의 자료 중 새것을 lecture_seconds 안에서 받는다(12/6).
+    결과는 run.details['lecture_materials']. 강의 자료가 안 받아져도 동기화 결과는 그대로 둔다.
+    """
     with adapter, session_factory() as session:
         user = session.get(User, user_id)
         connection = session.get(LmsConnection, connection_id)
@@ -152,6 +179,7 @@ def run_sync_in_background(
             return
         try:
             sync(session, user, connection, adapter, scope=scope, run=run, submission_texts=True)
+            _import_lectures(session, user, adapter, run_id, lecture_seconds)
         except Exception as exc:  # sync가 실패를 기록하지 못한 경우(입력 오류 등)도 RUNNING으로 남기지 않는다
             logger.exception("백그라운드 동기화 실패(run=%s)", run_id)
             session.rollback()
@@ -161,6 +189,38 @@ def run_sync_in_background(
                 run.finished_at = utcnow()
                 run.errors = [*(run.errors or []), {"stage": "internal", "error": type(exc).__name__}]
                 session.commit()
+
+
+def _import_lectures(session: Session, user: User, adapter: LmsAdapter, run_id: uuid.UUID, seconds: float) -> None:
+    run = session.get(SyncRun, run_id)
+    if run is None or run.status == SyncStatus.FAILED or seconds <= 0 or not adapter.supports(LmsCapability.LECTURE_MATERIALS):
+        return
+    term = current_term(session.scalars(sa.select(Term).where(Term.user_id == user.id)).all())
+    if term is None:
+        return
+    courses = session.scalars(
+        sa.select(Course).where(Course.user_id == user.id, Course.term_id == term.id, Course.kind == CourseKind.LECTURE)
+        .order_by(Course.name)
+    ).all()
+    run.details = {**(run.details or {}), "lecture_materials": {"running": True}}
+    session.commit()
+    try:
+        report = lecture_materials.import_materials(
+            session, user, adapter, list(courses), Path(settings.STORAGE_DIR), int(settings.STORAGE_LIMIT_BYTES),
+            seconds=seconds, upload=blob_store.server_uploader(),
+        )
+        result: dict[str, Any] = report.as_dict()
+    except LmsAuthError:
+        session.rollback()
+        result = {"error": "auth"}
+    except Exception as exc:  # 강의 자료 실패로 동기화 기록을 잃지 않는다
+        logger.exception("강의 자료 가져오기 실패(run=%s)", run_id)
+        session.rollback()
+        result = {"error": type(exc).__name__}
+    run = session.get(SyncRun, run_id)
+    if run is not None:
+        run.details = {**(run.details or {}), "lecture_materials": result}
+        session.commit()
 
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED, response_model=SyncRunOut)
