@@ -323,3 +323,5 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
 - 내 PC: 서버 시험 1120개 통과(새 시험 26개), 화면 타입 검사·린트·빌드 통과. 최재원 eClass 토큰으로 메모리 DB에 이번 학기를 동기화하고 두 번 가져와 60개(156,707,420바이트)가 주차 항목에 붙는 것을 봄.
 - 로그인 없이 확인: `/api/health` db ok(0.74초), `POST /api/courses/{id}/lecture-materials`·`GET /api/sync` 401, 화면 번들 `index-BJouWsF1.js`에 'eClass 강의 자료 가져오기'·'eClass 강의 자료 받는 중' 문구, 배포 뒤 15분 서버 오류 기록 없음.
 - 아직 못 본 것: 배포 서버에서 실제 eClass로 받아 Blob에 저장하는 것(스테이징 계정에 eClass 토큰이 있어야 함).
+- 12/7 이어서: 압축 파일(ZIP 등) 빼기(커밋 8589070, 최재원 결정). 배포 damoa-staging-avjklwt0d. 서버 시험 1122개 통과, 화면 린트·빌드 통과.
+  로그인 없이 `/api/health` db ok(0.76초), 가져오기 주소 401, 화면 번들 `index-CJEC7z6A.js`에 '압축 파일(ZIP 등)' 문구, 배포 뒤 10분 서버 오류 기록 없음.
