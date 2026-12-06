@@ -78,7 +78,8 @@ ROUTE_CHARS = 220  # 단원 고르기에서 근거 하나를 보여 주는 글�
 MAX_OUTPUT = 14_000
 MAX_SECTIONS = 60
 MAX_BLOCK_CHARS = 1_500  # 문단 하나 글자 수 상한(AI·붙여넣기·직접 고침 모두)
-MAX_ITEMS = 6  # 단원 하나의 단어장·수식 수 상한
+MAX_ITEMS = 3  # 단원 하나의 단어장·수식 수 상한(12/6 최재원: 단어장은 중요한 것만)
+MAX_AI_BLOCKS = 4  # 단원 하나에 AI가 쓰는 문단 수 상한(12/6 박해용 "모든 ppt를 옮긴 느낌, 너무 길다" → 단원별은 두고 압축)
 STEP_LEASE = timedelta(seconds=290)  # 한 요청이 쓰는 동안 잡는 자리(함수 상한 300초 안)
 FAILED_PAUSE = timedelta(minutes=30)  # 실패한 뒤 자동으로 다시 시도하지 않는 시간
 CHAT_HISTORY = 10  # 대화에서 앞 말을 몇 개까지 다시 넘길지
@@ -278,16 +279,23 @@ def _items(session: Session, user: User, course: Course) -> list[_Item]:
     return sorted(items, key=lambda it: (it.week_no is None, it.week_no or 0, order[id(it)]))
 
 
+def _note_items(session: Session, user: User, course: Course) -> tuple[list[_Item], dict[uuid.UUID, Any]]:
+    """노트가 읽는 과목 파일과 그 종류. 과제물은 뺀다(12/6 박해용 '과제물이 노트에 불필요한 영향', 최재원 결정)."""
+    items = _items(session, user, course)
+    kinds = kinds_for(session, [it.file for it in items])
+    keep = [it for it in items if not (it.file.id in kinds and kinds[it.file.id].kind == MaterialKind.ASSIGNMENT)]
+    return keep, kinds
+
+
 def _fingerprint(items: Sequence[_Item]) -> set[tuple[str, int]]:
     return {(str(it.file.id), it.ft.char_count) for it in items if it.ft is not None and (it.ft.text or "").strip()}
 
 
 def collect_evidence(session: Session, user: User, course: Course) -> tuple[list[Evidence], list[list[Any]]]:
     """과목 근거 문단과, 읽은 파일 목록([[파일 id, 글자 수]])."""
-    items = _items(session, user, course)
+    items, kinds = _note_items(session, user, course)
     for it in items:
         _describe(it)
-    kinds = kinds_for(session, [it.file for it in items])
     cards: dict[uuid.UUID, list[LectureHighlight]] = {}
     t_ids = [it.file.id for it in items if it.ft is not None and it.ft.enrich_kind == "transcript"]
     if t_ids:
@@ -495,16 +503,19 @@ _ROUTE_SCHEMA: dict[str, Any] = {
 
 _RULES = [
     "- 단원(title)은 개념이나 주제 단위로 짧게(20자 안). 주차 단위로 나누지 않습니다. 여러 주에 걸친 주제는 한 단원입니다.",
-    "- 단원마다 문단(blocks) 1~6개. 문단 하나는 2~4문장의 한국어로, 시험 공부에 필요한 핵심을 정리합니다.",
+    "- 단권화 노트입니다. 강의 자료를 옮겨 적지 말고 시험 공부에 꼭 필요한 핵심만 압축합니다. 슬라이드 목차, 긴 예시, "
+    "세부 설명, 되풀이는 뺍니다. 비슷한 주제는 한 단원으로 묶어 단원 수를 줄입니다.",
+    "- 단원마다 문단(blocks) 1~3개(많아도 4개). 문단 하나는 2~3문장의 한국어입니다.",
     "- 문단마다 sources에 그 문단의 근거 id(E…)를 하나 이상 적습니다. 근거에 없는 내용은 쓰지 않습니다.",
     "- kind가 '녹음 출제 암시'이고 중요도가 높음·중간인 근거는 반드시 다루고 그 id를 인용합니다.",
     "- kind가 '필기'인 근거에만 있는 내용(강의 자료에 없는 것)도 빠뜨리지 않습니다. 학생이 수업 중에 더 적은 내용입니다.",
     "- ⟦손글씨: …⟧는 손으로 쓴 글, ⟦강조: …⟧는 형광펜·밑줄 등으로 강조한 곳입니다. 노트 본문에는 이 표시를 쓰지 않습니다.",
     "- emphasis가 '있음'인 근거(학생이 필기에 강조 표시한 곳)는 빠뜨리지 않고 다루고 그 id를 인용합니다.",
-    "- 과제 자료는 개념 이해에 도움이 될 때만 씁니다. 수업 안내, 출석, 인사 같은 내용은 뺍니다.",
-    "- terms(단어장)는 그 단원에서 시험에 나올 만한 용어 0~6개입니다. 근거에 정의나 설명이 있는 용어만, text는 한두 문장 "
-    "정의, sources에 근거 id를 적습니다.",
-    "- formulas(수식 모음)는 근거에 나온 수식만 0~6개입니다. expr에는 근거의 수식을 바꾸지 않고 옮기고, name은 수식 이름, "
+    "- 수업 안내, 출석, 채점 기준, 인사 같은 내용은 뺍니다.",
+    "- terms(단어장)는 그 단원에서 시험에 꼭 알아야 할 핵심 용어만 0~3개, 중요한 것부터 적습니다. 녹음 출제 암시·필기 강조에 "
+    "나오거나 여러 근거에 되풀이되는 용어를 먼저 고릅니다. 근거에 정의나 설명이 있는 용어만, text는 한두 문장 정의, "
+    "sources에 근거 id를 적습니다.",
+    "- formulas(수식 모음)는 근거에 나온 중요한 수식만 0~3개입니다. expr에는 근거의 수식을 바꾸지 않고 옮기고, name은 수식 이름, "
     "text는 기호 뜻이나 쓰임을 한 문장으로, sources에 근거 id를 적습니다. 근거에 수식이 없으면 빈 목록입니다.",
     "- builds_on은 다른 단원에서 설명한 개념을 이어 쓰는 문단일 때 그 단원 이름을 그대로 적고, 없으면 빈 목록입니다. "
     "다른 단원에서 이미 설명한 개념은 길게 되풀이하지 않습니다. 자기 단원 이름은 적지 않습니다.",
@@ -589,6 +600,8 @@ def _parse_section(s: Any, allowed: set[str], before: dict[str, str], title: str
             continue
         prev = [others[k] for k in dict.fromkeys(_key(str(x)) for x in b.get("builds_on") or []) if k in others][:3]
         blocks.append({"text": text, "sources": cites(b.get("sources")), "prev": prev})
+        if len(blocks) >= MAX_AI_BLOCKS:
+            break
     terms = []
     for t in s.get("terms") or []:
         if isinstance(t, dict) and _clean(t.get("name"), 60) and _clean(t.get("text"), 300) and cites(t.get("sources")):
@@ -665,19 +678,18 @@ def start_add(session: Session, user: User, course: Course, note: CourseNote, *,
     evidence, seen = collect_evidence(session, user, course)
     before = {(str(f), int(n)) for f, n in (note.source_files or [])}
     new_files = {f for f, n in seen if (str(f), int(n)) not in before}
-    if not new_files:
-        if {tuple(x) for x in seen} != before:  # 지운 파일만 있음: 노트는 그대로, 읽은 목록만 맞춘다
+    now_ids = {str(f) for f, _ in seen}
+    # 지웠거나 노트에서 빠진 파일, 그리고 글이 바뀐 파일의 옛 근거
+    gone = sorted({f for f, _ in before if f not in now_ids} | {f for f in new_files if f in {g for g, _ in before}})
+    new = [e.eid for e in evidence if e.file_id in new_files]
+    if not new and not gone:
+        if {tuple(x) for x in seen} != before:
             note.source_files = seen
             session.commit()
         return None
-    new = [e.eid for e in evidence if e.file_id in new_files]
-    if not new:
-        note.source_files = seen
-        session.commit()
-        return None
     names = list(dict.fromkeys(e.filename for e in evidence if e.file_id in new_files))
-    note.plan = {"mode": "add", "evidence": [asdict(e) for e in evidence], "new": new, "seen": seen, "files": names,
-                 "targets": None, "groups": None, "written": {}}
+    note.plan = {"mode": "add", "evidence": [asdict(e) for e in evidence], "new": new, "gone": gone, "seen": seen,
+                 "files": names, "targets": None, "groups": None, "written": {}}
     note.steps_done = 0
     note.steps_total = 2  # 단원 고르기 + 쓰기 묶음(고른 뒤 정확한 수로 고친다)
     note.status = "writing"
@@ -808,8 +820,12 @@ def _step_add(session: Session, user: User, course: Course, note: CourseNote, cl
         listed = [{"id": f"S{i + 1}", "title": s.title, "weeks": _weeks_label(s.week_from, s.week_to),
                    "gist": (blocks[s.id][0].text[:120] if blocks[s.id] else "")} for i, s in enumerate(secs)]
         new_evs = [evidence[eid] for eid in plan["new"] if eid in evidence]
-        got, model = _ask(session, user, client, FEATURE_ADD, _route_prompt(course.name, listed, new_evs), _ROUTE_SCHEMA,
-                          limits, _SYSTEM)
+        model = note.model
+        if new_evs:
+            got, model = _ask(session, user, client, FEATURE_ADD, _route_prompt(course.name, listed, new_evs), _ROUTE_SCHEMA,
+                              limits, _SYSTEM)
+        else:
+            got = {"assign": []}  # 지운 파일만 있음: 고르기 없이 그 파일을 인용한 단원만 다시 쓴다
         sid = {f"S{i + 1}": s for i, s in enumerate(secs)}
         to_sec: dict[uuid.UUID, list[str]] = {}
         to_new: dict[str, tuple[str, list[str]]] = {}
@@ -840,18 +856,29 @@ def _step_add(session: Session, user: User, course: Course, note: CourseNote, cl
             return
         targets: list[dict[str, Any]] = []
         all_ev = list(evidence.values())
+        gone = set(plan.get("gone") or [])
         for sec in secs:
-            if sec.id not in to_sec:
+            keys = _section_ekeys(sec, blocks[sec.id], all_ev)
+            hit = bool(gone) and (any(k.split(":", 1)[0] in gone for k in keys) or any(
+                b.origin == "ai" and not b.edited and any(src.get("file_id") in gone for src in b.sources or [])
+                for b in blocks[sec.id]))
+            if sec.id not in to_sec and not hit:
                 continue
-            old = [by_key[k] for k in _section_ekeys(sec, blocks[sec.id], all_ev) if k in by_key]
-            added = to_sec[sec.id]
-            targets.append({"section_id": str(sec.id), "title": sec.title, "eids": _fit([*old, *added], added, evidence),
-                            "added": added})
+            old = [by_key[k] for k in keys if k in by_key]
+            added = to_sec.get(sec.id, [])
+            eids = _fit([*old, *added], added, evidence)
+            if not eids:
+                # 근거가 모두 지워진 단원: AI 문단만 지운다(고친·붙여 넣은 문단은 남김)
+                targets.append({"section_id": str(sec.id), "title": sec.title, "eids": [], "added": [], "drop": True})
+                continue
+            targets.append({"section_id": str(sec.id), "title": sec.title, "eids": eids, "added": added})
         for title, eids in to_new.values():
             targets.append({"section_id": None, "title": title, "eids": _fit(eids, eids, evidence), "added": eids})
         groups: list[list[int]] = []
         size = 0
         for i, t in enumerate(targets):
+            if t.get("drop"):
+                continue
             n = sum(len(evidence[e].text) for e in t["eids"])
             if groups and size + n <= CALL_CHARS:
                 groups[-1].append(i)
@@ -1079,9 +1106,25 @@ def _finish_add(session: Session, note: CourseNote, evidence: dict[str, Evidence
     titles = {_key(s.title): s for s in secs}
     created: list[tuple[NoteSection, dict[str, Any], dict[str, Any]]] = []
     changed: list[str] = []
+    dropped: list[str] = []
+    for t in targets:
+        if not t.get("drop"):
+            continue
+        sec = next((s for s in secs if str(s.id) == t["section_id"]), None)  # type: ignore[assignment]
+        if sec is None:
+            continue
+        session.execute(sa.delete(NoteBlock).where(NoteBlock.section_id == sec.id, NoteBlock.origin == "ai",
+                                                   NoteBlock.edited.is_(False)))
+        left = session.scalar(sa.select(sa.func.count()).select_from(NoteBlock).where(NoteBlock.section_id == sec.id))
+        if not left:
+            session.delete(sec)
+            titles.pop(_key(sec.title), None)
+        else:
+            sec.ekeys, sec.terms, sec.formulas = [], [], []
+        dropped.append(sec.title)
     for k, t in enumerate(targets):
         parsed = written.get(str(k))
-        if parsed is None:
+        if parsed is None or t.get("drop"):
             continue
         if t.get("section_id") is None:
             sec = NoteSection(note_id=note.id, position=len(titles), title=t["title"])
@@ -1110,7 +1153,7 @@ def _finish_add(session: Session, note: CourseNote, evidence: dict[str, Evidence
     _sort_sections(session, note)
     files = plan.get("files") or []
     note.last_change = {"at": utcnow().isoformat(), "mode": "add", "files": files[:5], "file_count": len(files),
-                        "sections": changed[:5]}
+                        "sections": [*changed, *dropped][:5], "gone_count": len(plan.get("gone") or [])}
     _done(session, note, plan)
 
 
@@ -1222,15 +1265,16 @@ class NoteState:
     note: CourseNote
     sections: list[tuple[NoteSection, list[NoteBlock]]]
     files: int  # 글이 있는 과목 파일 수
-    stale: int  # 쓴 뒤로 새로 들어왔거나 글이 바뀐 파일 수(쓴 적이 없으면 0)
+    stale: int  # 쓴 뒤로 새로 들어왔거나 글이 바뀌었거나 지워진 파일 수(쓴 적이 없으면 0)
 
 
 def state(session: Session, user: User, course: Course, note: CourseNote) -> NoteState:
-    current = _fingerprint(_collect(session, user, course))
+    current = _fingerprint(_note_items(session, user, course)[0])
     stale = 0
     if note.written_at is not None:
         before = {(str(f), int(n)) for f, n in (note.source_files or [])}
-        stale = len({f for f, _ in current - before})
+        # 새로 들어왔거나 글이 바뀐 파일 + 지웠거나 노트에서 빠진 파일(12/6)
+        stale = len({f for f, _ in current - before} | ({f for f, _ in before} - {f for f, _ in current}))
     secs = list(session.scalars(sa.select(NoteSection).where(NoteSection.note_id == note.id).order_by(NoteSection.position)).all())
     blocks: dict[uuid.UUID, list[NoteBlock]] = {s.id: [] for s in secs}
     if secs:
@@ -1251,7 +1295,7 @@ def pending_courses(session: Session, user: User) -> list[tuple[Course, str]]:
         note = session.scalar(sa.select(CourseNote).where(CourseNote.user_id == user.id, CourseNote.course_id == c.id,
                                                           CourseNote.scope == SCOPE))
         if note is None:
-            if not _fingerprint(_collect(session, user, c)):
+            if not _fingerprint(_note_items(session, user, c)[0]):
                 continue
             note = get_or_create(session, user, c)
             session.commit()

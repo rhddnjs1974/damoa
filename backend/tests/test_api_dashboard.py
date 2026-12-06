@@ -135,3 +135,45 @@ def test_drop_on_a_course_card_places_it_there_without_a_classification_event(
     bad = api.post("/api/files", files=[("files", ("a.txt", b"x", "text/plain"))],
                    data={"course_id": "00000000-0000-0000-0000-000000000000"})
     assert bad.status_code == 400
+
+
+def test_drop_on_wrong_course_keeps_the_place_but_names_the_likely_course(
+    api: TestClient, session: Session, courses: dict[str, Course]  # noqa: F811
+) -> None:
+    """12/6 박해용: 과목 화면에 잘못 끌어 놓아도 그 과목으로 들어갔다. 자리는 놓은 곳 그대로, 내용으로 본 과목을 함께 알린다."""
+    body = "컴퓨터그래픽스 렌더링 파이프라인. 셰이더와 투영 행렬, 래스터화 단계를 정리한다. Lecture 05 Transformations".encode()
+    res = api.post(
+        "/api/files",
+        files=[("files", ("컴퓨터그래픽스_5주_변환.txt", body, "text/plain"))],
+        data={"modified_at": [str(ms(2026, 10, 1))], "course_id": str(courses["dm"].id)},
+    )
+    assert res.status_code == 201
+    [r] = res.json()["results"]
+    assert r["file"]["course_id"] == str(courses["dm"].id)  # 놓은 자리 그대로
+    other = r["suggestion"]["elsewhere"]
+    assert other is not None and other["course_id"] == str(courses["cg"].id) and other["score"] >= 0.6
+    assert r["suggestion"]["elsewhere_week"] == 5
+    assert r["suggestion"]["ranking"] == []  # 판단 창은 여전히 '직접 놓음' 카드로 본다
+    # 맞는 과목에 놓으면 알리지 않는다
+    ok = api.post(
+        "/api/files",
+        files=[("files", ("컴퓨터그래픽스_5주_변환2.txt", body, "text/plain"))],
+        data={"modified_at": [str(ms(2026, 10, 1))], "course_id": str(courses["cg"].id)},
+    )
+    assert ok.json()["results"][0]["suggestion"]["elsewhere"] is None
+
+
+def test_assignments_without_due_date_are_listed_apart(
+    api: TestClient, session: Session, courses: dict[str, Course], user: User, at_now: datetime  # noqa: F811
+) -> None:
+    """12/6 박해용: eClass에 기한이 없는 과제도 홈에 따로 보인다(달력·이번 주 수에는 안 들어감, 오프라인 제출만인 과제는 뺌)."""
+    dm, ml = courses["dm"], courses["ml"]
+    a = add_assignment(session, dm, "기한 미정 보고서", None)  # type: ignore[arg-type]
+    session.add(Submission(assignment_id=a.id, user_id=user.id, source=Source.CANVAS, state=SubmissionState.SUBMITTED,
+                           submitted_at=NOW))
+    add_assignment(session, ml, "팀 계획서", None)  # type: ignore[arg-type]
+    add_assignment(session, ml, "출석 확인", None, types=["none"])  # type: ignore[arg-type]
+    session.commit()
+    body = api.get("/api/dashboard", params={"start": "2026-10-01", "end": "2026-11-01"}).json()
+    assert [(x["title"], x["done"]) for x in body["undated"]] == [("팀 계획서", False), ("기한 미정 보고서", True)]
+    assert body["assignments"] == [] and body["week"]["total"] == 0

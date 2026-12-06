@@ -300,6 +300,16 @@ export type RelatedCourse = {
   assignments: { id: string; title: string; state: string; score: number | null; points_possible: number | null; file_count: number }[]
 }
 
+export type OverlapCourse = {
+  id: string
+  name: string
+  term_label: string
+  is_current: boolean
+  shared: string[]
+  pair_count: number
+  examples: { file_id: string; filename: string; other_file_id: string; other_filename: string }[]
+}
+
 export type Related = {
   catalog_links: number
   in_catalog: boolean
@@ -307,6 +317,7 @@ export type Related = {
   later: RelatedCourse[]
   same: RelatedCourse[]
   current_term_year: number | null
+  overlap?: OverlapCourse[]
 }
 
 export function getRelated(courseId: string): Promise<Related> {
@@ -386,6 +397,9 @@ export type Suggestion = {
   score: number
   reasons: string[]
   ranking: { course_id: string; course_name: string; score: number }[]
+  // 과목 화면에 놓았는데 내용으로는 다른 과목으로 보이면 그 과목(score는 확신, 12/6)
+  elsewhere?: { course_id: string; course_name: string; score: number } | null
+  elsewhere_week?: number | null
   drop_date?: string | null // 달력 날짜 칸에 놓았을 때 그 날짜(과목을 못 찾았어도 남음, 11/19)
 }
 
@@ -689,6 +703,8 @@ export type Dashboard = {
   assignments: DashboardAssignment[]
   week: { start: string; total: number; done: number }
   upcoming: DashboardAssignment[] // 오늘 다음 날부터 7일 안 마감(달력 범위와 상관없이)
+  // 12/6 이번 학기 과목의 제출 기한 없는 과제(교수님이 기한을 자료 안에만 적은 경우)
+  undated?: { id: string; course_id: string; course_name: string; title: string; done: boolean; html_url: string | null }[]
 }
 
 export function getDashboard(start: string, end: string): Promise<Dashboard> {

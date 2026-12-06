@@ -22,6 +22,7 @@ import {
   type SimilarPair,
 } from '../api/client.ts'
 import { courseLink, groupPairs, involvesCourse } from '../similar/groups.ts'
+import DeleteFileButton from '../components/DeleteFileButton.tsx'
 import { refreshAfterDecision } from '../upload/state.ts'
 
 const KIND_LABEL = {
@@ -295,9 +296,13 @@ function Backups() {
               {place(f)} · 백업 {when(f.superseded_at)}
             </div>
           </div>
-          <button type="button" disabled={restore.isPending} onClick={() => restore.mutate(f.id)}>
-            되살리기
-          </button>
+          <span className="backup-actions">
+            <button type="button" disabled={restore.isPending} onClick={() => restore.mutate(f.id)}>
+              되살리기
+            </button>
+            {/* 12/6 박해용: 정리한 뒤 백업함에 남은 파일을 지울 길이 없었음 */}
+            <DeleteFileButton file={{ id: f.id, filename: f.filename, version_count: 0 }} />
+          </span>
         </li>
       ))}
       </ul>

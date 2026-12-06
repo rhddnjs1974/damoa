@@ -1679,6 +1679,14 @@ button:focus-visible {
   border-bottom: 1px solid var(--border);
 }
 
+.backup-list .backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
 .backup-list li:last-child {
   border-bottom: none;
 }
@@ -2364,6 +2372,11 @@ a.button:hover {
 
 .rel-title {
   margin: 0 0 12px;
+}
+
+.rel-shared {
+  margin: 6px 0;
+  font-size: var(--fs-2);
 }
 
 .rel-foot {
@@ -7081,4 +7094,24 @@ button.nav-add {
   .topbar .user-menu > .avatar {
     display: none;
   }
+}
+
+/* 12/6 파일 화면 원본 띄우기(PDF·그림) */
+.en-embed {
+  padding: 0;
+  overflow: hidden;
+}
+
+.en-embed-pdf {
+  display: block;
+  width: 100%;
+  height: min(80vh, 900px);
+  border: 0;
+}
+
+.en-embed-img {
+  display: block;
+  max-width: 100%;
+  max-height: 80vh;
+  margin: 0 auto;
 }

@@ -1318,8 +1318,8 @@ function CourseSimilarLink({ courseId }: { courseId: string }) {
   )
 }
 
-// 과목 머리의 손볼 것 단추(12/2 칸반): 한꺼번에 내려받기, AI에 넣을 글, 연관된 지난 과목, (AI 도구를 켰을 때) 산출물.
-// 한 번에 하나만 펼친다. 연관된 지난 과목은 지난 과목이면 처음부터 펼쳐 둔다(다음 학기에도 꺼내 보는 것이 목적)
+// 과목 머리의 손볼 것 단추(12/2 칸반): 한꺼번에 내려받기, AI에 넣을 글, 연관 과목, (AI 도구를 켰을 때) 산출물.
+// 한 번에 하나만 펼친다. 연관 과목은 지난 과목이면 처음부터 펼쳐 둔다(다음 학기에도 꺼내 보는 것이 목적)
 type Tool = 'download' | 'export' | 'related' | 'artifacts'
 
 function CourseView({ courseId }: { courseId: string }) {
@@ -1399,15 +1399,18 @@ function CourseView({ courseId }: { courseId: string }) {
   if (c.kind === 'COLLECTION') return <CollectionCourseView c={c} onOpen={open} selected={selected} onClose={close} />
 
   const sel = weekSel(c, params.get('week'))
-  // 예전 주소(?week=, ?tab=artifacts)로 들어오면 자료 탭을 연다
-  const view: 'note' | 'files' = params.get('view') === 'files' || params.has('week') || rawTab === 'artifacts' ? 'files' : 'note'
+  // 예전 주소(?week=, ?tab=artifacts)로 들어오면 자료 탭을 연다. 통합 노트 탭을 누르면 view=note라 주차를 골라 둔 뒤에도 노트로 간다
+  // (12/5 김민성·박해용 제보: 자료에서 주차를 고른 뒤 통합 노트 탭이 안 눌림. 주차는 남겨 자료로 돌아오면 그 주차가 열림)
+  const viewParam = params.get('view')
+  const view: 'note' | 'files' =
+    viewParam === 'note' ? 'note' : viewParam === 'files' || params.has('week') || rawTab === 'artifacts' ? 'files' : 'note'
   const age = c.is_past && c.term_year !== null && c.current_term_year !== null ? c.current_term_year - c.term_year : null
   const fallback: Tool | null = rawTab === 'artifacts' && ai ? 'artifacts' : c.is_past && !c.restricted ? 'related' : null
   const shownTool: Tool | null = tool === 'none' ? null : (tool ?? fallback)
   const tools: { key: Tool; label: string }[] = [
     { key: 'download', label: '한꺼번에 내려받기' },
     { key: 'export', label: 'AI에 넣을 글로 내보내기' },
-    ...(!c.restricted ? [{ key: 'related' as const, label: '연관된 지난 과목' }] : []),
+    ...(!c.restricted ? [{ key: 'related' as const, label: '연관 과목' }] : []),
     ...(ai ? [{ key: 'artifacts' as const, label: `AI 산출물 ${artifacts.data?.length ?? 0}` }] : []),
   ]
 
@@ -1452,7 +1455,7 @@ function CourseView({ courseId }: { courseId: string }) {
                 role="tab"
                 aria-selected={view === 'note'}
                 className={view === 'note' ? 'active' : ''}
-                onClick={() => setParam('view', null)}
+                onClick={() => setParam('view', 'note')}
               >
                 통합 노트
               </button>

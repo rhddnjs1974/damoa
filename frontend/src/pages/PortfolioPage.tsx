@@ -146,6 +146,8 @@ function ProjectCard({ p }: { p: ProjectSummary }) {
           </span>
         )}
         <span>{dateRange(p.start_date, p.end_date)}</span>
+        {/* 12/6 박해용 '포트폴리오에서 프로젝트 자료를 볼 수 없음': 자료는 프로젝트 화면에 있어 바로 가는 길을 둔다 */}
+        <Link to={`/courses/${p.course_id}`}>자료 보기</Link>
       </div>
       <div className="pf-progress" aria-label={`템플릿 ${p.progress_total}개 중 ${p.progress_done}개 작성`}>
         <div className="bar">

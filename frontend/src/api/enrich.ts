@@ -25,6 +25,7 @@ export type Processing = {
   note: string | null
   // 12/2 필기 인식 정리: 사진의 그림 자리와 주제별 정리본. 12/2 전에 인식한 결과나 필기 인식이 아니면 null(본문만 보인다)
   layout?: HandwritingLayout | null
+  has_content?: boolean // 원본 실물이 있나(없으면 끼워 보이지 않음)
 }
 
 // box: 쪽(사진) 기준 0~1 비율 [x, y, w, h]

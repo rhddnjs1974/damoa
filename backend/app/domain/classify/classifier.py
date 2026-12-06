@@ -164,6 +164,9 @@ class Suggestion:
     reasons: list[str]
     week_reason: str | None
     ranking: list[Ranked]  # 점수 상위 3개(설명·디버그용)
+    # 과목 화면에 직접 놓았는데 내용으로는 다른 과목으로 보일 때 그 과목(12/6 박해용, score는 확신 0~1)
+    elsewhere: Ranked | None = None
+    elsewhere_week: int | None = None  # 그 과목에서 본 주차(옮길 때 같이 넣는다)
 
 
 @dataclass

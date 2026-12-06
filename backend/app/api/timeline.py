@@ -47,6 +47,7 @@ from app.domain.models import (
     utcnow,
 )
 from app.domain.normalize import UNKNOWN_TERM_SORT_KEY, pick_current_term
+from app.domain.services.enrich import course_overlaps
 from app.domain.services.metrics import log_event
 from app.domain.services.search_tasks import note_file_opened
 from app.domain.services.reuse import REUSE_ARTIFACT, REUSE_OPEN, kst_date, past_term
@@ -281,6 +282,23 @@ class RelatedCourse(BaseModel):
     assignments: list[RelatedAssignment]  # 그때 낸 과제(최근 것부터 3개까지)
 
 
+class OverlapExample(BaseModel):
+    file_id: uuid.UUID  # 이 과목 자료
+    filename: str
+    other_file_id: uuid.UUID  # 상대 과목 자료
+    other_filename: str
+
+
+class OverlapCourse(BaseModel):
+    id: uuid.UUID
+    name: str
+    term_label: str
+    is_current: bool
+    shared: list[str]  # 겹치는 개념
+    pair_count: int  # 개념이 겹치는 자료 쌍 수
+    examples: list[OverlapExample]
+
+
 class RelatedOut(BaseModel):
     catalog_links: int  # 교육과정표에 적힌 관계 수(0이면 아직 입력 전)
     in_catalog: bool  # 이 과목 이름이 교육과정표에 있는지
@@ -288,6 +306,7 @@ class RelatedOut(BaseModel):
     later: list[RelatedCourse]  # 이 과목 다음에 듣는 과목
     same: list[RelatedCourse] = []  # 방향 없는 관계인데 같은 학기이거나 순서를 모름
     current_term_year: int | None = None  # 'N년 전' 계산용
+    overlap: list[OverlapCourse] = []  # 교육과정표와 별개로 자료 내용이 겹치는 과목(12/6)
 
 
 _RELATION_WORD = {"PREREQUISITE": "선수과목", "RELATED": "연관 과목", "OVERLAP": "내용 겹침"}
@@ -349,9 +368,23 @@ def related_courses(
     term_of = {t.id: t for t in terms}
     current = _current_term_id(terms)
     current_year = term_of[current].year if current in term_of else None
+
+    def overlap(exclude: list[uuid.UUID]) -> list[OverlapCourse]:
+        rows = course_overlaps(session, user, course, exclude=exclude)
+        out = []
+        for o in rows:
+            t = term_of.get(o.term_id) if o.term_id is not None else None
+            out.append(OverlapCourse(
+                id=o.course_id, name=o.course_name, term_label=term_label(t), is_current=t is not None and t.id == current,
+                shared=o.shared, pair_count=o.pair_count,
+                examples=[OverlapExample(file_id=a, filename=an, other_file_id=b, other_filename=bn)
+                          for a, an, b, bn in o.examples],
+            ))
+        return out
+
     if not hits_by_key:
         return RelatedOut(catalog_links=len(curriculum.links), in_catalog=curriculum.known(course.name), earlier=[],
-                          later=[], current_term_year=current_year)
+                          later=[], current_term_year=current_year, overlap=overlap([]))
     mine = session.scalars(
         sa.select(Course).where(Course.user_id == user.id, Course.id != course.id, Course.kind == CourseKind.LECTURE)
     ).all()
@@ -387,8 +420,9 @@ def related_courses(
     def order(rows: list[RelatedCourse]) -> list[RelatedCourse]:
         return sorted(rows, key=lambda r: (-(r.term_year or 0), r.name))
 
+    linked = [r.id for r in earlier + later + same]
     return RelatedOut(catalog_links=len(curriculum.links), in_catalog=True, earlier=order(earlier), later=order(later),
-                      same=order(same), current_term_year=current_year)
+                      same=order(same), current_term_year=current_year, overlap=overlap(linked))
 
 
 # ---------------------------------------------------------------------------

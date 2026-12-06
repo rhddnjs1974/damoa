@@ -165,8 +165,8 @@ test('지난 학기 과목을 꺼내 본다(합성 데이터)', async ({ page })
 
   // 연관 과목: 이번 학기 과목으로 가면 선형대수학이 '먼저 들은 과목'으로
   await page.getByRole('link', { name: '머신러닝 01분반' }).first().click()
-  await page.getByRole('button', { name: '연관된 지난 과목' }).click() // 이번 학기 과목은 단추로 펼친다
-  const rel = page.getByRole('region', { name: '연관된 지난 과목' })
+  await page.getByRole('button', { name: '연관 과목' }).click() // 이번 학기 과목은 단추로 펼친다
+  const rel = page.getByRole('region', { name: '연관 과목' })
   await expect(rel.getByRole('link', { name: '선형대수학 03분반' })).toBeVisible()
   await expect(rel.getByText('선수과목: 선형대수학 → 머신러닝 · 시험용 교육과정(합성) (선수과목)')).toBeVisible()
   await expect(rel.getByText('18 / 20')).toBeVisible()

@@ -5,6 +5,7 @@
 // 문단은 직접 고치거나 바깥 AI 답을 붙여 넣을 수 있고, 고친·붙여 넣은 문단은 다시 정리해도 남는다
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { recordRelatedOpen } from '../api/enrich.ts'
 import {
@@ -23,6 +24,7 @@ import {
   type NoteBlock,
   type NoteSection,
   type NoteSource,
+  type NoteTerm,
   type RangeKey,
 } from '../api/notes.ts'
 import { isRunning, runAuto } from './autoRunner.ts'
@@ -43,7 +45,7 @@ const IMPORTANCE: Record<string, string> = {
 const RANGE_LABEL: Record<RangeKey, string> = { midterm: '중간', final: '기말' }
 
 type View = 'all' | RangeKey
-type PanelTab = 'sources' | 'chat' | 'terms' | 'formulas'
+type PanelTab = 'sources' | 'chat' | 'terms' | 'more'
 
 function weeksText(a: number | null, b: number | null): string {
   if (a === null) return ''
@@ -288,35 +290,60 @@ function Block({
   )
 }
 
-function AddBlock({ section, invalidate }: { section: NoteSection; invalidate: () => void }) {
-  const [origin, setOrigin] = useState<'pasted' | 'user' | null>(null)
+// 12/6 박해용 '단원마다 AI 답 붙여넣기·직접 쓰기가 있어 불편, 버튼 하나로': 노트 위 버튼 하나로 열고 단원을 고른다
+function AddBlock({
+  sections,
+  initial,
+  onClose,
+  invalidate,
+}: {
+  sections: NoteSection[]
+  initial: string | undefined
+  onClose: () => void
+  invalidate: () => void
+}) {
+  const [origin, setOrigin] = useState<'pasted' | 'user'>('pasted')
+  const [sectionId, setSectionId] = useState(initial ?? sections[0]?.id ?? '')
   const [text, setText] = useState('')
+  const section = sections.find((s) => s.id === sectionId)
   const add = useMutation({
-    mutationFn: () => addBlock(section.id, text, origin ?? 'pasted'),
+    mutationFn: () => addBlock(sectionId, text, origin),
     onSuccess: () => {
-      setOrigin(null)
       setText('')
+      onClose()
       invalidate()
     },
   })
-  if (origin === null) {
-    return (
-      <div className="nt-actions nt-add">
-        <button type="button" onClick={() => setOrigin('pasted')}>
-          AI 답 붙여넣기
-        </button>
-        <button type="button" onClick={() => setOrigin('user')}>
-          직접 쓰기
-        </button>
-      </div>
-    )
-  }
   return (
     <div className="nt-edit nt-add">
+      <div className="nt-add-head">
+        <div className="nt-scopes" role="radiogroup" aria-label="넣을 글">
+          {(
+            [
+              ['pasted', 'AI 답 붙여넣기'],
+              ['user', '직접 쓰기'],
+            ] as const
+          ).map(([k, label]) => (
+            <button key={k} type="button" role="radio" aria-checked={origin === k} className={origin === k ? 'active' : ''} onClick={() => setOrigin(k)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <label>
+          넣을 단원{' '}
+          <select value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
+            {sections.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.title}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
       <p className="muted">
         {origin === 'pasted'
-          ? `ChatGPT·Claude 같은 바깥 AI에서 받은 답을 붙여 넣으면 '${section.title}' 단원 끝에 '외부 AI 답'으로 들어갑니다.`
-          : `'${section.title}' 단원 끝에 내가 쓴 문단으로 들어갑니다.`}
+          ? `ChatGPT·Claude 같은 바깥 AI에서 받은 답을 붙여 넣으면 '${section?.title ?? ''}' 단원 끝에 '외부 AI 답'으로 들어갑니다.`
+          : `'${section?.title ?? ''}' 단원 끝에 내가 쓴 문단으로 들어갑니다.`}
       </p>
       <textarea
         value={text}
@@ -325,16 +352,10 @@ function AddBlock({ section, invalidate }: { section: NoteSection; invalidate: (
         aria-label={origin === 'pasted' ? 'AI 답 붙여넣기' : '직접 쓰기'}
       />
       <div className="nt-actions">
-        <button type="button" className="primary" disabled={add.isPending || !text.trim()} onClick={() => add.mutate()}>
+        <button type="button" className="primary" disabled={add.isPending || !text.trim() || !sectionId} onClick={() => add.mutate()}>
           넣기
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            setOrigin(null)
-            setText('')
-          }}
-        >
+        <button type="button" onClick={onClose}>
           그만두기
         </button>
       </div>
@@ -562,8 +583,10 @@ function Panel({
     ['sources', '출처'],
     ['chat', 'AI와 고치기'],
     ['terms', `단어장 ${terms.length}`],
-    ['formulas', `수식 ${formulas.length}`],
+    ['more', '더 보기'],
   ]
+  const [big, setBig] = useState<number | null>(null)
+  const bigTerm = big === null ? undefined : terms[big]
   return (
     <aside className="nt-panel" aria-label="노트 옆 칸">
       <div className="nt-panel-tabs" role="tablist">
@@ -603,7 +626,12 @@ function Panel({
             <dl className="nt-terms">
               {terms.map((t, i) => (
                 <div key={i} className="nt-term">
-                  <dt>{t.name}</dt>
+                  <dt>
+                    {t.name}
+                    <button type="button" className="link-button nt-term-big-open" onClick={() => setBig(i)}>
+                      크게 보기
+                    </button>
+                  </dt>
                   <dd>
                     {t.text}
                     <span className="nt-item-meta">
@@ -617,11 +645,12 @@ function Panel({
               ))}
             </dl>
           ))}
-        {tab === 'formulas' &&
+        {tab === 'more' &&
           (formulas.length === 0 ? (
-            <p className="muted">이 범위 자료에 나온 수식이 없습니다.</p>
+            <p className="muted">더 볼 것이 없습니다. 자료에 수식이 나오면 여기에 수식 모음이 생깁니다.</p>
           ) : (
-            <ul className="nt-formulas">
+            <ul className="nt-formulas" aria-label={`수식 ${formulas.length}`}>
+              <li className="nt-more-head">수식 {formulas.length}</li>
               {formulas.map((f, i) => (
                 <li key={i}>
                   <div className="nt-formula-name">{f.name}</div>
@@ -638,7 +667,45 @@ function Panel({
             </ul>
           ))}
       </div>
+      {bigTerm && <TermBig term={bigTerm} onClose={() => setBig(null)} onSection={(id) => { setBig(null); onSection(id) }} />}
     </aside>
+  )
+}
+
+function TermBig({
+  term,
+  onClose,
+  onSection,
+}: {
+  term: NoteTerm & { sec: NoteSection }
+  onClose: () => void
+  onSection: (id: string) => void
+}) {
+  const ref = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    ref.current?.focus()
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [onClose])
+  // 오른쪽 패널(sticky·overflow) 안에 그리면 창이 패널 크기로 잘린다(12/6 화면 확인). 문서 맨 위에 그린다
+  return createPortal(
+    <div className="nt-big-backdrop" onClick={onClose}>
+      <div className="nt-big" role="dialog" aria-modal="true" aria-label={`단어 ${term.name}`} onClick={(e) => e.stopPropagation()}>
+        <div className="nt-big-name">{term.name}</div>
+        <p className="nt-big-text">{term.text}</p>
+        <div className="nt-item-meta">
+          <button type="button" className="link-button" onClick={() => onSection(term.sec.id)}>
+            &lsquo;{term.sec.title}&rsquo; 단원으로
+          </button>
+          <ItemSources list={term.sources} />
+        </div>
+        <button ref={ref} type="button" className="nt-big-close" onClick={onClose}>
+          닫기
+        </button>
+      </div>
+    </div>,
+    document.body,
   )
 }
 
@@ -657,12 +724,15 @@ function Status({ note, files }: { note: CourseNote; files: number }) {
   }
   const lc = note.last_change
   if (!lc || !note.written_at) return null
+  const where = lc.sections.length > 0 ? `'${lc.sections.join("', '")}'` : '노트'
   const added =
-    lc.mode === 'add'
-      ? `'${lc.files[0] ?? '새 자료'}'${lc.file_count > 1 ? ` 외 ${lc.file_count - 1}개` : ''}를 ${
-          lc.sections.length > 0 ? `'${lc.sections.join("', '")}'에` : '노트에'
-        } 더함`
-      : '전체 정리'
+    lc.mode !== 'add'
+      ? '전체 정리'
+      : lc.file_count > 0
+        ? `'${lc.files[0] ?? '새 자료'}'${lc.file_count > 1 ? ` 외 ${lc.file_count - 1}개` : ''}를 ${where}에 더함${
+            lc.gone_count ? `, 지운 자료 ${lc.gone_count}개 뺌` : ''
+          }`
+        : `지운 자료 ${lc.gone_count ?? 0}개를 ${where}에서 뺌`
   return (
     <span className="nt-status muted">
       {when(lc.at)} {added}
@@ -684,6 +754,7 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
   const [tab, setTab] = useState<PanelTab>('sources')
   const [chat, setChat] = useState<Chat | null>(null)
   const [runError, setRunError] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
   const narrow = useNarrow(960)
   const earlier = useQuery({
     queryKey: ['course-notes', courseId, 'earlier', note?.written_at],
@@ -798,6 +869,11 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
             새 자료 {note.stale}개 더하기
           </button>
         )}
+        {note.sections.length > 0 && !adding && (
+          <button type="button" className="link-button" onClick={() => setAdding(true)}>
+            문단 더하기
+          </button>
+        )}
         {canWrite && note.written_at && !writing && (
           <button
             type="button"
@@ -813,6 +889,14 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
         )}
       </div>
 
+      {adding && note.sections.length > 0 && (
+        <AddBlock
+          sections={note.sections}
+          initial={note.sections.find((s) => s.blocks.some((b) => b.id === selected))?.id ?? shownSections[0]?.id}
+          onClose={() => setAdding(false)}
+          invalidate={invalidate}
+        />
+      )}
       {(runError || rewrite.error) && <p className="status status-error">{runError ?? rewrite.error?.message}</p>}
       {!writing && note.status === 'failed' && note.error && (
         <p className="status status-error">
@@ -901,7 +985,6 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
                     {narrow && selected === b.id && <div className="nt-inline-panel">{panel}</div>}
                   </div>
                 ))}
-                <AddBlock section={s} invalidate={invalidate} />
               </section>
             ))}
             <p className="muted nt-meta">

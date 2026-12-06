@@ -461,7 +461,8 @@ def test_related_is_empty_until_catalog_is_filled(client: TestClient, world: dic
         body = client.get(f"/api/courses/{world['courses']['ml'].id}/related").json()
     finally:
         fastapi_app.dependency_overrides.pop(get_curriculum, None)
-    assert body == {"catalog_links": 0, "in_catalog": False, "earlier": [], "later": [], "same": [], "current_term_year": 2026}
+    assert body == {"catalog_links": 0, "in_catalog": False, "earlier": [], "later": [], "same": [], "current_term_year": 2026,
+                    "overlap": []}
 
 
 def test_curriculum_checker_collects_every_problem() -> None:

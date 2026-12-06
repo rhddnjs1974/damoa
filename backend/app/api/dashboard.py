@@ -109,6 +109,17 @@ class AssignmentOut(BaseModel):
     html_url: str | None
 
 
+class UndatedOut(BaseModel):
+    """12/6 박해용: 교수님이 기한을 자료 안에만 적고 eClass에는 안 넣은 과제도 홈에서 따로 보이게."""
+
+    id: uuid.UUID
+    course_id: uuid.UUID
+    course_name: str
+    title: str
+    done: bool
+    html_url: str | None
+
+
 class WeekOut(BaseModel):
     start: date
     total: int
@@ -124,6 +135,7 @@ class DashboardOut(BaseModel):
     upcoming: list[AssignmentOut]  # 오늘 다음 날부터 7일 안에 마감(달력 범위와 상관없이)
     events: list[CalendarEventOut] = []  # 11/19 [start, end) 날짜의 일정
     term_end: date | None = None  # 11/19 오늘이 든 학기의 마지막 날(KST). 방학 중이면 None
+    undated: list[UndatedOut] = []  # 12/6 이번 학기 과목의 제출 기한 없는 과제(오프라인 제출만인 과제는 뺌)
 
 
 def _state(due: datetime, sub: Submission | None, types: list[str], now: datetime) -> str:
@@ -328,6 +340,27 @@ def dashboard(
 
     events = [event_out(occ, name) for occ, name in events_in_range(session, user.id, start, end, list_run)]
 
+    undated: list[UndatedOut] = []
+    if current is not None:
+        u_rows = session.execute(
+            sa.select(Assignment, Course.name)
+            .join(Course, Course.id == Assignment.course_id)
+            .where(Course.user_id == user.id, Course.term_id == current.id, Assignment.due_at.is_(None),
+                   visible_course(list_run), visible_assignment())
+            .order_by(Course.name, Assignment.title)
+        ).all()
+        u_subs = {
+            s.assignment_id: s
+            for s in session.scalars(sa.select(Submission).where(
+                Submission.user_id == user.id, Submission.assignment_id.in_([a.id for a, _ in u_rows])))
+        } if u_rows else {}
+        for a, course_name in u_rows:
+            types = list(a.submission_types or [])
+            if types and all(t in _OFFLINE for t in types):
+                continue
+            undated.append(UndatedOut(id=a.id, course_id=a.course_id, course_name=course_name, title=a.title,
+                                      done=is_submitted(u_subs.get(a.id)), html_url=a.html_url))
+
     return DashboardOut(
         today=today,
         current_term=term_now,
@@ -337,4 +370,5 @@ def dashboard(
         upcoming=upcoming,
         events=events,
         term_end=term_end,
+        undated=undated,
     )

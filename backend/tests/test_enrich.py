@@ -509,3 +509,46 @@ def test_result_saved_before_layout_still_opens(api: TestClient, session: Sessio
     session.commit()
     body = api.get(f"/api/files/{f.id}/processing").json()
     assert body["status"] == "done" and body["layout"] is None and "⟦손글씨: LIFO⟧" in body["text"]
+
+
+def _course(session: Session, user: User, like: Course, name: str) -> Course:
+    c = Course(user_id=user.id, term_id=like.term_id, source=Source.CANVAS, external_id=name, name=name, course_code=name,
+               lms_state="available")
+    session.add(c)
+    session.commit()
+    return c
+
+
+def test_assignments_of_other_courses_need_more_than_template_words(
+    api: TestClient, session: Session, user: User, course: Course
+) -> None:
+    # 12/6 김민성: CAD와 운영체제 과제물이 이어졌다. 다른 과목 과제물끼리는 개념 두 개만 겹쳐서는 잇지 않는다
+    os_ = _course(session, user, course, "운영체제")
+    mine = _upload(api, "과제1_보고서.txt", ("실험환경 결과분석 큐정렬 " * 20 + "연결리스트 해시테이블 " * 30).encode(),
+                   course_id=str(course.id))
+    theirs = _upload(api, "과제2_보고서.txt", ("실험환경 결과분석 스케줄러 " * 20 + "페이지교체 세마포어 " * 30).encode(),
+                     course_id=str(os_.id))
+    lecture = _upload(api, "강의안_실험.txt", ("실험환경 결과분석 측정방법 " * 20 + "오차막대 표본추출 " * 30).encode(),
+                      course_id=str(os_.id))
+    rel = [r["file_id"] for r in api.get(f"/api/files/{mine['id']}/related").json()]
+    assert lecture["id"] in rel and theirs["id"] not in rel
+
+
+def test_course_overlap_links_courses_by_lecture_content(
+    api: TestClient, session: Session, user: User, course: Course
+) -> None:
+    # 12/6 김민성: 교육과정표에 없는 같은 학기 과목(3차원 기계지능 ↔ 컴퓨터그래픽스)도 자료 내용으로 잇는다
+    from app.domain.services.enrich import course_overlaps
+
+    cg = _course(session, user, course, "컴퓨터그래픽스")
+    once = _course(session, user, course, "운영체제")
+    _upload(api, "강의안_5주차.txt", ("좌표변환 투영행렬 동차좌표 " * 20 + "기계지능 " * 30).encode(), course_id=str(course.id))
+    _upload(api, "강의안_6주차.txt", ("투영행렬 깊이버퍼 동차좌표 " * 20 + "점구름 " * 30).encode(), course_id=str(course.id))
+    _upload(api, "강의안_7주차.txt", ("동차좌표 투영행렬 셰이더 " * 20 + "그래픽스 " * 30).encode(), course_id=str(cg.id))
+    _upload(api, "강의안_8주차.txt", ("깊이버퍼 좌표변환 래스터화 " * 20 + "파이프라인 " * 30).encode(), course_id=str(cg.id))
+    _upload(api, "강의안_1주차.txt", ("점구름 프로세스 스레드 " * 20 + "커널 " * 30).encode(), course_id=str(once.id))
+    rows = course_overlaps(session, user, course)
+    assert [r.course_name for r in rows] == ["컴퓨터그래픽스"]  # 운영체제는 자료 한 쌍만 겹침
+    cg_row = rows[0]
+    assert cg_row.pair_count >= 2 and "투영행렬" in cg_row.shared and len(cg_row.examples) == 2
+    assert course_overlaps(session, user, course, exclude=[cg.id]) == []

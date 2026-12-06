@@ -716,6 +716,36 @@ function SidePanel({
           <p className="muted">7일 안에 마감인 과제가 없습니다</p>
         )}
       </div>
+      {(data.undated ?? []).length > 0 && (
+        <div>
+          <h3>
+            기한 없는 과제 <small>eClass에 마감일이 없음</small>
+          </h3>
+          <ul className="due-list">
+            {(data.undated ?? []).map((a) => (
+              <li key={a.id} className="due" style={cc(colorOf(colors, a.course_id))}>
+                <div className="due-course">{a.course_name} · 과제</div>
+                <div className="due-title">{a.title}</div>
+                <div className="due-meta">
+                  {a.done ? (
+                    <span className="tag tag-done">
+                      <Icon name="check" />
+                      제출
+                    </span>
+                  ) : (
+                    <span>기한은 강의 자료나 공지를 확인하세요</span>
+                  )}
+                  {a.html_url && (
+                    <a href={a.html_url} target="_blank" rel="noreferrer">
+                      eClass <Icon name="external" />
+                    </a>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   )
 }

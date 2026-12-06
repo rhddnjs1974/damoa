@@ -42,6 +42,7 @@ from app.domain.classify import (
     load_prior_files,
     place_in_course,
 )
+from app.domain.classify.classifier import Ranked
 from app.domain.classify.loader import term_windows
 from app.domain.models import (
     ClassificationEvent,
@@ -84,6 +85,9 @@ __all__ = [
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 MAX_FILES_PER_REQUEST = 30
+# 과목 화면에 놓은 파일이 내용으로는 다른 과목으로 보인다고 알릴 확신(정한 값). 판단 창의 '확인 필요'(0.5)보다 높게 잡아
+# 직접 놓은 자리를 쉽게 의심하지 않는다
+ELSEWHERE_CONFIDENCE = 0.6
 _SAFE_SUFFIX = re.compile(r"^\.[a-z0-9]{1,10}$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -329,6 +333,15 @@ def store_uploads(
             suggestions = [
                 _week_by_date(s, by_id.get(s.course_id) if s.course_id is not None else None, drop_date) for s in suggestions
             ]
+
+    if target is not None and not sorted_folder and candidates:
+        # 12/6 박해용: 과목 화면에 잘못 끌어 놓아도 그 과목으로 들어갔다. 자리는 놓은 곳 그대로 두고, 내용으로 본 과목이
+        # 다르고 확신이 높으면 판단 창이 그 과목을 함께 보여 준다(옮길지는 사용자가 고름)
+        guesses = _classify_free(batch, candidates, tfidf, load_prior_files(session, user.id, batch), None)
+        for s, g in zip(suggestions, guesses, strict=True):
+            if g.course_id is not None and g.course_id != target.id and g.confidence >= ELSEWHERE_CONFIDENCE:
+                s.elsewhere = Ranked(g.course_id, g.course_name or "", round(g.confidence, 3))
+                s.elsewhere_week = g.week_no
 
     results: list[UploadResult] = []
     for index, (item, filename, extracted, suggestion) in enumerate(

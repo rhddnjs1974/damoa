@@ -32,6 +32,7 @@ from app.domain.models import (
     FileOrigin,
     FileText,
     LectureHighlight,
+    MaterialKind,
     NoteBlock,
     NoteSection,
     ProjectScope,
@@ -528,3 +529,55 @@ def test_earlier_materials_from_past_term_other_course(api: TestClient, session:
     assert list(got) == [sec_id]
     [item] = got[sec_id]
     assert item["file_id"] == str(old.id) and item["course_name"] == "논리회로" and item["term_name"] == "2025년 2학기"
+
+
+def test_assignments_are_not_note_evidence(api: TestClient, session: Session, user: User, course: Course,
+                                           materials: dict[str, File]) -> None:
+    """12/6 박해용·최재원: 과제물은 노트 근거에서 뺀다(파일 종류가 과제면 읽지 않고 새 자료로도 세지 않는다)."""
+    hw = _file(session, user, course, "과제2 보고서.pdf", week=4, text="채점 기준: 보고서는 다섯 쪽 안", day=4)
+    hw.material_kind = MaterialKind.ASSIGNMENT
+    session.commit()
+    ev, seen = svc.collect_evidence(session, user, course)
+    assert all(e.file_id != str(hw.id) for e in ev) and str(hw.id) not in {f for f, _ in seen}
+    _use(Replies(REPLY))
+    note = _run(api, course)
+    assert note["files"] == 4 and note["stale"] == 0
+    assert "채점 기준" not in json.dumps(note, ensure_ascii=False)
+
+
+def test_deleted_file_is_taken_out_of_the_note(api: TestClient, session: Session, user: User, course: Course,
+                                               materials: dict[str, File]) -> None:
+    """12/6 박해용 '자료에서 지웠는데 노트에 남음': 지운 파일을 인용한 단원만 남은 근거로 다시 쓴다(고르기 AI는 부르지 않음).
+    근거가 모두 지워진 단원은 AI 문단을 지우고, 고친 문단이 없으면 단원도 지운다."""
+    _use(Replies(REPLY))
+    first = _run(api, course)
+    pipe, cache = first["sections"]
+    session.delete(session.get(File, materials["hand"].id))
+    session.delete(session.get(File, materials["later"].id))
+    session.commit()
+    got = _get(api, course)["note"]
+    assert got["stale"] == 2 and got["auto"] == "add"
+    rewrite = {"sections": [{"title": "파이프라인", "blocks": [
+        {"text": "가장 긴 단계가 클럭 주기를 정한다.", "sources": ["E1", "E2"], "builds_on": []}], "terms": [], "formulas": []}]}
+    llm = Replies(rewrite)
+    _use(llm)
+    note = _run(api, course, "auto")
+    assert note["status"] == "done" and note["stale"] == 0 and len(llm.calls) == 1  # 다시 쓰기 한 번(고르기 없음)
+    assert "필기.jpg" not in llm.calls[0]["prompt"] and "단계 수보다 작다" not in llm.calls[0]["prompt"]
+    assert [s["title"] for s in note["sections"]] == ["파이프라인"]  # 캐시 단원은 근거가 모두 지워져 사라짐
+    assert [b["text"] for b in note["sections"][0]["blocks"]] == ["가장 긴 단계가 클럭 주기를 정한다."]
+    assert note["last_change"]["gone_count"] == 2 and note["last_change"]["files"] == []
+    assert set(note["last_change"]["sections"]) == {"파이프라인", "캐시"}
+    assert cache["id"] not in {s["id"] for s in note["sections"]}
+
+
+def test_ai_paragraphs_are_capped_per_section(api: TestClient, course: Course, materials: dict[str, File]) -> None:
+    """12/6 '너무 길다': 단원 하나에 AI 문단은 MAX_AI_BLOCKS개까지, 단어장은 MAX_ITEMS개까지."""
+    many = {"sections": [{"title": "파이프라인", "blocks": [
+        {"text": f"문단 {i}", "sources": ["E1"], "builds_on": []} for i in range(8)],
+        "terms": [{"name": f"용어{i}", "text": "뜻", "sources": ["E1"]} for i in range(6)], "formulas": []}]}
+    _use(Replies(many))
+    note = _run(api, course)
+    sec = note["sections"][0]
+    assert len(sec["blocks"]) == svc.MAX_AI_BLOCKS and len(sec["terms"]) == svc.MAX_ITEMS
+    assert "많아도 4개" in svc._prompt("x", [], [])

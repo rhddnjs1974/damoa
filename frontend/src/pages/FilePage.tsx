@@ -6,6 +6,15 @@ import { getProcessing } from '../api/enrich.ts'
 import { HandwritingText, ProcessedText } from '../enrich/HandwritingText.tsx'
 import { BlankGuesses, HighlightCards, ProcessingBar, RelatedFiles } from '../enrich/parts.tsx'
 
+// 12/6 박해용 '출처를 누르면 PDF를 글로 펼친 것 말고 원래 모습으로': PDF·그림은 원본을 화면 안에 그대로 띄운다.
+// 브라우저가 PDF를 보여 준다(휴대폰 브라우저는 첫 쪽만 보이기도 해 '원본 열기'를 함께 둔다)
+function embedKind(filename: string): 'pdf' | 'image' | null {
+  const ext = filename.toLowerCase().split('.').pop() ?? ''
+  if (ext === 'pdf') return 'pdf'
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext)) return 'image'
+  return null
+}
+
 export default function FilePage() {
   const { fileId = '' } = useParams()
   // 처음 한 번만 '연 것'으로 센다(처리한 다음 날 이후면 재사용). 버튼으로 다시 불러올 때는 세지 않는다
@@ -20,6 +29,7 @@ export default function FilePage() {
     )
   }
   const showOriginal = p.original_text !== null && p.original_text !== p.text
+  const embed = p.has_content === false ? null : embedKind(p.filename)
   return (
     <div className="page en-page-wrap">
       <header className="page-head">
@@ -28,6 +38,15 @@ export default function FilePage() {
           원본 열기
         </a>
       </header>
+      {embed && (
+        <section className="card en-embed">
+          {embed === 'pdf' ? (
+            <iframe src={fileContentUrl(p.file_id)} title={`${p.filename} 원본`} className="en-embed-pdf" />
+          ) : (
+            <img src={fileContentUrl(p.file_id)} alt={`${p.filename} 원본`} className="en-embed-img" />
+          )}
+        </section>
+      )}
       <section className="card">
         <ProcessingBar fileId={p.file_id} filename={p.filename} />
       </section>

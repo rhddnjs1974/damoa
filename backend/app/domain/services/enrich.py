@@ -24,7 +24,7 @@ import math
 import re
 import uuid
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -39,10 +39,12 @@ from app.domain.models import (
     Assignment,
     ClassificationEvent,
     Course,
+    CourseKind,
     CourseModule,
     File,
     FileText,
     LectureHighlight,
+    MaterialKind,
     ModuleItem,
     Term,
     User,
@@ -1173,17 +1175,20 @@ def related_files(session: Session, user: User, file: File, *, limit: int = 6) -
     courses = {c.id: c for c in session.scalars(sa.select(Course).where(Course.user_id == user.id)).all()}
     terms = {t.id: t for t in session.scalars(sa.select(Term).where(Term.user_id == user.id)).all()}
     my_term = terms.get(file.term_id) if file.term_id else None
+    kinds = _assignment_ids(session, files.values())
     scored: list[Related] = []
     for fid, cs in concepts.items():
-        if fid == file.id:
+        if fid == file.id or fid not in files:
             continue
-        shared = sorted(mine & set(cs), key=lambda c: concept_df.get(c, 0))
-        if not shared:
+        other = files[fid]
+        shared = _shared_concepts(mine, cs, concept_df)
+        if shared is None:
+            continue
+        other_course = other.course_id is not None and other.course_id != file.course_id
+        if other_course and file.id in kinds and fid in kinds and len(shared) < 3:
+            # 다른 과목 과제물끼리는 양식 낱말(보고서·제출·결과 등)만 겹치는 일이 많다(12/6 김민성: CAD와 운영체제 과제물이 이어짐)
             continue
         score = sum(math.log((1 + n) / (1 + concept_df.get(c, 0))) + 1.0 for c in shared)
-        other = files[fid]
-        if len(shared) < 2 and concept_df.get(shared[0], 0) > 3:
-            continue  # 흔한 개념 하나만 겹치면 연관이라 하기 어렵다
         if other.course_id is not None and other.course_id == file.course_id:
             score *= 0.6  # 같은 과목 자료는 과목 화면에서 이미 보인다
         other_term = terms.get(other.term_id) if other.term_id else None
@@ -1195,6 +1200,93 @@ def related_files(session: Session, user: User, file: File, *, limit: int = 6) -
                               other_term.name if other_term else None, other.week_no, shared[:5], round(score, 3), earlier))
     scored.sort(key=lambda r: (-r.score, r.filename))
     return scored[:limit]
+
+
+def _shared_concepts(mine: set[str], theirs: Sequence[str], concept_df: dict[str, int]) -> list[str] | None:
+    """두 파일이 연관이라 할 만큼 겹치는 개념(드문 것부터). 흔한 개념 하나만 겹치면 None."""
+    shared = sorted(mine & set(theirs), key=lambda c: (concept_df.get(c, 0), c))
+    if not shared:
+        return None
+    if len(shared) < 2 and concept_df.get(shared[0], 0) > 3:
+        return None  # 흔한 개념 하나만 겹치면 연관이라 하기 어렵다
+    return shared
+
+
+def _assignment_ids(session: Session, files: Iterable[File]) -> set[uuid.UUID]:
+    from app.domain.services.material_kind import kinds_for
+
+    return {fid for fid, k in kinds_for(session, files).items() if k.kind == MaterialKind.ASSIGNMENT}
+
+
+@dataclass
+class CourseOverlap:
+    course_id: uuid.UUID
+    course_name: str
+    term_id: uuid.UUID | None
+    shared: list[str]  # 여러 자료 쌍에서 겹친 개념(자주 겹친 것부터 5개)
+    pair_count: int  # 개념이 겹치는 자료 쌍 수
+    examples: list[tuple[uuid.UUID, str, uuid.UUID, str]]  # (이 과목 자료, 이름, 상대 과목 자료, 이름) 2개까지
+
+
+COURSE_OVERLAP_MIN_PAIRS = 2  # 자료 한 쌍만 겹치면 우연일 수 있다
+
+
+def course_overlaps(session: Session, user: User, course: Course, *, exclude: Iterable[uuid.UUID] = (),
+                    limit: int = 4) -> list[CourseOverlap]:
+    """이 과목 강의 자료와 개념이 겹치는 다른 강의 과목(12/6 김민성: 이번 학기 과목끼리도 잇기).
+
+    교육과정표에 없는 관계(3차원 기계지능과 컴퓨터그래픽스처럼)를 자료 내용으로 찾는다. 과제물은 양식 낱말이 겹쳐
+    잘못 잇기 쉬워 양쪽 모두 뺀다. 파일 쌍마다 related_files와 같은 기준으로 겹침을 보고, 쌍이 2개 이상인 과목만 낸다.
+    """
+    concepts, concept_df, _ = ensure_concepts(session, user.id)
+    files = {f.id: f for f, _ in _corpus(session, user.id)}
+    skip = set(exclude) | {course.id}
+    others = {c.id: c for c in session.scalars(
+        sa.select(Course).where(Course.user_id == user.id, Course.kind == CourseKind.LECTURE)).all() if c.id not in skip}
+    assignments = _assignment_ids(session, files.values())
+
+    def usable(f: File) -> list[str]:
+        if f.id in assignments:
+            return []
+        return [c for c in concepts.get(f.id, []) if c not in GENERIC_CONCEPTS]
+
+    mine = [(f, set(cs)) for f in files.values() if f.course_id == course.id and (cs := usable(f))]
+    if not mine:
+        return []
+    found: dict[uuid.UUID, list[tuple[float, File, File, list[str]]]] = {}
+    n = max(1, len(concepts))
+    for other in files.values():
+        if other.course_id not in others:
+            continue
+        theirs = usable(other)
+        if not theirs:
+            continue
+        for f, cs in mine:
+            shared = _shared_concepts(cs, theirs, concept_df)
+            if shared is None:
+                continue
+            score = sum(math.log((1 + n) / (1 + concept_df.get(c, 0))) + 1.0 for c in shared)
+            found.setdefault(other.course_id, []).append((score, f, other, shared))
+    out: list[tuple[float, CourseOverlap]] = []
+    for cid, pairs in found.items():
+        if len(pairs) < COURSE_OVERLAP_MIN_PAIRS:
+            continue
+        pairs.sort(key=lambda p: (-p[0], p[1].filename, p[2].filename))
+        counts: Counter[str] = Counter(c for _, _, _, shared in pairs for c in shared)
+        shared = [c for c, _ in sorted(counts.items(), key=lambda kv: (-kv[1], concept_df.get(kv[0], 0), kv[0]))[:5]]
+        examples: list[tuple[uuid.UUID, str, uuid.UUID, str]] = []
+        used: set[uuid.UUID] = set()
+        for _, a, b, _ in pairs:  # 예시는 서로 다른 자료로
+            if a.id in used or b.id in used:
+                continue
+            examples.append((a.id, a.filename, b.id, b.filename))
+            used |= {a.id, b.id}
+            if len(examples) == 2:
+                break
+        c = others[cid]
+        out.append((sum(p[0] for p in pairs), CourseOverlap(cid, c.name, c.term_id, shared, len(pairs), examples)))
+    out.sort(key=lambda x: (-x[0], x[1].course_name))
+    return [o for _, o in out[:limit]]
 
 
 def expand_query_terms(session: Session, user_id: uuid.UUID, words: Sequence[str]) -> dict[str, list[str]]:

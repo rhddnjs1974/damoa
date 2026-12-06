@@ -1,8 +1,9 @@
 // 연관 과목(A안 ⑤, 11/16 결정: 근거는 팀이 옮겨 적은 학과 교육과정표만).
 // 이번 학기 과목이면 "먼저 들은 과목"을 그때 낸 과제와 함께 보이고, 지난 과목이면 "이어지는 이번 학기 과목"을 띄운다.
+// 12/6 김민성: 교육과정표에 없는 관계(같은 학기 과목끼리 내용이 겹침)도 보이게, 자료 내용이 겹치는 과목을 따로 둔다.
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { getRelated, type CourseDetail, type RelatedCourse } from '../api/client.ts'
+import { getRelated, type CourseDetail, type OverlapCourse, type RelatedCourse } from '../api/client.ts'
 import SourceBadge from './SourceBadge.tsx'
 
 const STATE: Record<string, string> = { GRADED: '채점됨', SUBMITTED: '제출', PENDING_REVIEW: '검토 중' }
@@ -61,6 +62,32 @@ function RelatedCard({ r, year }: { r: RelatedCourse; year: number | null }) {
   )
 }
 
+function OverlapCard({ r }: { r: OverlapCourse }) {
+  return (
+    <li className="rel-card">
+      <div className="rel-card-head">
+        <Link to={`/courses/${r.id}?via=related`} className="rel-name">
+          {r.name}
+        </Link>
+        <span className="muted">{r.term_label}</span>
+        {r.is_current && <span className="badge">이번 학기</span>}
+      </div>
+      <p className="rel-shared">
+        겹치는 개념: {r.shared.join(', ')} <span className="muted">(자료 {r.pair_count}쌍)</span>
+      </p>
+      {r.examples.length > 0 && (
+        <ul className="rel-evidence" aria-label="겹치는 자료 예">
+          {r.examples.map((e) => (
+            <li key={`${e.file_id}-${e.other_file_id}`}>
+              <Link to={`/files/${e.file_id}`}>{e.filename}</Link> ↔ <Link to={`/files/${e.other_file_id}`}>{e.other_filename}</Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  )
+}
+
 function RelatedCourses({ course }: { course: CourseDetail }) {
   const related = useQuery({ queryKey: ['related', course.id], queryFn: () => getRelated(course.id), retry: false })
   if (related.isPending || related.error) return null
@@ -68,7 +95,8 @@ function RelatedCourses({ course }: { course: CourseDetail }) {
   const year = r.current_term_year
   const laterNow = r.later.filter((x) => x.is_current)
   // 지난 과목 화면에는 먼저 들은 과목이 있을 때만 이 칸을 보인다(이어지는 과목은 위의 안내로)
-  const showSection = course.is_current || r.earlier.length > 0
+  const overlap = r.overlap ?? []
+  const showSection = course.is_current || r.earlier.length > 0 || overlap.length > 0
 
   return (
     <>
@@ -87,9 +115,9 @@ function RelatedCourses({ course }: { course: CourseDetail }) {
         </div>
       )}
       {showSection && (
-        <section className="card rel" aria-label="연관된 지난 과목">
+        <section className="card rel" aria-label="연관 과목">
           <h2 className="rel-title">
-            연관된 지난 과목 <SourceBadge kind="damoa" />
+            연관 과목 <SourceBadge kind="damoa" />
           </h2>
           {r.catalog_links === 0 ? (
             <p className="placeholder">
@@ -125,8 +153,19 @@ function RelatedCourses({ course }: { course: CourseDetail }) {
               </ul>
             </div>
           )}
+          {overlap.length > 0 && (
+            <div className="rel-same">
+              <h3>자료 내용이 겹치는 과목</h3>
+              <ul className="rel-list">
+                {overlap.map((x) => (
+                  <OverlapCard key={x.id} r={x} />
+                ))}
+              </ul>
+            </div>
+          )}
           <p className="muted rel-foot">
-            근거: 팀이 학과 교육과정표를 보고 직접 입력한 선수과목·연관 과목 관계입니다(과목 이름으로 맞춤).
+            근거: 선수과목·연관 과목은 팀이 학과 교육과정표를 보고 직접 입력한 관계입니다(과목 이름으로 맞춤).
+            {overlap.length > 0 && ' 내용이 겹치는 과목은 내 강의 자료에서 뽑은 개념을 비교해 찾았습니다(과제물은 뺌).'}
           </p>
         </section>
       )}

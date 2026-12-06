@@ -81,7 +81,7 @@ export type CourseNote = {
   stale: number
   auto: 'first' | 'add' | 'resume' | null
   past: boolean
-  last_change: { at: string; mode: 'add' | 'full'; files: string[]; file_count: number; sections: string[] } | null
+  last_change: { at: string; mode: 'add' | 'full'; files: string[]; file_count: number; sections: string[]; gone_count?: number } | null
   sections: NoteSection[]
 }
 

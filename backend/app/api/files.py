@@ -147,6 +147,9 @@ class SuggestionOut(BaseModel):
     score: float
     reasons: list[str]
     ranking: list[RankedOut]
+    # 과목 화면에 놓았는데 내용으로는 다른 과목으로 보이면 그 과목(score는 확신, 12/6)
+    elsewhere: RankedOut | None = None
+    elsewhere_week: int | None = None
     # 달력 날짜 칸에 놓았을 때 그 날짜. 과목을 못 찾은 파일에 판단 창이 과목만 골라 PATCH할 때 같이 보내면 그 날짜의 주차로 넣는다
     drop_date: date | None = None
 
@@ -715,6 +718,9 @@ def _result_out(session: Session, r: UploadResult) -> UploadResultOut:
             score=s.score,
             reasons=s.reasons,
             ranking=[RankedOut(course_id=x.course_id, course_name=x.course_name, score=x.score) for x in s.ranking],
+            elsewhere=(RankedOut(course_id=s.elsewhere.course_id, course_name=s.elsewhere.course_name, score=s.elsewhere.score)
+                       if s.elsewhere is not None else None),
+            elsewhere_week=s.elsewhere_week,
             drop_date=r.drop_date,
         ),
         text_method=r.text_method,
