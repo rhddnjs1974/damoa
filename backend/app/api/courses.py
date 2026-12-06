@@ -734,6 +734,7 @@ class LectureImportOut(BaseModel):
     imported: int
     same: int  # 이미 올린 파일과 똑같아 받지 않음
     videos: int  # 영상이라 받지 않음
+    archives: int  # 묶음 파일(ZIP 등)이라 받지 않음(12/7)
     remaining: int  # 상한·저장 공간 때문에 다음에
     failed: int
     no_room: bool
@@ -773,7 +774,7 @@ def import_lecture_materials(
         session.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,
                             detail={"message": "eClass 인증이 만료되었습니다. 설정에서 토큰을 다시 넣어 주세요"}) from None
-    return LectureImportOut(imported=report.imported, same=report.same, videos=report.videos, remaining=report.remaining,
+    return LectureImportOut(imported=report.imported, same=report.same, videos=report.videos, archives=report.archives, remaining=report.remaining,
                             failed=report.failed, no_room=report.no_room, errors=report.errors[:5])
 
 

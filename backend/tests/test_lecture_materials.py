@@ -153,6 +153,42 @@ def test_imports_pdfs_and_files_into_course_weeks(session: Session, user: User, 
     assert session.scalar(sa.select(sa.func.count()).select_from(EventLog).where(EventLog.name == lm.IMPORT_EVENT)) == 1
 
 
+def test_archives_are_not_imported(session: Session, user: User, tmp_path: Path) -> None:
+    """12/7 최재원 결정: 실습 코드 묶음(ZIP 등)은 받지 않는다. 목록에 이름이 있으면 내려받지도 않는다."""
+    course = make_course(session, user)
+    lx = FakeLx({"1": [mat("c1", kind="file", name="cube.zip"), mat("c2", kind="file", name="code.TAR.GZ"),
+                       mat("c3", kind="file", name="slides.pptx")]},
+                {"c1": b"PK zip", "c2": b"tar", "c3": b"PK pptx"})
+
+    report = run(session, user, LxAdapter([lx]), [course], tmp_path)
+
+    assert (report.imported, report.archives) == (1, 2)
+    assert lx.downloads == ["c3"]
+    assert [f.filename for f in materials_of(session, user)] == ["slides.pptx"]
+    assert report.as_dict()["archives"] == 2
+
+
+def test_archive_found_only_after_download_is_skipped_next_time(session: Session, user: User, tmp_path: Path) -> None:
+    course = make_course(session, user)
+
+    class Named(FakeLx):
+        def download(self, m: LectureMaterial, max_bytes: int) -> tuple[bytes, str]:
+            self.downloads.append(m.content_id or "")
+            return b"PK zip", "examples.zip"  # 목록에는 이름이 없고 응답 머리에서야 ZIP임을 앎
+
+    listing = {"1": [mat("c1", kind="file")]}
+    first = Named(listing, {})
+    report = run(session, user, LxAdapter([first]), [course], tmp_path)
+    assert (report.imported, report.archives) == (0, 1)
+    assert materials_of(session, user) == []
+    skip = session.scalars(sa.select(EventLog).where(EventLog.name == lm.SKIP_EVENT)).one()
+    assert skip.props == {"key": "lx:c1", "reason": "archive"}
+
+    again = Named(listing, {})
+    run(session, user, LxAdapter([again]), [course], tmp_path)
+    assert again.downloads == []
+
+
 def test_second_run_skips_what_is_already_there(session: Session, user: User, tmp_path: Path) -> None:
     course = make_course(session, user)
     listing = {"1": [mat("c1", name="a.pdf")]}
@@ -296,7 +332,8 @@ def test_course_button_imports_and_detail_shows_counts(api: TestClient, session:
     res = api.post(f"/api/courses/{course.id}/lecture-materials")
 
     assert res.status_code == 200
-    assert res.json() == {"imported": 1, "same": 0, "videos": 1, "remaining": 0, "failed": 0, "no_room": False, "errors": []}
+    assert res.json() == {"imported": 1, "same": 0, "videos": 1, "archives": 0, "remaining": 0, "failed": 0, "no_room": False,
+                          "errors": []}
     detail = api.get(f"/api/courses/{course.id}").json()
     assert detail["lecture_material_count"] == 1
     assert detail["upload_count"] == 0  # 내가 올린 파일 수에는 들지 않는다

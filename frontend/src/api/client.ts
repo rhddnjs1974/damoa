@@ -619,6 +619,7 @@ export type LectureImport = {
   imported: number
   same: number
   videos: number
+  archives: number // 묶음 파일(ZIP 등)이라 받지 않음(12/7)
   remaining: number
   failed: number
   no_room: boolean

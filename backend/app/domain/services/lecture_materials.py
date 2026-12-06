@@ -61,6 +61,9 @@ MAX_FILES_PER_RUN = 30  # 정한 값. 이번 학기 8과목 첫 가져오기도 
 SYNC_SECONDS = 120.0  # 동기화 뒤에 쓰는 시간(정한 값). 동기화 자체는 이번 학기 2.6초(11/14 실측)
 BUTTON_SECONDS = 150.0  # 과목 화면 버튼 한 번(정한 값, 배포 서버 요청 300초 안)
 MAX_MATERIAL_BYTES = MAX_UPLOAD_BYTES  # 직접 올리기와 같은 50MB
+# 12/7 최재원 결정: 묶음 파일(실습 코드 ZIP 등)은 받지 않는다. 본문을 읽지 못해 노트·검색에 쓰이지 않고 저장 상한을 많이 쓴다
+# (12/6 실측: 받은 60개 중 ZIP 9개가 96,719,603바이트, 약 62%). 주차의 eClass 항목 링크는 그대로 남는다
+ARCHIVE_SUFFIXES = (".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".alz", ".egg", ".jar")
 
 
 @dataclass
@@ -69,6 +72,7 @@ class ImportReport:
     imported: int = 0
     same: int = 0  # 이미 올린 파일과 내용이 같아 받지 않음
     videos: int = 0  # 영상이라 받지 않음(목록에만 있음)
+    archives: int = 0  # 묶음 파일(ZIP 등)이라 받지 않음
     remaining: int = 0  # 개수·시간 상한, 저장 공간 부족으로 다음에
     failed: int = 0
     no_room: bool = False
@@ -76,7 +80,7 @@ class ImportReport:
     file_ids: list[uuid.UUID] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
-        return {"courses": self.courses, "imported": self.imported, "same": self.same, "videos": self.videos,
+        return {"courses": self.courses, "imported": self.imported, "same": self.same, "videos": self.videos, "archives": self.archives,
                 "remaining": self.remaining, "failed": self.failed, "no_room": self.no_room, "errors": self.errors[:10]}
 
 
@@ -109,6 +113,10 @@ def _known_keys(session: Session, user: User) -> set[str]:
         if isinstance(props, dict) and props.get("key"):
             have.add(str(props["key"]))
     return have
+
+
+def is_archive(name: str | None) -> bool:
+    return bool(name) and (name or "").strip().lower().endswith(ARCHIVE_SUFFIXES)
 
 
 def _modified(value: str | None) -> datetime | None:
@@ -189,6 +197,9 @@ def import_materials(
                 if m.content_type not in DOWNLOADABLE_MATERIALS:
                     report.videos += m.content_type == "mp4"
                     continue
+                if is_archive(m.file_name or m.title):  # 목록의 이름으로 내려받기 전에 거른다
+                    report.archives += 1
+                    continue
                 if not m.downloadable or key_of(m.content_id or "") in known:
                     continue
                 if report.no_room or report.imported >= max_files or time.monotonic() > deadline:
@@ -221,6 +232,12 @@ def _import_one(
         report.failed += 1
         report.errors.append(f"{m.title}: {exc}"[:200])
         return False
+    if is_archive(raw_name):
+        # 목록에 이름이 없어 받아 보고서야 묶음 파일임을 안 경우. 다음에는 내려받지도 않게 남긴다
+        log_event(session, SKIP_EVENT, user_id=user.id, props={"key": key, "reason": "archive"})
+        known.add(key)
+        report.archives += 1
+        return True
     name = _name(raw_name, m.content_type)
     sha = hashlib.sha256(data).hexdigest()
     same = session.scalars(

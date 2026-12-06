@@ -9,7 +9,8 @@ function add(a: LectureImport, b: LectureImport): LectureImport {
   return {
     imported: a.imported + b.imported,
     same: a.same + b.same,
-    videos: Math.max(a.videos, b.videos), // 영상 수는 부를 때마다 같은 것을 다시 센다
+    videos: Math.max(a.videos, b.videos), // 영상·묶음 파일 수는 부를 때마다 같은 것을 다시 센다
+    archives: Math.max(a.archives, b.archives),
     remaining: b.remaining,
     failed: a.failed + b.failed,
     no_room: b.no_room,
@@ -22,6 +23,7 @@ function summary(r: LectureImport): string {
   parts.push(r.imported > 0 ? `강의 자료 ${r.imported}개를 받았습니다` : '새로 받을 강의 자료가 없습니다')
   if (r.same > 0) parts.push(`이미 올린 파일과 똑같은 ${r.same}개는 받지 않았습니다`)
   if (r.videos > 0) parts.push(`영상 ${r.videos}개는 받지 않습니다`)
+  if (r.archives > 0) parts.push(`압축 파일(ZIP 등) ${r.archives}개는 받지 않습니다. 그 주차 항목의 'eClass에서 열기'로 받을 수 있습니다`)
   if (r.failed > 0) parts.push(`${r.failed}개는 받지 못했습니다`)
   if (r.no_room) parts.push('저장 공간이 모자라 멈췄습니다')
   else if (r.remaining > 0) parts.push(`남은 ${r.remaining}개는 다시 누르면 이어 받습니다`)
@@ -55,7 +57,7 @@ export default function LectureImportBar({ courseId }: { courseId: string }) {
       </button>{' '}
       {run.isSuccess && <span>{summary(run.data)}</span>}
       {run.isError && <span role="alert">{run.error.message}</span>}
-      {run.isIdle && <span>교수님이 올린 PDF와 파일을 이 과목 주차에 넣습니다. 영상은 받지 않습니다.</span>}
+      {run.isIdle && <span>교수님이 올린 PDF와 파일을 이 과목 주차에 넣습니다. 영상과 압축 파일(ZIP 등)은 받지 않습니다.</span>}
     </p>
   )
 }
