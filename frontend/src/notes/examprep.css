@@ -1,0 +1,712 @@
+/* 과목 화면 '시험 대비'·'주차별 보기'(12/4 김민성 시안, 12/7). 색은 index.css 토큰만 쓴다 */
+.ep {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ep-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: var(--fs-2);
+}
+
+.ep-spacer {
+  flex: 1;
+}
+
+.ep-small {
+  font-size: var(--fs-1);
+}
+
+.ep-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.ep-toggle:has(input:checked) {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.ep-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.ep-pill {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  color: var(--accent-strong);
+  font-size: var(--fs-1);
+  white-space: nowrap;
+}
+
+.ep-pill-ok {
+  background: var(--ok-soft);
+  border-color: var(--ok-soft);
+  color: var(--ok);
+}
+
+.ep-pill-warn {
+  background: var(--warn-soft);
+  border-color: var(--warn-line);
+  color: var(--warn);
+}
+
+.ep-pill-exam {
+  background: var(--warn);
+  border-color: var(--warn);
+  color: var(--text-inverse);
+  font-weight: 600;
+}
+
+.ep-pill-btn {
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--fs-1);
+}
+
+.ep-mini {
+  padding: 2px 10px;
+  font-size: var(--fs-2);
+  border-radius: 999px;
+}
+
+.ep-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.ep-danger {
+  color: var(--error);
+}
+
+/* 시험 카드 */
+.ep-exam {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ep-exam-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.ep-exam-tabs button[role='tab'] {
+  border-radius: 999px;
+  font-size: var(--fs-2);
+}
+
+.ep-exam-tabs button.active {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--text-inverse);
+}
+
+.ep-exam-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.ep-notice {
+  font-size: var(--fs-2);
+}
+
+.ep-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.ep-range-label {
+  font-size: var(--fs-2);
+  color: var(--text-muted);
+}
+
+.ep-range-value {
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+}
+
+.ep-range-hint {
+  font-size: var(--fs-1);
+}
+
+.ep-weeks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ep-weeks button {
+  min-width: 40px;
+  padding: 2px 6px;
+  font-size: var(--fs-1);
+  border-radius: var(--radius-sm);
+}
+
+.ep-weeks button.in {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: var(--text-inverse);
+}
+
+.ep-weeks button.exam {
+  background: var(--warn-soft);
+  border-color: var(--warn-line);
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.ep-weeks button.now {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 1px;
+}
+
+.ep-exam-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-2);
+}
+
+.ep-exam-form input[type='number'] {
+  width: 56px;
+}
+
+.ep-exam-form input:not([type]) {
+  width: 140px;
+}
+
+/* 두 열 */
+.ep-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 12px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .ep-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ep-note {
+  min-height: 260px;
+}
+
+.ep-note-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.ep-note .nt-bar {
+  border-bottom: 0;
+  padding-bottom: 4px;
+}
+
+.ep-note .nt-embed .nt-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-3);
+}
+
+.nt-wk {
+  padding: 1px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--fs-1);
+  font-weight: 500;
+}
+
+.nt-outside {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.nt-linkword {
+  display: inline;
+  padding: 0 2px;
+  margin: 0;
+  border: 0;
+  border-bottom: 2px solid var(--warn-line);
+  border-radius: 2px;
+  background: var(--warn-soft);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.nt-linkword:hover,
+.nt-linkword:focus-visible {
+  border-bottom-color: var(--warn);
+}
+
+.ep-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  margin: 6px 0;
+  font-size: var(--fs-1);
+}
+
+.ep-chip {
+  display: inline-block;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-1);
+  text-decoration: none;
+}
+
+.ep-chip-link {
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--fs-1);
+}
+
+.ep-chip-link.on,
+.ep-chip-link:hover {
+  background: var(--warn-soft);
+  border-color: var(--warn-line);
+}
+
+.ep-cited {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* 시작 세 갈래 */
+.ep-chooser {
+  padding: 24px 0 8px;
+  text-align: center;
+}
+
+.ep-chooser-q {
+  color: var(--text-muted);
+  margin: 0 0 12px;
+}
+
+.ep-chooser-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 720px) {
+  .ep-chooser-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ep-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: var(--fs-2);
+  text-align: center;
+}
+
+.ep-choice:hover {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.ep-choice-main {
+  border-color: var(--accent-line);
+}
+
+.ep-choice-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--accent-strong);
+  font-weight: 700;
+}
+
+.ep-choice-main .ep-choice-icon {
+  background: var(--accent-strong);
+  color: var(--text-inverse);
+}
+
+.ep-flow {
+  padding: 4px 0;
+}
+
+.ep-flow-q {
+  font-weight: 700;
+  margin: 0 0 4px;
+}
+
+.ep-flow .muted {
+  font-size: var(--fs-2);
+}
+
+.ep-got ul {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0;
+  font-size: var(--fs-2);
+}
+
+.ep-ok {
+  color: var(--ok);
+  font-weight: 700;
+  margin: 10px 0 0;
+}
+
+.ep-empty {
+  padding: 24px 0;
+  text-align: center;
+}
+
+.ep-summaries {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0 10px;
+}
+
+.ep-summary {
+  padding: 8px 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.ep-summary p {
+  margin: 4px 0 0;
+  font-size: var(--fs-2);
+}
+
+.ep-summary-file {
+  font-size: var(--fs-2);
+  font-weight: 600;
+}
+
+.ep-kw {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.ep-kw-head {
+  font-size: var(--fs-1);
+  font-weight: 600;
+  margin-right: 4px;
+}
+
+/* 오른쪽 열 */
+.ep-side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ep-side {
+  font-size: var(--fs-2);
+}
+
+.ep-side-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.ep-side-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+  font-size: var(--fs-1);
+}
+
+.ep-center {
+  text-align: center;
+  margin: 4px 0 8px;
+}
+
+.ep-trio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ep-trio button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 4px;
+  font-size: var(--fs-1);
+}
+
+.ep-trio-small button {
+  padding: 6px 4px;
+}
+
+.ep-items {
+  margin: 0;
+}
+
+.ep-items > div {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 8px;
+  padding: 5px 0;
+  border-top: 1px solid var(--surface-2);
+}
+
+.ep-items > div:first-child {
+  border-top: 0;
+}
+
+.ep-items dt {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ep-items dd {
+  margin: 0;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.ep-code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--text) !important;
+}
+
+.ep-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ep-files li a {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  text-decoration: none;
+}
+
+.ep-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ep-links {
+  margin: 0;
+  padding-left: 16px;
+  overflow-wrap: anywhere;
+}
+
+.ep-memo {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.ep-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 8px;
+}
+
+.ep-seg button {
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: var(--fs-1);
+}
+
+.ep-seg button.active {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: var(--text-inverse);
+}
+
+.ep-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 8px;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+
+.ep-form label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.ep-form label input {
+  flex: 1;
+  min-width: 0;
+}
+
+.ep-form textarea {
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+}
+
+.ep-form-hint {
+  margin: 0;
+  font-size: var(--fs-1);
+}
+
+.ep-file-pick {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: var(--fs-2);
+}
+
+.ep-pairs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ep-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  gap: 4px;
+  align-items: center;
+}
+
+.ep-pair-head {
+  font-size: var(--fs-1);
+  color: var(--text-muted);
+}
+
+.ep-pair input {
+  min-width: 0;
+}
+
+/* 이전 과목 연결 띄움 */
+.ep-pop {
+  position: fixed;
+  z-index: 50;
+  max-height: 260px;
+  overflow: auto;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--warn-line);
+  border-radius: 10px;
+  box-shadow: var(--shadow-float);
+  font-size: var(--fs-2);
+}
+
+.ep-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.ep-pop-close {
+  margin-left: auto;
+}
+
+.ep-pop-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  margin-top: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.ep-pop-item:hover {
+  background: var(--surface-hover);
+}
+
+.ep-pop-course {
+  font-weight: 600;
+}
+
+.ep-pop-file {
+  font-size: var(--fs-1);
+}
+
+.ep-pop-snip {
+  padding: 4px 6px;
+  background: var(--surface-2);
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+}
+
+.ep-weeknav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ep-weeknav button {
+  padding: 0 10px;
+}

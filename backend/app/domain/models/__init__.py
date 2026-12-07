@@ -139,3 +139,6 @@ __all__ += ["MaterialKind", "CollectionFile"]
 from app.domain.models.notes import CourseNote, NoteBlock, NoteSection  # noqa: E402  (12/4 통합 노트)
 
 __all__ += ["CourseNote", "NoteSection", "NoteBlock"]
+from app.domain.models.study import CourseCard, CourseExam  # noqa: E402  (12/7 시험 대비 화면)
+
+__all__ += ["CourseExam", "CourseCard"]

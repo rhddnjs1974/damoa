@@ -64,7 +64,8 @@ import FocusZone from '../course/FocusZone.tsx'
 import { CollectionLinkedFiles, CollectionRelated } from '../course/CollectionRelated.tsx'
 import { groupSimilar } from '../course/similarGroups.ts'
 import '../course/Zones.css'
-import CourseNotes from '../notes/CourseNotes.tsx' // 12/4 통합 노트(과목 첫 화면)
+import CourseNotes from '../notes/CourseNotes.tsx' // 12/4 통합 노트(프로젝트 과목 노트 탭)
+import ExamPrep from '../notes/ExamPrep.tsx' // 12/7 과목 첫 화면 '시험 대비'·'주차별 보기'(12/4 김민성 시안)
 import LectureImportBar from '../course/LectureImportBar.tsx' // 12/6 eClass 강의 자료 가져오기
 
 const STATE_LABEL: Record<string, string> = {
@@ -1403,9 +1404,16 @@ function CourseView({ courseId }: { courseId: string }) {
   const sel = weekSel(c, params.get('week'))
   // 예전 주소(?week=, ?tab=artifacts)로 들어오면 자료 탭을 연다. 통합 노트 탭을 누르면 view=note라 주차를 골라 둔 뒤에도 노트로 간다
   // (12/5 김민성·박해용 제보: 자료에서 주차를 고른 뒤 통합 노트 탭이 안 눌림. 주차는 남겨 자료로 돌아오면 그 주차가 열림)
+  // 12/7 김민성 시안: 통합 노트 자리를 '시험 대비'(시험 범위로 거른 노트)와 '주차별 보기'로 나눔. 예전 view=note는 시험 대비로
   const viewParam = params.get('view')
-  const view: 'note' | 'files' =
-    viewParam === 'note' ? 'note' : viewParam === 'files' || params.has('week') || rawTab === 'artifacts' ? 'files' : 'note'
+  const view: 'exam' | 'week' | 'files' =
+    viewParam === 'note' || viewParam === 'exam'
+      ? 'exam'
+      : viewParam === 'weekly'
+        ? 'week'
+        : viewParam === 'files' || params.has('week') || rawTab === 'artifacts'
+          ? 'files'
+          : 'exam'
   const age = c.is_past && c.term_year !== null && c.current_term_year !== null ? c.current_term_year - c.term_year : null
   const fallback: Tool | null = rawTab === 'artifacts' && ai ? 'artifacts' : c.is_past && !c.restricted ? 'related' : null
   const shownTool: Tool | null = tool === 'none' ? null : (tool ?? fallback)
@@ -1454,16 +1462,25 @@ function CourseView({ courseId }: { courseId: string }) {
               </p>
             )}
 
-            {/* 12/4 교수님 면담·최재원 선택: 첫 화면은 통합 노트, 세 열 칸반은 '자료' 탭 */}
+            {/* 12/4 교수님 면담·최재원 선택: 첫 화면은 통합 노트(12/7부터 시험 대비·주차별 보기), 세 열 칸반은 '자료' 탭 */}
             <div className="course-views" role="tablist" aria-label="과목 화면">
               <button
                 type="button"
                 role="tab"
-                aria-selected={view === 'note'}
-                className={view === 'note' ? 'active' : ''}
-                onClick={() => setParam('view', 'note')}
+                aria-selected={view === 'exam'}
+                className={view === 'exam' ? 'active' : ''}
+                onClick={() => setParam('view', 'exam')}
               >
-                통합 노트
+                시험 대비
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === 'week'}
+                className={view === 'week' ? 'active' : ''}
+                onClick={() => setParam('view', 'weekly')}
+              >
+                주차별 보기
               </button>
               <button
                 type="button"
@@ -1475,7 +1492,7 @@ function CourseView({ courseId }: { courseId: string }) {
                 자료
               </button>
             </div>
-            {view === 'note' && <CourseNotes courseId={c.id} />}
+            {(view === 'exam' || view === 'week') && <ExamPrep key={view} course={c} mode={view} />}
             {view === 'files' && (
               <>
             <div className="course-tools" role="group" aria-label="과목 자료 손보기">

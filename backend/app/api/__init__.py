@@ -88,3 +88,7 @@ api_router.include_router(group_suggest.router)
 from app.api import course_notes  # noqa: E402  (12/4 통합 노트)
 
 api_router.include_router(course_notes.router)
+
+from app.api import exam_prep  # noqa: E402  (12/7 시험 대비 화면)
+
+api_router.include_router(exam_prep.router)

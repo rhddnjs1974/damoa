@@ -31,6 +31,7 @@ LABEL = {
     MaterialKind.NOTE: "필기",
     MaterialKind.ASSIGNMENT: "과제",
     MaterialKind.OTHER: "그 밖",
+    MaterialKind.SUMMARY: "내 요약",
 }
 
 # 이름 낱말. 영문은 단어 경계(앞뒤가 영문자가 아님)로 본다. 'note'가 'notebook'에 걸리지 않게

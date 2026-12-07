@@ -5,70 +5,13 @@
 // 옛 판(정리함에서 묶은 판·덮어쓴 판)은 기본으로 빼고, '옛 판도 넣기'를 고르면 그 주차 폴더 아래 '옛 판' 폴더로 넣는다.
 // 사용 통계(동의한 사람만)에는 개수만 남긴다(파일 이름·과목 이름은 보내지 않음).
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { getCourse, getCourseOldVersions, type CourseDetail, type TimelineTerm } from '../api/client.ts'
-import { track } from '../analytics.ts'
 import { safeFileName } from '../export/names.ts'
-import { WARN_BYTES, courseFiles, makePlan, sizeText, weekFolder, type Plan, type PlanCourse, type PlanFile } from './plan.ts'
-import { runBundle, type Progress } from './run.ts'
+import { courseFiles, makePlan, sizeText, weekFolder, type PlanCourse, type PlanFile } from './plan.ts'
+import { useBundle, type Scope } from './useBundle.ts'
 
-type Scope = 'selected' | 'course' | 'term'
-
-type State =
-  | { step: 'idle' }
-  | { step: 'confirm'; plan: Plan; zipName: string; scope: Scope } // 1GB 넘음: 그래도 받을지 묻는다
-  | { step: 'preparing' } // 학기: 과목 목록을 읽는 중
-  | { step: 'running'; progress: Progress }
-  | { step: 'done'; saved: number; failed: string[]; stopped: boolean; noContent: number }
-  | { step: 'error'; message: string }
-
-// 받기 상태와 시작·멈추기. 화면을 떠나면 멈춘다
-function useBundle() {
-  const [state, setState] = useState<State>({ step: 'idle' })
-  const abort = useRef<AbortController | null>(null)
-  useEffect(() => () => abort.current?.abort(), [])
-
-  const run = async (plan: Plan, zipName: string, scope: Scope) => {
-    const controller = new AbortController()
-    abort.current = controller
-    setState({ step: 'running', progress: { done: 0, total: plan.entries.length, bytes: 0, failed: [] } })
-    try {
-      const result = await runBundle(plan.entries, zipName, {
-        signal: controller.signal,
-        onProgress: (progress) => {
-          if (!controller.signal.aborted) setState({ step: 'running', progress })
-        },
-      })
-      setState({ step: 'done', ...result, noContent: plan.noContent })
-      track('bulk_download', {
-        scope,
-        files: plan.entries.length,
-        saved: result.saved,
-        failed: result.failed.length,
-        stopped: result.stopped,
-      })
-    } catch (e) {
-      setState({ step: 'error', message: `압축 파일을 만들지 못했습니다. ${e instanceof Error ? e.message : ''}` })
-    } finally {
-      if (abort.current === controller) abort.current = null
-    }
-  }
-
-  // 1GB를 넘으면 먼저 묻고, 아니면 바로 받는다
-  const start = (plan: Plan, zipName: string, scope: Scope) => {
-    if (plan.entries.length === 0) {
-      setState({ step: 'done', saved: 0, failed: [], stopped: false, noContent: plan.noContent })
-      return
-    }
-    if (plan.bytes > WARN_BYTES) setState({ step: 'confirm', plan, zipName, scope })
-    else void run(plan, zipName, scope)
-  }
-  const stop = () => abort.current?.abort()
-  const busy = state.step === 'running' || state.step === 'preparing'
-  return { state, setState, start, run, stop, busy }
-}
-
-function Status({ b }: { b: ReturnType<typeof useBundle> }) {
+export function BundleStatus({ b }: { b: ReturnType<typeof useBundle> }) {
   const s = b.state
   if (s.step === 'confirm') {
     return (
@@ -184,7 +127,7 @@ export function CourseDownload({ course }: { course: CourseDetail }) {
           {withOld && old.data && ` (${old.data.filter((v) => v.has_content).length}개)`}
         </label>
       </div>
-      <Status b={b} />
+      <BundleStatus b={b} />
       <div className="bulk-download-list" role="group" aria-label="내려받을 파일 고르기">
         <div className="bulk-download-actions">
           <button type="button" className="link-button" disabled={b.busy} onClick={() => setPicked(new Set(files.map((f) => f.id)))}>
@@ -247,7 +190,7 @@ export function TermDownload({ term }: { term: TimelineTerm }) {
           <input type="checkbox" checked={withOld} disabled={b.busy} onChange={(e) => setWithOld(e.target.checked)} /> 옛 판도 넣기
         </label>
       </div>
-      <Status b={b} />
+      <BundleStatus b={b} />
     </div>
   )
 }

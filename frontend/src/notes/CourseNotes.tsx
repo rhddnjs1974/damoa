@@ -5,7 +5,7 @@
 // 오른쪽 칸: 고른 문단의 출처, 고른 부분을 AI와 고치기(반영한 글만 남음), 단어장, 수식 모음.
 // 문단은 직접 고치거나 바깥 AI 답을 붙여 넣을 수 있고, 고친·붙여 넣은 문단은 다시 정리해도 남는다
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { recordRelatedOpen } from '../api/enrich.ts'
@@ -29,6 +29,8 @@ import {
   type RangeKey,
 } from '../api/notes.ts'
 import { isRunning, runAuto } from './autoRunner.ts'
+import { LinkMarksContext } from './linkMarks.ts'
+import { MAX_ITEMS, rangeSection, sourceWeeks, weekSection } from './noteView.ts'
 import './notes.css'
 
 const KIND_LABEL: Record<string, string> = {
@@ -85,36 +87,48 @@ function uniqueSources<T extends NoteSource>(list: T[]): T[] {
   })
 }
 
-function inView(sec: NoteSection, range: [number, number] | undefined): boolean {
-  if (!range || sec.week_from === null) return true // 주차 없는 단원은 어느 범위에서나 보인다
-  return sec.week_from <= range[1] && (sec.week_to ?? sec.week_from) >= range[0]
+
+function escapeRe(w: string): string {
+  return w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-// 12/7 박해용 "중간(1~7주)도 너무 길다, 1주·2주로 더 나눠야": 단원별 구조는 두고(12/5 회의·12/6 결정), 고른 주차 자료에서
-// 나온 문단만 보인다. 문단 출처에 주차가 있으면 그것으로, 없으면(직접 쓴 문단, 외부 AI 답) 단원이 그 주에 걸치는지로 정한다
-function sourceWeeks(list: NoteSource[]): number[] {
-  return list.flatMap((s) => (s.kind !== 'external_ai' && s.week !== null ? [s.week] : []))
+function Marked({ text }: { text: string }) {
+  const marks = useContext(LinkMarksContext)
+  const words = marks?.words.filter((w) => w.length >= 2) ?? []
+  if (!marks || words.length === 0) return <>{text}</>
+  const re = new RegExp(`(${[...words].sort((a, b) => b.length - a.length).map(escapeRe).join('|')})`, 'gi')
+  const parts = text.split(re)
+  return (
+    <>
+      {parts.map((part, i) => {
+        const word = i % 2 === 1 ? words.find((w) => w.toLowerCase() === part.toLowerCase()) : undefined
+        if (!word) return part
+        return (
+          <button
+            key={i}
+            type="button"
+            className="nt-linkword"
+            title={`'${word}'이(가) 나온 다른 과목 자료 보기`}
+            onClick={(e) => {
+              e.stopPropagation()
+              marks.onWord(word, e.currentTarget.getBoundingClientRect())
+            }}
+          >
+            {part}
+          </button>
+        )
+      })}
+    </>
+  )
 }
 
-function inWeek(sources: NoteSource[], week: number, fallback: boolean): boolean {
-  const ws = sourceWeeks(sources)
-  return ws.length > 0 ? ws.includes(week) : fallback
+// 시험 대비 화면 안에 넣을 때(12/7): 범위·주차는 바깥 화면이 정하고, 목차·옆 칸 없이 고른 문단 아래 출처·AI와 고치기를 띄운다
+export type NotesEmbed = {
+  range: [number, number] | null // 시험 범위(null이면 학기 전체)
+  week: number | null // 주차별 보기
+  empty: ReactNode // 보일 단원이 없을 때(쓰는 중이 아니면) 대신 그릴 것
+  outside?: string // 노트 끝에 적을 말(예: 범위 밖 주차는 넣지 않았어요)
 }
-
-function weekSection(sec: NoteSection, week: number): NoteSection | null {
-  const spans = inView(sec, [week, week])
-  const blocks = sec.blocks.filter((b) => inWeek(b.sources, week, spans))
-  if (blocks.length === 0) return null
-  return {
-    ...sec,
-    blocks,
-    terms: sec.terms.filter((t) => inWeek(t.sources, week, true)),
-    formulas: sec.formulas.filter((f) => inWeek(f.sources, week, true)),
-  }
-}
-
-// 12/6 결정 '단어장은 중요한 것만': 단원마다 3개(AI는 중요한 것부터 쓴다). 12/6 전에 쓴 단원은 6개까지 남아 있어 화면에서도 자른다
-const MAX_ITEMS = 3
 
 function useNarrow(px: number): boolean {
   const query = `(max-width: ${px}px)`
@@ -229,7 +243,7 @@ function Block({
       ) : (
         <div className="nt-text-wrap">
           <p className="nt-text" ref={textRef} onMouseUp={onPick} onKeyUp={onPick} onTouchEnd={() => window.setTimeout(onPick, 50)}>
-            {block.text}
+            <Marked text={block.text} />
           </p>
           {picked && (
             <button
@@ -593,7 +607,9 @@ function Panel({
   canWrite,
   onSection,
   invalidate,
+  only,
 }: {
+  only?: PanelTab[]
   tab: PanelTab
   setTab: (t: PanelTab) => void
   block: NoteBlock | undefined
@@ -606,12 +622,14 @@ function Panel({
 }) {
   const terms = sections.flatMap((s) => s.terms.slice(0, MAX_ITEMS).map((t) => ({ ...t, sec: s })))
   const formulas = sections.flatMap((s) => s.formulas.slice(0, MAX_ITEMS).map((f) => ({ ...f, sec: s })))
-  const tabs: [PanelTab, string][] = [
-    ['sources', '출처'],
-    ['chat', 'AI와 고치기'],
-    ['terms', `단어장 ${terms.length}`],
-    ['more', '더 보기'],
-  ]
+  const tabs = (
+    [
+      ['sources', '출처'],
+      ['chat', 'AI와 고치기'],
+      ['terms', `단어장 ${terms.length}`],
+      ['more', '더 보기'],
+    ] as [PanelTab, string][]
+  ).filter(([k]) => !only || only.includes(k))
   const [big, setBig] = useState<number | null>(null)
   const bigTerm = big === null ? undefined : terms[big]
   return (
@@ -767,7 +785,7 @@ function Status({ note, files }: { note: CourseNote; files: number }) {
   )
 }
 
-export default function CourseNotes({ courseId }: { courseId: string }) {
+export default function CourseNotes({ courseId, embed }: { courseId: string; embed?: NotesEmbed }) {
   const queryClient = useQueryClient()
   const q = useQuery({
     queryKey: ['course-notes', courseId],
@@ -783,7 +801,8 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
   const [chat, setChat] = useState<Chat | null>(null)
   const [runError, setRunError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
-  const narrow = useNarrow(960)
+  const narrowScreen = useNarrow(960)
+  const narrow = embed ? true : narrowScreen
   const earlier = useQuery({
     queryKey: ['course-notes', courseId, 'earlier', note?.written_at],
     queryFn: () => getEarlier(courseId),
@@ -819,11 +838,14 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
     document.getElementById(`note-sec-${target}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [target, view, week])
 
+  const embedRange = embed?.range ?? null
+  const embedWeek = embed?.week ?? null
   const rangeSections = useMemo(() => {
     if (!note) return []
-    const range = view === 'all' ? undefined : note.ranges?.[view]
-    return note.sections.filter((s) => inView(s, range))
-  }, [note, view])
+    const range = embed ? (embedRange ?? undefined) : view === 'all' ? undefined : note.ranges?.[view]
+    return range ? note.sections.flatMap((s) => rangeSection(s, range) ?? []) : note.sections
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [note, view, embedRange?.[0], embedRange?.[1], !!embed])
 
   // 고를 수 있는 주차: 범위를 골랐으면 그 범위, 전체면 노트에 나오는 첫 주~끝 주. 주차마다 문단 수
   const weeks = useMemo(() => {
@@ -848,9 +870,10 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
     return out
   }, [note, view, rangeSections])
 
+  const shownWeek = embed ? embedWeek : week
   const shownSections = useMemo(
-    () => (week === null ? rangeSections : rangeSections.flatMap((s) => weekSection(s, week) ?? [])),
-    [rangeSections, week],
+    () => (shownWeek === null ? rangeSections : rangeSections.flatMap((s) => weekSection(s, shownWeek) ?? [])),
+    [rangeSections, shownWeek],
   )
 
   if (q.isPending) return <p className="placeholder">통합 노트를 불러오는 중…</p>
@@ -882,6 +905,7 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
       canWrite={canWrite}
       onSection={goSection}
       invalidate={invalidate}
+      only={embed ? ['sources', 'chat'] : undefined}
     />
   )
   const ranges = note.ranges
@@ -889,7 +913,7 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
   return (
     <section className="nt" aria-label="통합 노트">
       <div className="nt-bar">
-        {ranges && (
+        {ranges && !embed && (
           <div className="nt-scopes" role="tablist" aria-label="시험 범위">
             {(['all', 'midterm', 'final'] as View[]).map((k) => {
               const r = k === 'all' ? undefined : ranges[k]
@@ -915,6 +939,7 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
           </div>
         )}
         {ranges &&
+          !embed &&
           (editRange ? (
             <RangeEditor courseId={courseId} note={note} onDone={() => setEditRange(false)} />
           ) : (
@@ -948,7 +973,7 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
           </button>
         )}
       </div>
-      {weeks.length > 1 && note.sections.length > 0 && (
+      {!embed && weeks.length > 1 && note.sections.length > 0 && (
         <div className="nt-weeks" role="tablist" aria-label="주차">
           <button type="button" role="tab" aria-selected={week === null} className={week === null ? 'active' : ''} onClick={() => setWeek(null)}>
             {view === 'all' ? '모든 주차' : `${RANGE_LABEL[view]} 전체`}
@@ -1002,7 +1027,36 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
         </p>
       )}
 
-      {note.sections.length === 0 ? (
+      {embed && shownSections.length === 0 && !writing ? (
+        embed.empty
+      ) : embed ? (
+        <div className="nt-sections nt-embed">
+          {shownSections.length === 0 && <p className="muted">자료를 읽어 노트를 정리하고 있습니다. 다른 화면으로 가도 계속 정리합니다.</p>}
+          {shownSections.map((s) => (
+            <section key={s.id} id={`note-sec-${s.id}`} className={`nt-section${target === s.id ? ' nt-target' : ''}`}>
+              <h3>
+                {s.week_from !== null && <span className="nt-wk">{weeksText(s.week_from, s.week_to)}차</span>}
+                {s.title}
+              </h3>
+              <Earlier items={earlier.data?.[s.id]} />
+              {s.blocks.map((b) => (
+                <div key={`${b.id}-${b.text.length}`}>
+                  <Block
+                    block={b}
+                    selected={selected === b.id}
+                    onSelect={() => setSelected(selected === b.id ? null : b.id)}
+                    onAsk={(sel) => onAsk(b, sel)}
+                    onRef={goSection}
+                    invalidate={invalidate}
+                  />
+                  {selected === b.id && <div className="nt-inline-panel">{panel}</div>}
+                </div>
+              ))}
+            </section>
+          ))}
+          {shownSections.length > 0 && embed.outside && <p className="muted nt-meta nt-outside">{embed.outside}</p>}
+        </div>
+      ) : note.sections.length === 0 ? (
         <div className="nt-empty">
           {note.files === 0 ? (
             <p>

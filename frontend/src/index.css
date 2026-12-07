@@ -7115,3 +7115,34 @@ button.nav-add {
   max-height: 80vh;
   margin: 0 auto;
 }
+
+/* 12/7 홈 아래 지난 학기 과목(김민성 시안 3차, home/PastTerms.tsx) */
+.past-terms-hint {
+  margin: 20px 0 0;
+  text-align: center;
+  font-size: var(--fs-2);
+}
+
+.crow.crow-past {
+  grid-template-columns: minmax(120px, 1.6fr) minmax(70px, auto) minmax(0, 2fr);
+  border-left-color: var(--past);
+  background: var(--surface);
+}
+
+.crow-past .crow-name {
+  font-weight: 600;
+}
+
+.crow.crow-more {
+  display: block;
+  width: 100%;
+  text-align: left;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.past-terms-more {
+  margin: 16px 0 0;
+  text-align: center;
+  font-size: var(--fs-2);
+}

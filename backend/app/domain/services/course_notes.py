@@ -32,6 +32,7 @@ from decimal import Decimal
 from typing import Any
 
 import sqlalchemy as sa
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.domain.enrich.transcript import format_time
@@ -85,7 +86,7 @@ FAILED_PAUSE = timedelta(minutes=30)  # 실패한 뒤 자동으로 다시 시도
 CHAT_HISTORY = 10  # 대화에서 앞 말을 몇 개까지 다시 넘길지
 
 KIND_OF = {MaterialKind.LECTURE: "lecture", MaterialKind.NOTE: "note", MaterialKind.ASSIGNMENT: "assignment",
-           MaterialKind.OTHER: "other"}
+           MaterialKind.OTHER: "other", MaterialKind.SUMMARY: "note"}  # 내 요약(12/7)은 필기처럼 근거로 읽는다
 KIND_LABEL = {"lecture": "강의 자료", "note": "필기", "assignment": "과제", "other": "그 밖", "recording": "녹음 출제 암시"}
 IMPORTANCE = {"high": "높음", "mid": "중간", "low": "낮음"}
 
@@ -149,13 +150,24 @@ def _weeks_of(course: Course) -> bool:
 
 def get_or_create(session: Session, user: User, course: Course) -> CourseNote:
     """과목의 학기 노트. 없으면 만들고, 12/4에 만든 중간·기말 노트가 있으면 이 노트로 옮긴다."""
-    note = session.scalar(sa.select(CourseNote).where(CourseNote.user_id == user.id, CourseNote.course_id == course.id,
-                                                      CourseNote.scope == SCOPE))
+    def find() -> CourseNote | None:
+        return session.scalar(sa.select(CourseNote).where(CourseNote.user_id == user.id, CourseNote.course_id == course.id,
+                                                          CourseNote.scope == SCOPE))
+
+    note = find()
     if note is None:
         note = CourseNote(user_id=user.id, course_id=course.id, scope=SCOPE, status="empty",
                           ranges={k: list(v) for k, v in DEFAULT_RANGES.items()} if _weeks_of(course) else None)
-        session.add(note)
-        session.flush()
+        # 12/7: 과목을 처음 열면 노트 요청과 시험 목록 요청이 함께 와서 둘 다 만들려 한다. 늦은 쪽은 먼저 만든 노트를 쓴다
+        try:
+            with session.begin_nested():
+                session.add(note)
+                session.flush()
+        except IntegrityError:
+            existing = find()
+            if existing is None:
+                raise
+            return existing
         _absorb_old(session, user, course, note)
     return note
 

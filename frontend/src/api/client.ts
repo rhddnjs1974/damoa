@@ -382,13 +382,14 @@ export type FileItem = {
   preview_text?: string | null // 12/2 과목 화면 카드 미리보기(본문 앞부분, 과목 화면에서만 옴)
 }
 
-export type MaterialKind = 'LECTURE' | 'NOTE' | 'ASSIGNMENT' | 'OTHER'
+export type MaterialKind = 'LECTURE' | 'NOTE' | 'ASSIGNMENT' | 'OTHER' | 'SUMMARY'
 
 export const MATERIAL_KIND_LABEL: Record<MaterialKind, string> = {
   LECTURE: '강의 자료',
   NOTE: '필기',
   ASSIGNMENT: '과제',
   OTHER: '그 밖',
+  SUMMARY: '내 요약', // 12/7 시험 대비 '요약 추가'로 올린 요약
 }
 
 export type Suggestion = {

@@ -100,6 +100,7 @@ EXPECTED_TABLES |= {"similar_labels", "ai_item_grades"}  # 11/20 추가: 사람 
 EXPECTED_TABLES |= {"lecture_highlights"}  # 11/26 추가: 녹음 전사본 출제 암시 카드
 EXPECTED_TABLES |= {"collection_files"}  # 12/2 추가: 과목 파일을 모음에도 넣기
 EXPECTED_TABLES |= {"course_notes", "note_sections", "note_blocks"}  # 12/4 추가: 과목 통합 노트
+EXPECTED_TABLES |= {"course_exams", "course_cards"}  # 12/7 추가: 시험 대비 화면(시험 목록, 내가 더한 칸)
 
 
 # ---------- 합성 데이터 도우미 ----------

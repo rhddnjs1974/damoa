@@ -641,7 +641,7 @@ def set_module_item(
 
 
 class MaterialKindIn(BaseModel):
-    kind: Literal["LECTURE", "NOTE", "ASSIGNMENT", "OTHER"] | None  # None이면 고른 값을 지우고 다시 추론
+    kind: Literal["LECTURE", "NOTE", "ASSIGNMENT", "OTHER", "SUMMARY"] | None  # None이면 고른 값을 지우고 다시 추론
 
 
 def _set_kind(session: Session, user: User, file: File, kind: MaterialKind | None, *, via: str) -> None:

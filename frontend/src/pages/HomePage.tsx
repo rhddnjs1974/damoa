@@ -28,6 +28,7 @@ import DraftSwitch from '../drafts/DraftSwitch.tsx' // 11/21 8번 묶음 회의 
 import HomeToday from '../drafts/HomeToday.tsx'
 import { useDraft } from '../drafts/drafts.ts'
 import StickyWeeks from '../home/StickyWeeks.tsx' // 12/2 김민성 시안 ②: 스크롤해도 남는 2주 일정표
+import PastTerms from '../home/PastTerms.tsx' // 12/7 김민성 시안 3차: 이번 학기 과목 아래 지난 학기 과목
 import { weekStart } from '../home/weeks.ts'
 
 // 홈(11/15 팀원 목업, 11/19 4번 묶음): 자료 올리기 + 달력(월/주) + 고른 날 목록·이번 주·다가오는 7일 + 이번 학기 과목 줄.
@@ -1255,7 +1256,7 @@ function HomePage({ me }: { me: Me }) {
 
       <div className="section-head">
         <h2>
-          이번 학기 과목 <span className="muted">{courses.length}</span>
+          {thisMonth.data?.current_term?.name ?? '이번 학기 과목'} <span className="badge">이번 학기</span> <span className="muted">{courses.length}개 과목</span>
         </h2>
         <span className="muted">줄 위에 파일을 놓으면 그 과목으로 바로 들어갑니다</span>
       </div>
@@ -1270,6 +1271,7 @@ function HomePage({ me }: { me: Me }) {
           이번 학기 과목이 없습니다. <Link to="/settings">eClass 동기화</Link>를 하면 나옵니다.
         </p>
       )}
+      {me.lms.configured && <PastTerms />}
     </div>
   )
 }

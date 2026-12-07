@@ -253,6 +253,7 @@ class MaterialKind(StrEnum):
     NOTE = "NOTE"  # 내 필기·정리
     ASSIGNMENT = "ASSIGNMENT"  # 과제물·보고서
     OTHER = "OTHER"  # 그 밖
+    SUMMARY = "SUMMARY"  # 내 요약: Notion·Google Docs·GoodNotes에서 만든 시험 요약을 올린 것(12/7 시험 대비 화면 '요약 추가')
 
 
 # ---------- 홈 달력(11/19, 결정 4) ----------
