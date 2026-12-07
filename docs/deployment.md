@@ -376,3 +376,12 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
 - 아직 못 본 것: 배포 서버에서 실제 eClass로 받아 Blob에 저장하는 것(스테이징 계정에 eClass 토큰이 있어야 함).
 - 12/7 이어서: 압축 파일(ZIP 등) 빼기(커밋 8589070, 최재원 결정). 배포 damoa-staging-avjklwt0d. 서버 시험 1122개 통과, 화면 린트·빌드 통과.
   로그인 없이 `/api/health` db ok(0.76초), 가져오기 주소 401, 화면 번들 `index-CJEC7z6A.js`에 '압축 파일(ZIP 등)' 문구, 배포 뒤 10분 서버 오류 기록 없음.
+
+## 12/7 스테이징 배포(과목 화면 '시험 대비', 홈 지난 학기 과목)
+
+- 커밋 20c64bc(무엇을 바꿨는지는 `docs/course-exam-prep.md`). 배포 damoa-staging-hp2a8chy2, damoa-staging.vercel.app에 연결. 운영에는 올리지 않았다.
+- 마이그레이션 `e8c1a2b3d4f7`(course_exams, course_cards 새 표). 서버가 뜨며 `a9b8c7d6e5f4 -> e8c1a2b3d4f7`을 올린 줄을 로그에서 확인.
+- 내 PC: 서버 시험 1142개 통과, 화면 타입 검사·린트·빌드 통과, 시험 DB(가짜 AI)로 화면 확인(목록은 `docs/course-exam-prep.md` '시험').
+- 로그인 없이 확인: `/api/health` db ok, 새 주소(시험 목록·칸·연결·내 요약·시험 고치기) 401, 화면 번들 `index-DkhKVQ-q.js`에
+  '이전 과목과 연결 보기'·'범위 밖 주차 문단'·'사이트에서 요약 노트 만들기'·지난 학기 문구, 배포 뒤 15분 서버 오류 기록 없음.
+- 아직 못 본 것: 실제 eClass 과목에서 시험 공지 힌트가 맞게 잡히는지, 실제 AI 노트에서 범위 거르기, 요약 파일을 올려 키워드가 뜨는 것(로그인 필요).
