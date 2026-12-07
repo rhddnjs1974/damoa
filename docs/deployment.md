@@ -351,6 +351,12 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
 - 커밋 90abe42. 배포 damoa-staging-mtrf8hy4b, READY. 화면만 바뀜(DB·AI 지시 그대로). 운영에는 아직 올리지 않았다.
 - 확인: 화면 린트·빌드 통과. 내 PC 시험 서버에서 합성 노트로 화면 확인(`docs/course-notes.md` 12/7절). 스테이징은 로그인 없이 `/api/health` 200, 화면 번들에 새 문구.
 
+## 12/7 운영 배포(통합 노트 주차 버튼, 단어장 단원마다 3개)
+
+- 커밋 90abe42(스테이징과 같은 코드). 배포 damoa-jpmfmwf3w, READY, damoa-bice.vercel.app에 연결. 화면만 바뀜(DB·AI 지시 그대로).
+- 로그인 없이 확인: `/api/health` db ok, 화면 번들 `index-BtSpNsQF.js`에 '자료에서 나온 문단만 보입니다'·'모든 주차' 문구, 배포 뒤 10분 서버 오류 기록 없음.
+- 아직 못 본 것: 운영 계정의 실제 노트에서 주차 버튼이 어떻게 나뉘는지(로그인 필요).
+
 ## 아직 확인하지 못한 것
 
 - GitHub 자동 배포: Vercel 계정에 GitHub 로그인 연결이 없어 연결하지 못함. 지금은 `vercel deploy --prod`로 올린다
