@@ -1,5 +1,6 @@
 // 과목 통합 노트(12/4 김범수 교수님 면담 '단권화', 12/5 팀 회의·최재원 선택 docs/meeting-2026-12-05.md 5절)
 // 과목 첫 화면. 학기 노트 하나가 단원별로 이어지고(주차 제목 없음), 위에서 시험 범위(전체, 중간, 기말)를 고르면 그 범위 단원만 보인다.
+// 12/7: 범위 아래 주차 버튼을 누르면 그 주차 자료에서 나온 문단만 보인다(단원 구조는 그대로).
 // 버튼 없이 정리된다: 처음 열 때, 새 자료가 들어왔을 때 새 자료가 들어간 단원만 다시 쓴다(지난 학기 과목은 '새 자료 더하기'로).
 // 오른쪽 칸: 고른 문단의 출처, 고른 부분을 AI와 고치기(반영한 글만 남음), 단어장, 수식 모음.
 // 문단은 직접 고치거나 바깥 AI 답을 붙여 넣을 수 있고, 고친·붙여 넣은 문단은 다시 정리해도 남는다
@@ -88,6 +89,32 @@ function inView(sec: NoteSection, range: [number, number] | undefined): boolean 
   if (!range || sec.week_from === null) return true // 주차 없는 단원은 어느 범위에서나 보인다
   return sec.week_from <= range[1] && (sec.week_to ?? sec.week_from) >= range[0]
 }
+
+// 12/7 박해용 "중간(1~7주)도 너무 길다, 1주·2주로 더 나눠야": 단원별 구조는 두고(12/5 회의·12/6 결정), 고른 주차 자료에서
+// 나온 문단만 보인다. 문단 출처에 주차가 있으면 그것으로, 없으면(직접 쓴 문단, 외부 AI 답) 단원이 그 주에 걸치는지로 정한다
+function sourceWeeks(list: NoteSource[]): number[] {
+  return list.flatMap((s) => (s.kind !== 'external_ai' && s.week !== null ? [s.week] : []))
+}
+
+function inWeek(sources: NoteSource[], week: number, fallback: boolean): boolean {
+  const ws = sourceWeeks(sources)
+  return ws.length > 0 ? ws.includes(week) : fallback
+}
+
+function weekSection(sec: NoteSection, week: number): NoteSection | null {
+  const spans = inView(sec, [week, week])
+  const blocks = sec.blocks.filter((b) => inWeek(b.sources, week, spans))
+  if (blocks.length === 0) return null
+  return {
+    ...sec,
+    blocks,
+    terms: sec.terms.filter((t) => inWeek(t.sources, week, true)),
+    formulas: sec.formulas.filter((f) => inWeek(f.sources, week, true)),
+  }
+}
+
+// 12/6 결정 '단어장은 중요한 것만': 단원마다 3개(AI는 중요한 것부터 쓴다). 12/6 전에 쓴 단원은 6개까지 남아 있어 화면에서도 자른다
+const MAX_ITEMS = 3
 
 function useNarrow(px: number): boolean {
   const query = `(max-width: ${px}px)`
@@ -577,8 +604,8 @@ function Panel({
   onSection: (id: string) => void
   invalidate: () => void
 }) {
-  const terms = sections.flatMap((s) => s.terms.map((t) => ({ ...t, sec: s })))
-  const formulas = sections.flatMap((s) => s.formulas.map((f) => ({ ...f, sec: s })))
+  const terms = sections.flatMap((s) => s.terms.slice(0, MAX_ITEMS).map((t) => ({ ...t, sec: s })))
+  const formulas = sections.flatMap((s) => s.formulas.slice(0, MAX_ITEMS).map((f) => ({ ...f, sec: s })))
   const tabs: [PanelTab, string][] = [
     ['sources', '출처'],
     ['chat', 'AI와 고치기'],
@@ -621,7 +648,7 @@ function Panel({
           ))}
         {tab === 'terms' &&
           (terms.length === 0 ? (
-            <p className="muted">이 범위 단원에서 뽑은 용어가 없습니다.</p>
+            <p className="muted">지금 보이는 단원에서 뽑은 용어가 없습니다.</p>
           ) : (
             <dl className="nt-terms">
               {terms.map((t, i) => (
@@ -748,6 +775,7 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
   })
   const note = q.data?.note
   const [view, setView] = useState<View>('all')
+  const [week, setWeek] = useState<number | null>(null) // 12/7: null이면 범위 전체
   const [editRange, setEditRange] = useState(false)
   const [target, setTarget] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
@@ -789,13 +817,41 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
   useEffect(() => {
     if (!target) return
     document.getElementById(`note-sec-${target}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }, [target, view])
+  }, [target, view, week])
 
-  const shownSections = useMemo(() => {
+  const rangeSections = useMemo(() => {
     if (!note) return []
     const range = view === 'all' ? undefined : note.ranges?.[view]
     return note.sections.filter((s) => inView(s, range))
   }, [note, view])
+
+  // 고를 수 있는 주차: 범위를 골랐으면 그 범위, 전체면 노트에 나오는 첫 주~끝 주. 주차마다 문단 수
+  const weeks = useMemo(() => {
+    if (!note) return []
+    const range = view === 'all' ? undefined : note.ranges?.[view]
+    let lo = range?.[0]
+    let hi = range?.[1]
+    if (!range) {
+      const all = rangeSections.flatMap((s) => [
+        ...(s.week_from !== null ? [s.week_from, s.week_to ?? s.week_from] : []),
+        ...s.blocks.flatMap((b) => sourceWeeks(b.sources)),
+      ])
+      if (all.length === 0) return []
+      lo = Math.min(...all)
+      hi = Math.max(...all)
+    }
+    if (lo === undefined || hi === undefined) return []
+    const out: { week: number; blocks: number }[] = []
+    for (let w = lo; w <= hi; w++) {
+      out.push({ week: w, blocks: rangeSections.reduce((n, s) => n + (weekSection(s, w)?.blocks.length ?? 0), 0) })
+    }
+    return out
+  }, [note, view, rangeSections])
+
+  const shownSections = useMemo(
+    () => (week === null ? rangeSections : rangeSections.flatMap((s) => weekSection(s, week) ?? [])),
+    [rangeSections, week],
+  )
 
   if (q.isPending) return <p className="placeholder">통합 노트를 불러오는 중…</p>
   if (q.error || !q.data || !note) return <p className="status status-error">통합 노트를 불러오지 못했습니다. {q.error?.message}</p>
@@ -809,7 +865,10 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
     setTab('chat')
   }
   const goSection = (id: string) => {
-    if (!shownSections.some((s) => s.id === id)) setView('all')
+    if (!shownSections.some((s) => s.id === id)) {
+      setWeek(null)
+      if (!rangeSections.some((s) => s.id === id)) setView('all')
+    }
     setTarget(id)
   }
   const panel = (
@@ -844,6 +903,7 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
                   className={view === k ? 'active' : ''}
                   onClick={() => {
                     setView(k)
+                    setWeek(null)
                     setTarget(null)
                   }}
                 >
@@ -888,6 +948,30 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
           </button>
         )}
       </div>
+      {weeks.length > 1 && note.sections.length > 0 && (
+        <div className="nt-weeks" role="tablist" aria-label="주차">
+          <button type="button" role="tab" aria-selected={week === null} className={week === null ? 'active' : ''} onClick={() => setWeek(null)}>
+            {view === 'all' ? '모든 주차' : `${RANGE_LABEL[view]} 전체`}
+          </button>
+          {weeks.map((w) => (
+            <button
+              key={w.week}
+              type="button"
+              role="tab"
+              aria-selected={week === w.week}
+              className={week === w.week ? 'active' : ''}
+              disabled={w.blocks === 0}
+              title={w.blocks === 0 ? `${w.week}주 자료에서 나온 문단이 없습니다` : `${w.week}주 자료에서 나온 문단 ${w.blocks}개`}
+              onClick={() => {
+                setWeek(w.week)
+                setTarget(null)
+              }}
+            >
+              {w.week}주
+            </button>
+          ))}
+        </div>
+      )}
 
       {adding && note.sections.length > 0 && (
         <AddBlock
@@ -940,8 +1024,8 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
         <div className="nt-body">
           <nav className="nt-toc" aria-label="단원">
             <div className="nt-toc-head">
-              단원 {shownSections.length}
-              {view !== 'all' && <span className="muted"> / 전체 {note.sections.length}</span>}
+              {week !== null && `${week}주 · `}단원 {shownSections.length}
+              {(view !== 'all' || week !== null) && <span className="muted"> / 전체 {note.sections.length}</span>}
             </div>
             {shownSections.map((s) => (
               <a
@@ -962,8 +1046,14 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
             </div>
           </nav>
           <div className="nt-sections">
-            {shownSections.length === 0 && (
-              <p className="muted">이 범위({view !== 'all' && ranges?.[view] ? weeksText(ranges[view]![0], ranges[view]![1]) : ''})에 든 단원이 없습니다.</p>
+            {shownSections.length === 0 &&
+              (week !== null ? (
+                <p className="muted">{week}주 자료에서 나온 문단이 없습니다.</p>
+              ) : (
+                <p className="muted">이 범위({view !== 'all' && ranges?.[view] ? weeksText(ranges[view]![0], ranges[view]![1]) : ''})에 든 단원이 없습니다.</p>
+              ))}
+            {week !== null && shownSections.length > 0 && (
+              <p className="muted nt-week-note">{week}주 자료에서 나온 문단만 보입니다. 단원 전체는 위에서 &lsquo;{view === 'all' ? '모든 주차' : `${RANGE_LABEL[view]} 전체`}&rsquo;를 누르면 보입니다.</p>
             )}
             {shownSections.map((s) => (
               <section key={s.id} id={`note-sec-${s.id}`} className={`nt-section${target === s.id ? ' nt-target' : ''}`}>
@@ -989,7 +1079,7 @@ export default function CourseNotes({ courseId }: { courseId: string }) {
             ))}
             <p className="muted nt-meta">
               AI가 과목 자료를 단원별로 묶어 쓴 노트라 빠지거나 틀린 곳이 있을 수 있습니다. 문단을 누르면 출처가 보이고, 출처를
-              누르면 원래 자료가 열립니다. 문단 {blocks.length}개.
+              누르면 원래 자료가 열립니다. 문단 {week === null ? blocks.length : `${shownSections.reduce((n, s) => n + s.blocks.length, 0)}개 / 전체 ${blocks.length}`}개.
             </p>
           </div>
           {!narrow && panel}

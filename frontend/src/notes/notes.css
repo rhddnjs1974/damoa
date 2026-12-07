@@ -51,6 +51,35 @@
   color: var(--text-muted);
 }
 
+/* 12/7 주차 버튼(중간·기말 아래, 고른 주차 자료에서 나온 문단만) */
+.nt-weeks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 12px;
+}
+
+.nt-weeks button {
+  border-radius: 999px;
+  font-size: var(--fs-2);
+  min-width: 44px;
+}
+
+.nt-weeks button.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-strong);
+}
+
+.nt-weeks button:disabled {
+  opacity: 0.45;
+}
+
+.nt-week-note {
+  font-size: var(--fs-2);
+  margin: 0 0 8px;
+}
+
 .nt-spacer {
   flex: 1;
 }
