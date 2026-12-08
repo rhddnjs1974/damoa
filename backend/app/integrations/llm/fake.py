@@ -163,6 +163,14 @@ class ScriptedFakeLlmClient:
             reply = _scripted_note(prompt)
         elif "assign" in props:
             reply = _scripted_route(prompt)
+        elif "pages" in props:  # 12/8 슬라이드별 설명: 쪽마다 슬라이드 글 앞부분으로 만든 예시
+            import re
+
+            reply = {"pages": [
+                {"page": int(n), "text": f"(시험용 예시) {n}쪽은 '{' '.join(body.split())[:90]}' 내용을 다룹니다.",
+                 "terms": [{"name": w, "text": "(시험용 예시) 이 슬라이드의 용어"} for w in re.findall(r"[A-Za-z]{6,}", body)[:2]]}
+                for n, body in re.findall(r"\[(\d+)쪽\]\n(.*?)(?=\n\[\d+쪽\]|\Z)", prompt, re.S)
+            ]}
         elif props == {"reply", "proposal"}:
             raw = prompt.split("문단: ", 1)[-1].splitlines()[0]
             try:

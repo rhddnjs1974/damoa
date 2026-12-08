@@ -101,6 +101,7 @@ EXPECTED_TABLES |= {"lecture_highlights"}  # 11/26 추가: 녹음 전사본 출�
 EXPECTED_TABLES |= {"collection_files"}  # 12/2 추가: 과목 파일을 모음에도 넣기
 EXPECTED_TABLES |= {"course_notes", "note_sections", "note_blocks"}  # 12/4 추가: 과목 통합 노트
 EXPECTED_TABLES |= {"course_exams", "course_cards"}  # 12/7 추가: 시험 대비 화면(시험 목록, 내가 더한 칸)
+EXPECTED_TABLES |= {"slide_explanations"}  # 12/8 슬라이드별 AI 설명
 
 
 # ---------- 합성 데이터 도우미 ----------

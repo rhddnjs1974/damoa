@@ -64,7 +64,7 @@ import NextTodo, { PortfolioCheck } from '../projects/NextTodo.tsx'
 import { groupSimilar } from '../course/similarGroups.ts'
 import '../course/Zones.css'
 import CourseNotes from '../notes/CourseNotes.tsx' // 12/4 통합 노트(프로젝트 과목 노트 탭)
-import ExamPrep from '../notes/ExamPrep.tsx' // 12/7 과목 첫 화면 '시험 대비'·'주차별 보기'(12/4 김민성 시안)
+import NoteArea from '../notes/NoteArea.tsx' // 12/8 노트 탭: 슬라이드별(이해 과목) · 단원 노트(12/7 시험 대비·주차별 보기)
 import LectureImportBar from '../course/LectureImportBar.tsx' // 12/6 eClass 강의 자료 가져오기(12/8부터 열 때 저절로)
 
 const STATE_LABEL: Record<string, string> = {
@@ -1341,7 +1341,7 @@ function CourseView({ courseId }: { courseId: string }) {
                 </button>
               ))}
             </div>
-            {view === 'note' && <ExamPrep course={c} />}
+            {view === 'note' && <NoteArea course={c} />}
             {view === 'tasks' && <TasksView c={c} onOpen={open} selectedId={selectedId} onlyMine={onlyMine} setOnlyMine={setOnlyMine} />}
             {view === 'files' && (
               <>

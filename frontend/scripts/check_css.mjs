@@ -14,6 +14,7 @@ const files = [
   'src/home/StickyWeeks.css',
   'src/notes/notes.css',
   'src/notes/examprep.css',
+  'src/notes/slides.css',
 ]
 let failed = false
 for (const file of files) {

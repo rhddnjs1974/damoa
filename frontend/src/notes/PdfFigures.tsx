@@ -8,8 +8,8 @@
 // 서버에 저장하지 않고 AI도 쓰지 않는다. 문단이 화면에 들어올 때만 그리고, 같은 파일·쪽은 한 번만 그린다.
 // 쪽 전체를 덮는 그림(배경·스캔본)과 아주 작은 그림(로고·아이콘)은 뺀다. 그림이 없거나 못 읽으면 아무것도 보이지 않는다.
 import { useEffect, useRef, useState } from 'react'
-import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { fileContentUrl } from '../api/client.ts'
+import { grams, withDoc } from './pdfdoc.ts'
 import type { NoteSource } from '../api/notes.ts'
 
 type Figure = { url: string; w: number; h: number }
@@ -18,67 +18,16 @@ type Shown = { fileId: string; filename: string; page: number; guessed: boolean;
 
 const MAX_CITED = 2 // 문단 하나에서 그림을 찾아볼 출처 수(정한 값)
 const MAX_FIGS = 3 // 문단 하나에 보이는 그림 수(정한 값)
-const MAX_PDF_BYTES = 40 * 1024 * 1024 // 이보다 큰 PDF는 그리지 않는다(정한 값)
 const MIN_AREA = 0.03 // 쪽 넓이에서 그림이 차지하는 몫: 이보다 작으면 뺀다(정한 값)
 const MAX_AREA = 0.8 // 이보다 크면 배경·스캔본으로 보고 뺀다(정한 값)
 const RENDER_WIDTH = 1100 // 쪽을 그리는 너비(px)
 const OUT_WIDTH = 520 // 잘라 낸 그림의 최대 너비(px)
-const KEEP_DOCS = 3 // 열어 둔 PDF 수(넘으면 오래된 것부터 닫음)
 const MAX_TEXT_PAGES = 120 // 쪽을 고를 때 글을 읽는 쪽 수(정한 값)
 const GUESS_MIN = 0.35 // 문단 낱말 조각 가운데 그 쪽에 있는 몫이 이보다 낮으면 고르지 않는다(정한 값)
 const GUESS_GAP = 0.05 // 가장 비슷한 쪽과 그다음 쪽의 차이가 이보다 작으면 고르지 않는다(정한 값)
 
-const docs = new Map<string, Promise<PDFDocumentProxy>>()
-const busy = new Map<string, number>() // 지금 쓰는 PDF(닫지 않는다)
 const figures = new Map<string, Promise<Figure[]>>()
 const texts = new Map<string, Promise<Set<string>[]>>()
-
-async function pdfjs() {
-  const lib = await import('pdfjs-dist')
-  if (!lib.GlobalWorkerOptions.workerSrc) {
-    const { default: workerSrc } = await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
-    lib.GlobalWorkerOptions.workerSrc = workerSrc
-  }
-  return lib
-}
-
-function openDoc(fileId: string): Promise<PDFDocumentProxy> {
-  const hit = docs.get(fileId)
-  if (hit) return hit
-  const p = (async () => {
-    const res = await fetch(fileContentUrl(fileId))
-    if (!res.ok) throw new Error('PDF를 불러오지 못했습니다')
-    const buf = await res.arrayBuffer()
-    if (buf.byteLength > MAX_PDF_BYTES) throw new Error('PDF가 너무 큽니다')
-    const lib = await pdfjs()
-    return lib.getDocument({ data: new Uint8Array(buf), enableXfa: false }).promise
-  })()
-  docs.set(fileId, p)
-  p.catch(() => docs.delete(fileId))
-  return p
-}
-
-// 열어 둔 PDF가 많으면 오래된 것부터 닫는다. 쓰는 중인 것은 건너뛴다
-function trimDocs(): void {
-  for (const [id, p] of docs) {
-    if (docs.size <= KEEP_DOCS) break
-    if (busy.has(id)) continue
-    docs.delete(id)
-    void p.then((d) => d.loadingTask.destroy()).catch(() => undefined)
-  }
-}
-
-async function withDoc<T>(fileId: string, run: (doc: PDFDocumentProxy) => Promise<T>): Promise<T> {
-  busy.set(fileId, (busy.get(fileId) ?? 0) + 1)
-  try {
-    return await run(await openDoc(fileId))
-  } finally {
-    const left = (busy.get(fileId) ?? 1) - 1
-    if (left > 0) busy.set(fileId, left)
-    else busy.delete(fileId)
-    trimDocs()
-  }
-}
 
 type Box = { x0: number; y0: number; x1: number; y1: number }
 
@@ -148,16 +97,6 @@ function pageFigures(fileId: string, pageNo: number): Promise<Figure[]> {
   figures.set(key, p)
   p.catch(() => figures.delete(key))
   return p
-}
-
-// 낱말마다 두 글자 조각(한국어는 조사가 붙어도 앞 조각이 겹친다)
-function grams(text: string): Set<string> {
-  const out = new Set<string>()
-  for (const w of text.toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
-    if (w.length < 2) continue
-    for (let i = 0; i + 1 < w.length; i++) out.add(w.slice(i, i + 2))
-  }
-  return out
 }
 
 function pageGrams(fileId: string): Promise<Set<string>[]> {

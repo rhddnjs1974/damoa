@@ -1,0 +1,330 @@
+/* 슬라이드별 보기(12/8). 슬라이드를 크게 한 장, 그 밑에 AI 설명과 필기·녹음 */
+.ss {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 1080px;
+  margin: 0 auto;
+}
+
+.ss-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ss-spacer {
+  flex: 1;
+}
+.ss-deck select {
+  font: inherit;
+  font-weight: 600;
+  padding: 8px 34px 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background-color: var(--surface);
+  max-width: min(560px, 100%);
+}
+
+.ss-stage {
+  position: relative;
+  /* 슬라이드 밑 AI 설명이 첫 화면에 보이게 높이를 화면의 62%까지(--r: 가로/세로) */
+  width: min(100%, calc(62vh * var(--r, 1.333)));
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ss-slide {
+  position: relative;
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(30, 34, 41, 0.05), 0 10px 30px rgba(30, 34, 41, 0.08);
+  overflow: hidden;
+}
+.ss-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0.35;
+  transition: opacity 0.15s ease;
+}
+.ss-canvas.ready {
+  opacity: 1;
+}
+.ss-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+.ss-error {
+  color: var(--error);
+  padding: 0 24px;
+  text-align: center;
+}
+.ss-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 1;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: var(--shadow-float);
+  font-size: 26px;
+  line-height: 1;
+  color: var(--text);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0 0 3px;
+}
+.ss-arrow:hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--accent-strong);
+}
+.ss-arrow:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.ss-left {
+  left: -22px;
+}
+.ss-right {
+  right: -22px;
+}
+
+.ss-nav {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 4px;
+}
+.ss-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  min-width: 64px;
+}
+.ss-count strong {
+  color: var(--text);
+  font-size: 18px;
+}
+.ss-nav input[type='range'] {
+  flex: 1;
+  accent-color: var(--accent);
+}
+.ss-hint {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.ss-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.ss-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ss-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px 18px;
+}
+.ss-card header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.ss-card h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.ss-sub {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.ss-ex {
+  margin: 0;
+  line-height: 1.75;
+  font-size: 15.5px;
+  white-space: pre-wrap;
+}
+.ss-terms {
+  margin: 14px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--surface-2);
+  padding-top: 12px;
+}
+.ss-terms div {
+  display: flex;
+  gap: 10px;
+  font-size: 14px;
+}
+.ss-terms dt {
+  font-weight: 600;
+  color: var(--accent-strong);
+  flex: 0 0 auto;
+}
+.ss-terms dd {
+  margin: 0;
+  color: var(--text-muted);
+}
+.ss-empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+.ss-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ss-skeleton span {
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--surface-2), var(--bg), var(--surface-2));
+  background-size: 200% 100%;
+  animation: ss-shine 1.2s linear infinite;
+}
+.ss-skeleton span:nth-child(2) {
+  width: 92%;
+}
+.ss-skeleton span:nth-child(3) {
+  width: 70%;
+}
+@keyframes ss-shine {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.ss-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ss-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: 14px;
+  line-height: 1.6;
+  padding-left: 10px;
+  border-left: 3px solid var(--surface-2);
+}
+.ss-note {
+  border-left-color: var(--course-2);
+}
+.ss-highlight {
+  border-left-color: var(--warn);
+}
+.ss-transcript {
+  border-left-color: var(--accent-line);
+}
+.ss-text {
+  flex: 1 1 100%;
+}
+.ss-emph {
+  background: linear-gradient(transparent 55%, #fff0b3 55%);
+}
+.ss-time {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+.ss-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+.ss-tag-hot {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border: 1px solid var(--warn-line);
+}
+.ss-from {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.ss-rest {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 18px;
+}
+.ss-rest summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+}
+.ss-rest .ss-lines {
+  margin-top: 12px;
+}
+
+/* 공부 방식 고르기(슬라이드별 · 단원 노트) */
+.study-mode {
+  display: inline-flex;
+  padding: 3px;
+  background: var(--surface-2);
+  border-radius: 10px;
+  gap: 2px;
+}
+.study-mode button {
+  border: 0;
+  background: transparent;
+  padding: 6px 14px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.study-mode button[aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(30, 34, 41, 0.12);
+}
+.study-mode-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 10px;
+}
+
+@media (max-width: 820px) {
+  .ss-panels {
+    grid-template-columns: 1fr;
+  }
+  .ss-left {
+    left: 6px;
+  }
+  .ss-right {
+    right: 6px;
+  }
+  .ss-hint {
+    display: none;
+  }
+}

@@ -92,3 +92,6 @@ api_router.include_router(course_notes.router)
 from app.api import exam_prep  # noqa: E402  (12/7 시험 대비 화면)
 
 api_router.include_router(exam_prep.router)
+from app.api import slides  # noqa: E402  (12/8 슬라이드별 보기)
+
+api_router.include_router(slides.router)
