@@ -445,3 +445,13 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
 - 서버가 뜨며 마이그레이션 `c1d2e3f4a5b6 -> f1a2b3c4d5e6`(slide_explanations에 summary·version 칸)을 올린 줄을 로그에서 확인.
 - 로그인 없이 확인: `/api/health` db ok, 설명 주소 401, 화면 번들에 '풀어 설명하는 중'·'핵심 용어' 문구.
 - 내 PC 실제 AI 실측은 `docs/slides.md`(한 쪽 24.2초 $0.064). 아직 못 본 것: 스테이징 계정으로 실제 AI 설명(로그인 필요).
+
+## 12/9 운영 배포(슬라이드별 보기, 슬라이드 AI 설명 판 2, 폴더 올리기 멈춤)
+
+- 최재원 '운영에 올려'. 커밋 5c3c65a(폴더 올리기 0/n 멈춤), 9a8785f(노트 탭 슬라이드별 보기), b463299(슬라이드 AI 설명 판 2).
+  배포 damoa-ldmpkzpmv, damoa-bice.vercel.app에 연결.
+- 서버가 뜨며 마이그레이션 `b7c8d9e0f1a2 -> c1d2e3f4a5b6`(slide_explanations 새 표), `c1d2e3f4a5b6 -> f1a2b3c4d5e6`(summary·version 칸)을
+  올린 줄을 로그에서 확인.
+- 로그인 없이 확인: `/api/health` db ok, 슬라이드 주소 401, 화면 번들 `index-CySrAviW.js`에 '슬라이드별'·'풀어 설명하는 중'·'핵심 용어'·
+  '올린 파일을 과목에 넣는 중' 문구.
+- 아직 못 본 것: 운영 계정으로 과목을 열어 실제 AI 설명이 뜨는 것(로그인 필요), 성대 파일럿에서 폴더 올리기를 다시 해 보는 것.
