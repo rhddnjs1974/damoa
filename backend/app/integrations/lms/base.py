@@ -298,6 +298,13 @@ class LectureMaterial:
     file_name: str | None
     published: bool
     updated_at: str | None
+    # 12/8 영상 출석: 학교가 정한 기간(ISO 문자열 그대로)과 영상 길이(초). 출석 상태는 attendance_statuses로 따로 받는다
+    due_at: str | None = None
+    late_at: str | None = None
+    unlock_at: str | None = None
+    lock_at: str | None = None
+    duration: float | None = None
+    use_attendance: bool | None = None
 
     @property
     def downloadable(self) -> bool:

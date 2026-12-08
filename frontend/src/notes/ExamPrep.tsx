@@ -1,7 +1,7 @@
-// 과목 화면 '시험 대비'와 '주차별 보기'(12/4 김민성 시안 '과목 화면 — 시험 대비 요약 노트', 12/7 최재원 '이대로 만들어').
-// docs/course-exam-prep.md
-// - 위: 시험 카드(시험 고르기, 시험 날짜와 eClass에서 찾은 근거, 주차 칩으로 시험 범위 고르기)
-// - 왼쪽: 시험 대비 요약 노트. 통합 노트(12/5 자동 정리)를 시험 범위로 걸러 보인다. 보일 단원이 없으면 세 갈래로 시작한다
+// 과목 화면 '노트'(12/4 김민성 시안 '과목 화면 — 시험 대비 요약 노트', 12/7 최재원 '이대로 만들어',
+// 12/8 통화 '시험 범위 고르기 대신 주차 버튼'). docs/course-exam-prep.md
+// - 위: 주차 버튼(전체, 1, 2, 3…). 누르면 그 주차 노트만 보인다. '과제 포함'(과목마다, 기본 꺼짐)
+// - 왼쪽: 요약 노트. 통합 노트(12/5 자동 정리)를 고른 주차로 걸러 보인다. 학기 전체에 단원이 없으면 세 갈래로 시작한다
 //   ① 사이트에서 요약 노트 만들기 ② 요약 추가(Notion·Google Docs·GoodNotes에서 만든 요약 올리기) ③ 범위 자료 내려받기
 // - 오른쪽: 단어장·시험 범위, 수식 모음, 강의 자료, 내가 더한 칸, 칸 더 추가하기
 // - '이전 과목과 연결 보기'를 켜면 노트·단어장의 낱말 가운데 다른 과목 자료에도 나오는 것에 표시가 붙고, 누르면 그곳을 띄운다
@@ -10,24 +10,18 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
-import { setMaterialKind, type CourseDetail, type FileItem } from '../api/client.ts'
+import { setMaterialKind, setNoteAssignments, type CourseDetail, type FileItem } from '../api/client.ts'
 import {
   addCard,
-  addExam,
   deleteCard,
-  deleteExam,
   editCard,
-  editExam,
   getCards,
-  getExams,
   getLinks,
   getSummaries,
   importCard,
   type Card,
   type CardItem,
   type CardKind,
-  type Exam,
-  type ExamsState,
   type LinkMap,
   type TermLink,
 } from '../api/examPrep.ts'
@@ -44,10 +38,8 @@ import { useUpload } from '../upload/state.ts'
 import { isRunning, runAuto } from './autoRunner.ts'
 import CourseNotes from './CourseNotes.tsx'
 import { LinkMarksContext } from './linkMarks.ts'
-import { MAX_ITEMS, rangeSection, weekSection } from './noteView.ts'
+import { MAX_ITEMS, weekSection } from './noteView.ts'
 import './examprep.css'
-
-export type PrepMode = 'exam' | 'week'
 
 const CARD_KIND: Record<CardKind, { label: string; pair: [string, string] | null }> = {
   vocab: { label: '단어장', pair: ['낱말', '뜻'] },
@@ -66,23 +58,11 @@ function md(iso: string | null): string {
   return `${Number(m)}/${Number(d)}`
 }
 
-function weekday(iso: string): string {
-  const [y, m, d] = iso.split('-').map(Number)
-  return '일월화수목금토'[new Date(y, m - 1, d).getDay()]
-}
-
 function rangeText(a: number, b: number): string {
   return a === b ? `${a}주차` : `${a}~${b}주차`
 }
 
 const isLecture = (f: FileItem) => f.material_kind === 'LECTURE'
-
-// 시험을 고르지 않았으면 다가오는 시험(날짜가 지나지 않았거나 범위 끝이 이번 주 이후), 없으면 마지막 시험
-function defaultExam(exams: Exam[], currentWeek: number | null): Exam | undefined {
-  const today = new Date().toISOString().slice(0, 10)
-  const upcoming = exams.filter((e) => (e.exam_date ? e.exam_date >= today : currentWeek === null || e.week_to + 1 >= currentWeek))
-  return upcoming.sort((a, b) => a.week_to - b.week_to)[0] ?? exams[exams.length - 1]
-}
 
 function sectionWords(sections: NoteSection[]): string[] {
   const out: string[] = []
@@ -138,244 +118,6 @@ function LinkPopover({ pop, onClose }: { pop: LinkPop; onClose: () => void }) {
     document.body,
   )
 }
-
-// --- 시험 카드 --------------------------------------------------------------------------------------------------------
-
-function ExamForm({
-  init,
-  maxWeek,
-  onSave,
-  onCancel,
-  onDelete,
-  busy,
-  error,
-}: {
-  init: { name: string; week_from: number; week_to: number; exam_date: string | null }
-  maxWeek: number
-  onSave: (v: { name: string; week_from: number; week_to: number; exam_date: string | null }) => void
-  onCancel: () => void
-  onDelete?: () => void
-  busy: boolean
-  error: string | null
-}) {
-  const [v, setV] = useState({ name: init.name, from: String(init.week_from), to: String(init.week_to), date: init.exam_date ?? '' })
-  const a = Number(v.from)
-  const b = Number(v.to)
-  const bad = !v.name.trim() || !(a >= 1 && b >= a && b <= 30)
-  return (
-    <div className="ep-exam-form">
-      <label>
-        이름 <input value={v.name} maxLength={40} onChange={(e) => setV({ ...v, name: e.target.value })} />
-      </label>
-      <label>
-        범위 <input type="number" min={1} max={Math.max(maxWeek, 30)} value={v.from} onChange={(e) => setV({ ...v, from: e.target.value })} aria-label="범위 시작 주차" />
-        ~
-        <input type="number" min={1} max={Math.max(maxWeek, 30)} value={v.to} onChange={(e) => setV({ ...v, to: e.target.value })} aria-label="범위 끝 주차" />
-        주차
-      </label>
-      <label>
-        시험 날짜 <input type="date" value={v.date} onChange={(e) => setV({ ...v, date: e.target.value })} />
-      </label>
-      <span className="ep-actions">
-        <button type="button" className="primary" disabled={bad || busy} onClick={() => onSave({ name: v.name, week_from: a, week_to: b, exam_date: v.date || null })}>
-          저장
-        </button>
-        <button type="button" onClick={onCancel}>
-          그만두기
-        </button>
-        {onDelete && (
-          <button type="button" className="link-button ep-danger" onClick={onDelete} disabled={busy}>
-            이 시험 지우기
-          </button>
-        )}
-      </span>
-      {bad && <span className="status status-error">이름을 적고, 시작 주차가 끝 주차보다 늦지 않게 해 주세요(1~30주).</span>}
-      {error && <span className="status status-error">{error}</span>}
-    </div>
-  )
-}
-
-function ExamCard({
-  course,
-  state,
-  exam,
-  pickAll,
-  onPick,
-}: {
-  course: CourseDetail
-  state: ExamsState
-  exam: Exam | undefined
-  pickAll: boolean
-  onPick: (id: string | 'all') => void
-}) {
-  const queryClient = useQueryClient()
-  const [editing, setEditing] = useState<'edit' | 'add' | null>(null)
-  const [start, setStart] = useState<number | null>(null) // 주차 칩: 처음 누른 주차(끝 주차를 기다림)
-  const done = (s: ExamsState) => {
-    queryClient.setQueryData(['exams', course.id], s)
-    void queryClient.invalidateQueries({ queryKey: ['course-notes', course.id] })
-  }
-  const save = useMutation({
-    mutationFn: (body: Parameters<typeof editExam>[1]) => editExam(exam!.id, body),
-    onSuccess: (s) => {
-      done(s)
-      setEditing(null)
-      setStart(null)
-    },
-  })
-  const add = useMutation({
-    mutationFn: (body: Parameters<typeof addExam>[1]) => addExam(course.id, body),
-    onSuccess: (s) => {
-      done(s)
-      setEditing(null)
-      const made = s.exams[s.exams.length - 1]
-      if (made) onPick(made.id)
-    },
-  })
-  const remove = useMutation({
-    mutationFn: () => deleteExam(exam!.id),
-    onSuccess: (s) => {
-      done(s)
-      setEditing(null)
-      onPick(s.exams[0]?.id ?? 'all')
-    },
-  })
-  const maxWeek = Math.max(course.weeks.length, exam?.week_to ?? 0, 16)
-  const weeks = Array.from({ length: maxWeek }, (_, i) => i + 1)
-  const weekOf = (n: number) => course.weeks.find((w) => w.week_no === n)
-  const dated = exam ? state.hints.find((h) => h.kind === exam.kind && h.exam_date) : undefined
-  const notice = exam ? state.hints.find((h) => h.kind === exam.kind && h.source === 'eclass_notice') : undefined
-  const examWeek = exam?.exam_week ?? null
-  const ew = examWeek !== null ? weekOf(examWeek) : undefined
-  const err = (save.error ?? add.error ?? remove.error)?.message ?? null
-
-  const clickWeek = (n: number) => {
-    if (!exam || save.isPending) return
-    if (start === null) {
-      setStart(n)
-      return
-    }
-    const [a, b] = start <= n ? [start, n] : [n, start]
-    setStart(null)
-    save.mutate({ week_from: a, week_to: b })
-  }
-
-  return (
-    <section className="ep-card ep-exam" aria-label="시험">
-      <div className="ep-exam-tabs" role="tablist" aria-label="시험 고르기">
-        {state.exams.map((e) => (
-          <button key={e.id} type="button" role="tab" aria-selected={!pickAll && exam?.id === e.id} className={!pickAll && exam?.id === e.id ? 'active' : ''} onClick={() => onPick(e.id)}>
-            {e.name}
-          </button>
-        ))}
-        <button type="button" role="tab" aria-selected={pickAll} className={pickAll ? 'active' : ''} onClick={() => onPick('all')}>
-          학기 전체
-        </button>
-        <button type="button" className="link-button" onClick={() => setEditing(editing === 'add' ? null : 'add')}>
-          + 시험 더하기
-        </button>
-      </div>
-      {editing === 'add' && (
-        <ExamForm
-          init={{ name: '', week_from: Math.max(1, (exam?.week_to ?? 8) - 2), week_to: exam?.week_to ?? 8, exam_date: null }}
-          maxWeek={maxWeek}
-          busy={add.isPending}
-          error={add.error?.message ?? null}
-          onCancel={() => setEditing(null)}
-          onSave={(v) => add.mutate({ ...v, kind: 'other' })}
-        />
-      )}
-      {pickAll || !exam ? (
-        <p className="muted ep-exam-line">학기 노트 전체를 보입니다. 시험을 고르면 그 범위 단원만 보입니다.</p>
-      ) : (
-        <>
-          <div className="ep-exam-line">
-            <span className="ep-pill ep-pill-exam">{exam.name}</span>
-            {exam.exam_date ? (
-              <strong>
-                {examWeek !== null ? `${examWeek}주차 · ` : ''}
-                {md(exam.exam_date)}({weekday(exam.exam_date)})
-                {ew?.start_date && ew.end_date && <span className="muted"> · 그 주 {md(ew.start_date)}–{md(ew.end_date)}</span>}
-              </strong>
-            ) : (
-              <span className="muted">시험 날짜를 아직 모릅니다</span>
-            )}
-            {dated && dated.exam_date !== exam.exam_date && (
-              <button type="button" className="ep-mini" disabled={save.isPending} onClick={() => save.mutate({ exam_date: dated.exam_date })}>
-                {dated.source === 'calendar' ? '달력' : 'eClass 일정'}의 날짜({md(dated.exam_date)}) 넣기
-              </button>
-            )}
-            {notice && (
-              <span className="muted ep-notice">
-                eClass 공지{' '}
-                {notice.url ? (
-                  <a href={notice.url} target="_blank" rel="noreferrer">
-                    &ldquo;{notice.title}&rdquo;
-                  </a>
-                ) : (
-                  <>&ldquo;{notice.title}&rdquo;</>
-                )}
-              </span>
-            )}
-            <span className="ep-spacer" />
-            <button type="button" className="link-button" onClick={() => setEditing(editing === 'edit' ? null : 'edit')}>
-              이름·날짜 고치기
-            </button>
-          </div>
-          {editing === 'edit' && (
-            <ExamForm
-              init={exam}
-              maxWeek={maxWeek}
-              busy={save.isPending || remove.isPending}
-              error={err}
-              onCancel={() => setEditing(null)}
-              onSave={(v) => save.mutate(v)}
-              onDelete={() => {
-                if (window.confirm(`'${exam.name}'을(를) 지울까요? 노트와 자료는 그대로 남습니다.`)) remove.mutate()
-              }}
-            />
-          )}
-          <div className="ep-range">
-            <span className="ep-range-label">시험 범위</span>
-            <span className="ep-range-value">
-              {rangeText(exam.week_from, exam.week_to)}
-              {exam.range_start && exam.range_end && (
-                <span className="muted">
-                  {' '}
-                  · {md(exam.range_start)}–{md(exam.range_end)}
-                </span>
-              )}
-            </span>
-            <span className="muted ep-range-hint">
-              {start === null ? '주차를 눌러 범위를 바꿉니다(시작 주차, 끝 주차 차례로)' : `${start}주차부터. 끝 주차를 누르세요`}
-            </span>
-          </div>
-          <div className="ep-weeks" role="group" aria-label="시험 범위 주차">
-            {weeks.map((n) => {
-              const inRange = start === null ? n >= exam.week_from && n <= exam.week_to : n === start
-              const w = weekOf(n)
-              return (
-                <button
-                  key={n}
-                  type="button"
-                  className={`${inRange ? 'in' : ''}${n === examWeek ? ' exam' : ''}${w?.is_current ? ' now' : ''}`}
-                  aria-pressed={inRange}
-                  title={`${n}주차${w?.start_date ? ` · ${md(w.start_date)}–${md(w.end_date)}` : ''}${n === examWeek ? ' · 시험 주' : ''}${w?.is_current ? ' · 이번 주' : ''}`}
-                  onClick={() => clickWeek(n)}
-                >
-                  {n}주
-                </button>
-              )
-            })}
-          </div>
-          {err && editing !== 'edit' && <p className="status status-error">{err}</p>}
-        </>
-      )}
-    </section>
-  )
-}
-
-// --- 시작 세 갈래 ------------------------------------------------------------------------------------------------------
 
 type Flow = 'make' | 'summary' | 'download'
 
@@ -1009,43 +751,45 @@ function SideColumn({
 
 // --- 화면 ------------------------------------------------------------------------------------------------------------
 
-export default function ExamPrep({ course, mode }: { course: CourseDetail; mode: PrepMode }) {
+export default function ExamPrep({ course }: { course: CourseDetail }) {
   const id = course.id
+  const queryClient = useQueryClient()
   const notesQ = useQuery({ queryKey: ['course-notes', id], queryFn: () => getNotes(id) })
-  const examsQ = useQuery({ queryKey: ['exams', id], queryFn: () => getExams(id) })
   const cardsQ = useQuery({ queryKey: ['cards', id], queryFn: () => getCards(id) })
-  const [picked, setPicked] = useState<string | 'all' | null>(null)
   const [showLinks, setShowLinks] = useState(false)
   const [flow, setFlow] = useState<Flow | null>(null)
   const [pop, setPop] = useState<LinkPop | null>(null)
-  const currentWeek = course.weeks.find((w) => w.is_current)?.week_no ?? null
+  // 12/8 박해용 '시험 대비는 주차 버튼(1, 2, 3…)으로, 누르면 그 주차 노트만': null이면 학기 전체
   const [week, setWeek] = useState<number | null>(null)
-
-  const exams = examsQ.data?.exams ?? []
-  const exam = picked === 'all' ? undefined : (exams.find((e) => e.id === picked) ?? defaultExam(exams, currentWeek))
-  const pickAll = picked === 'all' || (exams.length === 0 && examsQ.isSuccess)
-  const rFrom = mode === 'exam' && exam && !pickAll ? exam.week_from : null
-  const rTo = mode === 'exam' && exam && !pickAll ? exam.week_to : null
-  const range = useMemo<[number, number] | null>(() => (rFrom !== null && rTo !== null ? [rFrom, rTo] : null), [rFrom, rTo])
+  const weekBar = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    weekBar.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [week])
+  const includeHw = useMutation({
+    mutationFn: (on: boolean) => setNoteAssignments(id, on),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['course', id] })
+      void queryClient.invalidateQueries({ queryKey: ['course-notes', id] })
+    },
+  })
 
   const note = notesQ.data?.note
   const weekList = useMemo(() => course.weeks.map((w) => w.week_no), [course.weeks])
-  const shownWeek = mode === 'week' ? (week ?? currentWeek ?? weekList[weekList.length - 1] ?? 1) : null
+  const shownWeek = week !== null && weekList.includes(week) ? week : null
+  const range = useMemo<[number, number] | null>(() => (shownWeek !== null ? [shownWeek, shownWeek] : null), [shownWeek])
   const sections = useMemo(() => {
     if (!note) return []
-    const inRange = range ? note.sections.flatMap((s) => rangeSection(s, range) ?? []) : note.sections
-    return shownWeek === null ? inRange : inRange.flatMap((s) => weekSection(s, shownWeek) ?? [])
-  }, [note, range, shownWeek])
+    return shownWeek === null ? note.sections : note.sections.flatMap((s) => weekSection(s, shownWeek) ?? [])
+  }, [note, shownWeek])
+  const weeksWithNote = useMemo(() => {
+    const have = new Set<number>()
+    for (const w of weekList) if (note?.sections.some((s) => weekSection(s, w))) have.add(w)
+    return have
+  }, [note, weekList])
 
   // 강의 자료 칸은 원본을 아직 못 받은 파일도 보이고, 정리·내려받기에는 내용이 있는 파일만 쓴다
   const allFiles = useMemo(() => courseFiles(course), [course])
-  const filesIn = useMemo(
-    () =>
-      allFiles.filter((f) =>
-        shownWeek !== null ? f.week_no === shownWeek : range ? f.week_no !== null && f.week_no >= range[0] && f.week_no <= range[1] : true,
-      ),
-    [allFiles, range, shownWeek],
-  )
+  const filesIn = useMemo(() => allFiles.filter((f) => shownWeek === null || f.week_no === shownWeek), [allFiles, shownWeek])
   const lectures = filesIn.filter(isLecture)
   const usable = useMemo(() => filesIn.filter((f) => f.has_content), [filesIn])
 
@@ -1069,8 +813,7 @@ export default function ExamPrep({ course, mode }: { course: CourseDetail; mode:
   )
   const openWord = (w: string, at: DOMRect, ls: TermLink[]) => setPop({ word: w, at, links: ls })
 
-  const rangeLabel = shownWeek !== null ? `${shownWeek}주차` : range ? rangeText(range[0], range[1]) : '학기 전체'
-  const title = mode === 'week' ? `${shownWeek}주차` : exam && !pickAll ? exam.name : '학기 전체'
+  const rangeLabel = shownWeek !== null ? `${shownWeek}주차` : '학기 전체'
   const cited = useMemo(() => {
     const seen = new Map<string, string>()
     for (const s of sections)
@@ -1078,23 +821,22 @@ export default function ExamPrep({ course, mode }: { course: CourseDetail; mode:
         for (const src of b.sources) if (src.kind !== 'external_ai' && !seen.has(src.file_id)) seen.set(src.file_id, src.filename)
     return [...seen.entries()]
   }, [sections])
-  const outside =
-    range && note
-      ? (() => {
-          const count = (list: NoteSection[]) => list.reduce((n, s) => n + s.blocks.length, 0)
-          const out = count(note.sections) - count(sections)
-          return out > 0 ? `범위 밖 주차 문단 ${out}개는 넣지 않았어요(학기 전체에서 보임).` : undefined
-        })()
-      : undefined
-
-  const wIdx = shownWeek !== null ? weekList.indexOf(shownWeek) : -1
   const wInfo = shownWeek !== null ? course.weeks.find((w) => w.week_no === shownWeek) : undefined
 
   return (
     <div className="ep">
       <div className="ep-top">
-        <span className="muted">{mode === 'exam' ? '다가오는 시험 범위만 모아 한 번에' : '주차를 넘기며 그 주 노트 보기'}</span>
+        <span className="muted">주차를 누르면 그 주차 노트만 봅니다</span>
         <span className="ep-spacer" />
+        <label className="ep-toggle" title="켜면 과제물도 노트에 넣습니다. 파일마다 자료 탭에서 따로 고를 수 있습니다">
+          <input
+            type="checkbox"
+            checked={course.note_assignments ?? false}
+            disabled={includeHw.isPending}
+            onChange={(e) => includeHw.mutate(e.target.checked)}
+          />
+          <span>과제 포함</span>
+        </label>
         <label className="ep-toggle">
           <input type="checkbox" checked={showLinks} onChange={(e) => setShowLinks(e.target.checked)} />
           <span>이전 과목과 연결 보기</span>
@@ -1104,45 +846,48 @@ export default function ExamPrep({ course, mode }: { course: CourseDetail; mode:
           <span className="muted ep-small">{Object.keys(linksQ.data).length > 0 ? `낱말 ${Object.keys(linksQ.data).length}개 연결` : '연결된 낱말 없음'}</span>
         )}
       </div>
+      {includeHw.error && <p className="status status-error">{includeHw.error.message}</p>}
 
-      {mode === 'exam' &&
-        (examsQ.data ? (
-          examsQ.data.has_weeks ? (
-            <ExamCard course={course} state={examsQ.data} exam={exam} pickAll={pickAll} onPick={(x) => setPicked(x)} />
-          ) : null
-        ) : examsQ.error ? (
-          <p className="status status-error">시험 목록을 불러오지 못했습니다. {examsQ.error.message}</p>
-        ) : (
-          <p className="placeholder">시험 목록을 불러오는 중…</p>
-        ))}
+      {weekList.length > 0 && (
+        <nav className="ep-weeks" aria-label="주차">
+          <div className="ep-weeks-scroll" ref={weekBar}>
+            <button type="button" className={`ep-wk${shownWeek === null ? ' on' : ''}`} aria-pressed={shownWeek === null} onClick={() => setWeek(null)}>
+              전체
+            </button>
+            {course.weeks.map((w) => (
+              <button
+                key={w.week_no}
+                type="button"
+                className={`ep-wk${shownWeek === w.week_no ? ' on' : ''}${w.is_current ? ' now' : ''}${weeksWithNote.has(w.week_no) ? '' : ' empty'}`}
+                aria-pressed={shownWeek === w.week_no}
+                aria-label={`${w.week_no}주차${w.is_current ? ', 이번 주' : ''}${w.exam ? `, ${w.exam}` : ''}${weeksWithNote.has(w.week_no) ? '' : ', 노트 없음'}`}
+                title={[w.start_date ? `${md(w.start_date)}–${md(w.end_date)}` : null, w.exam].filter(Boolean).join(' · ') || undefined}
+                onClick={() => setWeek(w.week_no)}
+              >
+                {w.week_no}
+                {w.exam && <span className="ep-wk-tag">{w.exam.slice(0, 2)}</span>}
+              </button>
+            ))}
+          </div>
+        </nav>
+      )}
 
       <div className="ep-grid">
-        <section className="ep-card ep-note" aria-label={mode === 'exam' ? '시험 대비 요약 노트' : '주차별 요약 노트'}>
+        <section className="ep-card ep-note" aria-label={shownWeek !== null ? `${shownWeek}주차 요약 노트` : '요약 노트'}>
           <div className="ep-note-head">
-            <strong>{mode === 'exam' ? '시험 대비 요약 노트' : '주차별 요약 노트'}</strong>
+            <strong>
+              {shownWeek !== null ? `${shownWeek}주차 요약 노트` : '요약 노트'}
+              {wInfo?.start_date && (
+                <span className="muted">
+                  {' '}
+                  {md(wInfo.start_date)}–{md(wInfo.end_date)}
+                </span>
+              )}
+            </strong>
+            {wInfo?.is_current && <span className="ep-pill">이번 주</span>}
             {sections.length > 0 && <span className="ep-pill">다모아에서 작성</span>}
-            {mode === 'exam' && sections.length > 0 && <span className="muted ep-small">{rangeLabel}만 정리됨</span>}
             <span className="ep-spacer" />
-            {mode === 'week' && weekList.length > 0 ? (
-              <span className="ep-weeknav">
-                <button type="button" disabled={wIdx <= 0} onClick={() => setWeek(weekList[wIdx - 1])} aria-label="앞 주차">
-                  ‹
-                </button>
-                <strong>
-                  {shownWeek}주차
-                  {wInfo?.start_date && (
-                    <span className="muted">
-                      {' '}
-                      {md(wInfo.start_date)}–{md(wInfo.end_date)}
-                    </span>
-                  )}
-                  {wInfo?.is_current && <span className="ep-pill">이번 주</span>}
-                </strong>
-                <button type="button" disabled={wIdx < 0 || wIdx >= weekList.length - 1} onClick={() => setWeek(weekList[wIdx + 1])} aria-label="다음 주차">
-                  ›
-                </button>
-              </span>
-            ) : flow ? (
+            {flow ? (
               <button type="button" className="ep-mini" onClick={() => setFlow(null)}>
                 처음으로
               </button>
@@ -1152,12 +897,12 @@ export default function ExamPrep({ course, mode }: { course: CourseDetail; mode:
                   요약 추가
                 </button>
                 <button type="button" className="ep-mini" onClick={() => setFlow('download')}>
-                  범위 자료 내려받기
+                  {shownWeek !== null ? '이 주차 자료 내려받기' : '자료 내려받기'}
                 </button>
               </>
             )}
           </div>
-          {mode === 'exam' && !flow && cited.length > 0 && (
+          {!flow && cited.length > 0 && (
             <div className="ep-chips ep-cited" aria-label="정리에 쓴 자료">
               <span className="muted">정리에 쓴 자료</span>
               {cited.slice(0, 6).map(([fid, name]) => (
@@ -1168,26 +913,25 @@ export default function ExamPrep({ course, mode }: { course: CourseDetail; mode:
               {cited.length > 6 && <span className="ep-chip">외 {cited.length - 6}개</span>}
             </div>
           )}
-          {mode === 'exam' && !flow && <Summaries courseId={id} onWord={openWord} showLinks={showLinks} />}
+          {shownWeek === null && !flow && <Summaries courseId={id} onWord={openWord} showLinks={showLinks} />}
           {flow === 'make' ? (
             <MakeFlow courseId={id} range={range} files={usable} onDone={() => setFlow(null)} />
           ) : flow === 'summary' ? (
             <SummaryFlow courseId={id} onDone={() => setFlow(null)} />
           ) : flow === 'download' ? (
-            <DownloadFlow course={course} title={title} range={range} sections={sections} files={usable} onSummary={() => setFlow('summary')} onDone={() => setFlow(null)} />
+            <DownloadFlow course={course} title={rangeLabel} range={range} sections={sections} files={usable} onSummary={() => setFlow('summary')} onDone={() => setFlow(null)} />
           ) : (
             <LinkMarksContext.Provider value={marks}>
               <CourseNotes
                 courseId={id}
                 embed={{
-                  range,
+                  range: null,
                   week: shownWeek,
-                  outside,
                   empty:
-                    mode === 'exam' ? (
+                    shownWeek === null ? (
                       <Chooser onFlow={setFlow} />
                     ) : (
-                      <p className="muted ep-empty">{shownWeek}주차 자료에서 나온 문단이 없습니다. 자료 탭에서 이 주차에 자료를 올리면 노트에 더해집니다.</p>
+                      <p className="muted ep-empty">{shownWeek}주차 자료에서 나온 문단이 없습니다. 자료 탭에서 이 주차에 자료를 올리거나 '요약에 넣기'를 켜면 노트에 더해집니다.</p>
                     ),
                 }}
               />

@@ -1,4 +1,4 @@
-// 모음 화면의 과목 연결(12/2 최재원 선택 '모음과 과목 연결 둘 다', 12/1 회의: 자격증 SQLD 모음과 데이터베이스 과목).
+// 프로젝트(12/8 모음을 합침) 화면의 과목 연결(12/2 최재원 선택 '모음과 과목 연결 둘 다', 12/1 회의: 자격증 SQLD 모음과 데이터베이스 과목).
 // - 관련 과목: 고르면 그 과목 자료 가운데 이 모음 자료와 개념이 겹치는 것을 보여 주고, '모음에도 넣기'로 넣을 수 있다
 // - 과목에서 넣은 자료: 원래 과목에 둔 채 이 모음에도 보이는 파일('빼기'는 연결만 푼다)
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -62,7 +62,7 @@ export function CollectionRelated({ c }: { c: CourseDetail }) {
       </div>
       {!editing && related.length === 0 && (
         <p className="muted">
-          이 모음과 이어지는 수업 과목을 고르면(예: 자격증 SQLD와 데이터베이스 과목) 그 과목 자료 가운데 이 모음 자료와 개념이 겹치는 것을 여기에 보여 줍니다.
+          이 프로젝트와 이어지는 수업 과목을 고르면(예: 자격증 SQLD와 데이터베이스 과목) 그 과목 자료 가운데 이 프로젝트 자료와 개념이 겹치는 것을 여기에 보여 줍니다.
         </p>
       )}
       {!editing && related.length > 0 && (
@@ -103,7 +103,7 @@ export function CollectionRelated({ c }: { c: CourseDetail }) {
           <h4>관련 과목 자료</h4>
           {files.isPending && <p className="muted">불러오는 중…</p>}
           {files.error && <p className="status status-error">{files.error.message}</p>}
-          {files.data && files.data.length === 0 && <p className="muted">이 모음 자료와 개념이 겹치는 관련 과목 자료가 없습니다.</p>}
+          {files.data && files.data.length === 0 && <p className="muted">이 프로젝트 자료와 개념이 겹치는 관련 과목 자료가 없습니다.</p>}
           {files.data && files.data.length > 0 && (
             <ul className="file-list plain">
               {files.data.map((f) => (
@@ -115,10 +115,10 @@ export function CollectionRelated({ c }: { c: CourseDetail }) {
                   </span>
                   {f.shared.length > 0 && <span className="muted"> · 겹친 개념: {f.shared.join(', ')}</span>}{' '}
                   {f.in_collection ? (
-                    <span className="pill">이 모음에도 있음</span>
+                    <span className="pill">이 프로젝트에도 있음</span>
                   ) : (
                     <button type="button" className="link-button" disabled={add.isPending} onClick={() => add.mutate(f.id)}>
-                      모음에도 넣기
+                      여기에도 넣기
                     </button>
                   )}
                 </li>
@@ -147,7 +147,7 @@ export function CollectionLinkedFiles({ c, onOpen, selectedId }: { c: CourseDeta
   return (
     <section className="cw-block" aria-label="과목에서 넣은 자료">
       <h3>과목에서 넣은 자료 {files.length}</h3>
-      <p className="muted">원래 과목에 그대로 있고 이 모음에도 보이는 파일입니다. 빼도 파일은 지워지지 않습니다.</p>
+      <p className="muted">원래 과목에 그대로 있고 이 프로젝트에도 보이는 파일입니다. 빼도 파일은 지워지지 않습니다.</p>
       <ul className="file-list plain">
         {files.map((f) => (
           <li key={f.id}>

@@ -11,14 +11,18 @@ from __future__ import annotations
 
 import re
 import secrets
+import uuid
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, Literal
 
-from app.domain.models import ProfileItem, ProfileItemKind, Project, ProjectKind
+from app.domain.models import CollectionType, ProfileItem, ProfileItemKind, Project, ProjectKind, ProjectScope
+from app.domain.models.projects import COURSE_NAME_CHARS, new_project_course
 
 __all__ = [
     "DEFAULT_NOTIFY_DAYS",
+    "COLLECTION_TYPE_OF_KIND",
+    "PROJECT_KIND_OF_COLLECTION",
     "TEMPLATES",
     "ExpiryState",
     "SlugError",
@@ -26,6 +30,7 @@ __all__ = [
     "Template",
     "check_slug",
     "clean_tags",
+    "collection_project",
     "expiry_of",
     "progress_of",
     "random_slug",
@@ -75,8 +80,47 @@ TEMPLATES: dict[str, Template] = {
             _OVERVIEW, Section("host", "주최"), Section("role", "팀 구성·내 역할", "role"), _PERIOD,
             Section("submission", "제출물", "files"), Section("result", "결과"), _LINKS,
         )),
+        # 12/8 모음을 프로젝트로 합침: 예전 모음 종류. 포트폴리오에 넣지 않는 것이 기본이라 칸을 가볍게 둔다
+        Template("study_v1", ProjectKind.STUDY, "개인 공부", "혼자 공부한 주제·책·강의", (
+            _OVERVIEW, _PERIOD, _FILES, _LINKS, Section("retro", "배운 것"),
+        )),
+        Template("exam_v1", ProjectKind.EXAM, "자격증·시험", "자격증·어학·시험 준비", (
+            _OVERVIEW, _PERIOD, _FILES, Section("result", "결과"),
+        )),
+        Template("club_v1", ProjectKind.CLUB, "동아리", "동아리·학회 활동", (
+            _OVERVIEW, Section("role", "내 역할", "role"), _PERIOD, _FILES, _LINKS, Section("retro", "회고"),
+        )),
+        Template("career_v1", ProjectKind.CAREER, "취업 준비", "자기소개서·면접·인턴 준비", (
+            _OVERVIEW, _PERIOD, _FILES, _LINKS,
+        )),
+        Template("other_v1", ProjectKind.OTHER, "기타", "그 밖의 자료 모음", (
+            _OVERVIEW, _PERIOD, _FILES, _LINKS,
+        )),
     )
 }
+
+
+# 12/8 모음을 프로젝트로 합침: 예전 모음 종류 → 프로젝트 종류(마이그레이션 b7c8d9e0f1a2와 같은 표)
+# 12/8: 예전 모음 종류는 자료를 모아 두는 칸이라 포트폴리오에 넣지 않는 것이 기본
+PORTFOLIO_KINDS = frozenset({ProjectKind.TEAM_PROJECT, ProjectKind.PERSONAL_PROJECT, ProjectKind.EXTRACURRICULAR,
+                             ProjectKind.CONTEST})
+
+PROJECT_KIND_OF_COLLECTION: dict[CollectionType, ProjectKind] = {
+    CollectionType.STUDY: ProjectKind.STUDY, CollectionType.EXAM: ProjectKind.EXAM, CollectionType.CLUB: ProjectKind.CLUB,
+    CollectionType.ACTIVITY: ProjectKind.EXTRACURRICULAR, CollectionType.CAREER: ProjectKind.CAREER,
+    CollectionType.OTHER: ProjectKind.OTHER,
+}
+COLLECTION_TYPE_OF_KIND: dict[ProjectKind, CollectionType] = {v: k for k, v in PROJECT_KIND_OF_COLLECTION.items()}
+
+
+def collection_project(user_id: uuid.UUID, name: str, collection_type: CollectionType | None) -> Project:
+    """예전 '모음 만들기'가 만드는 것: 포트폴리오에 넣지 않는 학교 밖 프로젝트(과목 행은 flush 때 함께 생김)."""
+    kind = PROJECT_KIND_OF_COLLECTION[collection_type or CollectionType.OTHER]
+    template = next(t for t in TEMPLATES.values() if t.kind == kind)
+    project = Project(user_id=user_id, kind=kind, title=name[:COURSE_NAME_CHARS], template_key=template.key,
+                      sections=clean_sections(template, []), is_public=False, in_portfolio=False)
+    project.course = new_project_course(project, ProjectScope.EXTERNAL)
+    return project
 
 
 def template_for(project: Project) -> Template:

@@ -58,7 +58,8 @@ function NewProject({ onClose }: { onClose: () => void }) {
   const [title, setTitle] = useState('')
   const [courseId, setCourseId] = useState('')
   const create = useMutation({
-    mutationFn: () => createProject({ template_key: picked ?? '', title, related_course_id: courseId || null }),
+    // 포트폴리오 화면에서 만들면 종류와 상관없이 포트폴리오에 넣는다(12/8)
+    mutationFn: () => createProject({ template_key: picked ?? '', title, related_course_id: courseId || null, in_portfolio: true }),
     onSuccess: async (p) => {
       await queryClient.invalidateQueries({ queryKey: ['projects'] })
       navigate(`/portfolio/projects/${p.id}`)
@@ -166,6 +167,9 @@ function ProjectsTab() {
   const [creating, setCreating] = useState(false)
   // 회의 시안(11/21 8번 묶음): 팀원이 시안 보기를 켰을 때만 'now' 밖의 값이 온다. 'now'면 지금 화면 그대로
   const view = useDraft('projects')
+  // 12/8 통화: 포트폴리오에는 '포트폴리오에 넣기'를 체크한 프로젝트만(개인 공부·동아리 같은 예전 모음은 체크해야 들어옴)
+  const mine = projects.data?.filter((p) => p.in_portfolio !== false)
+  const left = (projects.data?.length ?? 0) - (mine?.length ?? 0)
   return (
     <>
       <DraftSwitch draftKey="projects" />
@@ -183,11 +187,17 @@ function ProjectsTab() {
       {creating && <NewProject onClose={() => setCreating(false)} />}
       {projects.isPending && <p className="placeholder">불러오는 중…</p>}
       {projects.error && <p className="status status-error">{projects.error.message}</p>}
-      {projects.data?.length === 0 && !creating && <p className="placeholder">아직 프로젝트가 없습니다. '새 프로젝트'로 시작하세요.</p>}
-      {projects.data && projects.data.length > 0 && view !== 'now' && <ProjectDrafts view={view} projects={projects.data} />}
-      {projects.data && projects.data.length > 0 && view === 'now' && (
+      {mine?.length === 0 && !creating && <p className="placeholder">포트폴리오에 넣은 프로젝트가 없습니다. '새 프로젝트'로 시작하세요.</p>}
+      {left > 0 && (
+        <p className="muted">
+          포트폴리오에 넣지 않은 프로젝트 {left}개는 <Link to="/projects">프로젝트 모아 보기</Link>에 있습니다. 넣으려면 그 프로젝트 화면에서
+          '포트폴리오에 넣기'를 체크합니다.
+        </p>
+      )}
+      {mine && mine.length > 0 && view !== 'now' && <ProjectDrafts view={view} projects={mine} />}
+      {mine && mine.length > 0 && view === 'now' && (
         <ul className="pf-grid">
-          {projects.data.map((p) => (
+          {mine.map((p) => (
             <ProjectCard key={p.id} p={p} />
           ))}
         </ul>
@@ -762,9 +772,11 @@ function ProfileTab() {
       <section className="card" aria-label="공개할 항목">
         <h2>공개할 항목</h2>
         <h3>프로젝트</h3>
-        {projects.data?.length === 0 && <p className="placeholder">아직 없습니다.</p>}
+        {projects.data?.filter((p) => p.in_portfolio !== false).length === 0 && (
+          <p className="placeholder">포트폴리오에 넣은 프로젝트가 없습니다.</p>
+        )}
         <ul className="pf-toggles">
-          {projects.data?.map((p) => (
+          {projects.data?.filter((p) => p.in_portfolio !== false).map((p) => (
             <li key={p.id}>
               <label className="check">
                 <input

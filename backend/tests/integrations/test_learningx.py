@@ -37,8 +37,9 @@ ITEMS = {
         {"item_id": 77, "title": "1주차 강의안", "week_position": 1, "published": True,
          "item_content_data": {"content_id": "c1", "content_type": "pdf", "file_name": "1주차.pdf",
                                "updated_at": "2026-09-02T01:00:00Z"}},
-        {"item_id": 78, "title": "1주차 영상", "week_position": 1, "published": True,
-         "item_content_data": {"content_id": "v1", "content_type": "mp4"}},
+        {"item_id": 78, "title": "1주차 영상", "week_position": 1, "published": True, "use_attendance": True,
+         "due_at": "2026-09-08T14:59:59Z", "late_at": "2026-09-15T14:59:59Z",
+         "item_content_data": {"content_id": "v1", "content_type": "mp4", "duration": 1830.5}},
         {"item_id": 79, "title": "안 쓰는 칸", "week_position": 99, "published": False,
          "item_content_data": {"content_id": "c9", "content_type": "file"}},
     ],
@@ -76,6 +77,14 @@ class Server:
                 if url.params.get("include_detail") != "true":
                     return httpx.Response(500, json={})
                 return httpx.Response(200, json=ITEMS)
+            if path == "/learningx/api/v1/courses/1/attendance_items/summary":
+                if url.params.get("user_id") != "4321":
+                    return httpx.Response(500, json={})
+                return httpx.Response(200, json={"attendance_summaries": {
+                    "77": {"item_id": 77, "attendance_status": "none"},
+                    "78": {"item_id": 78, "attendance_status": "late"},
+                    "79": {"item_id": 79, "attendance_status": "<script>"},
+                }})
             if path == "/learningx/api/v1/courses/2/attendance_items":
                 return httpx.Response(403, json={})
             if path == "/learningx/api/v1/commons/contents":
@@ -100,6 +109,8 @@ def launch(server: Server, course: str = "1") -> Any:
 
     def get_json(path: str, params: dict[str, str]) -> Any:
         calls.append((path, params))
+        if path == "/api/v1/users/self":
+            return {"id": 4321}
         return {"url": f"{BASE}/courses/1/external_tools/sessionless_launch?verifier=SIGNED"}
 
     lx = open_learningx(get_json, BASE, course, "555", VIEW, transport=httpx.MockTransport(server))
@@ -119,7 +130,9 @@ def test_launch_posts_the_lti_form_like_a_browser_and_lists_items() -> None:
     with lx:
         items = lx.list_materials("1")
     # 런치 주소는 Canvas 공식 API(내 토큰)로, 항목의 도구 id·주소를 넘겨 받는다
-    assert calls == [("/api/v1/courses/1/external_tools/sessionless_launch", {"id": "555", "url": VIEW})]
+    # 12/8: 출석 상태 요청에 쓸 내 사용자 번호도 받는다
+    assert calls == [("/api/v1/courses/1/external_tools/sessionless_launch", {"id": "555", "url": VIEW}),
+                     ("/api/v1/users/self", {})]
     post = next(r for r in server.requests if r.method == "POST")
     assert post.headers["origin"] == BASE
     assert [i.content_type for i in items] == ["pdf", "mp4", "file"]
@@ -182,3 +195,16 @@ def test_tool_and_item_id_from_module_item_url() -> None:
     assert not tool_of(None)
     assert item_id_of(VIEW) == "77"
     assert item_id_of("https://x/y") is None
+
+
+def test_attendance_fields_and_my_statuses() -> None:
+    """12/8 영상 출석: 목록의 기간·길이와 요약 목록의 내 상태(짧은 영문 단어만 받음)."""
+    lx, _ = launch(Server())
+    with lx:
+        items = lx.list_materials("1")
+        statuses = lx.attendance_statuses("1")
+    video = items[1]
+    assert (video.due_at, video.late_at, video.duration, video.use_attendance) == (
+        "2026-09-08T14:59:59Z", "2026-09-15T14:59:59Z", 1830.5, True)
+    assert items[0].due_at is None and items[0].duration is None
+    assert statuses == {"77": "none", "78": "late"}

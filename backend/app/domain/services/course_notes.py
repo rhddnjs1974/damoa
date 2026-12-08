@@ -41,6 +41,7 @@ from app.domain.models import (
     Course,
     CourseKind,
     CourseNote,
+    File,
     LectureHighlight,
     MaterialKind,
     NoteBlock,
@@ -291,11 +292,23 @@ def _items(session: Session, user: User, course: Course) -> list[_Item]:
     return sorted(items, key=lambda it: (it.week_no is None, it.week_no or 0, order[id(it)]))
 
 
+def included(file: File, kind: MaterialKind | None, course: Course) -> bool:
+    """노트(요약)에 넣는 파일인지(12/8 '필요한 자료만 골라 바로 정리', 최재원 선택 '파일마다 칸 하나').
+
+    파일에 직접 고른 값(files.note_include)이 있으면 그 값. 없으면 과제물은 과목의 '과제 포함'(기본 꺼짐)을 따르고
+    (12/6 박해용 '과제물이 노트에 불필요한 영향'), 나머지는 넣는다."""
+    if file.note_include is not None:
+        return bool(file.note_include)
+    if kind == MaterialKind.ASSIGNMENT:
+        return bool(course.note_assignments)
+    return True
+
+
 def _note_items(session: Session, user: User, course: Course) -> tuple[list[_Item], dict[uuid.UUID, Any]]:
-    """노트가 읽는 과목 파일과 그 종류. 과제물은 뺀다(12/6 박해용 '과제물이 노트에 불필요한 영향', 최재원 결정)."""
+    """노트가 읽는 과목 파일과 그 종류. 사용자가 뺀 파일과(기본값으로는) 과제물은 뺀다(included)."""
     items = _items(session, user, course)
     kinds = kinds_for(session, [it.file for it in items])
-    keep = [it for it in items if not (it.file.id in kinds and kinds[it.file.id].kind == MaterialKind.ASSIGNMENT)]
+    keep = [it for it in items if included(it.file, kinds[it.file.id].kind if it.file.id in kinds else None, course)]
     return keep, kinds
 
 

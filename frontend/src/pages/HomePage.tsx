@@ -59,6 +59,7 @@ const FILTERS: { key: Filter; label: string; color: string }[] = [
   { key: 'personal', label: '개인', color: 'var(--kind-personal)' },
   { key: 'lms_event', label: 'eClass 일정', color: 'var(--kind-lms-event)' },
   { key: 'lms_announcement', label: 'eClass 공지', color: 'var(--kind-lms-announcement)' },
+  { key: 'project_todo', label: '프로젝트 할 일', color: 'var(--kind-project-todo)' },
 ]
 const KIND_LABEL = Object.fromEntries(FILTERS.map((f) => [f.key, f.label])) as Record<Filter, string>
 const KIND_COLOR = Object.fromEntries(FILTERS.map((f) => [f.key, f.color])) as Record<Filter, string>
@@ -615,6 +616,7 @@ function EventItem({
             eClass <Icon name="external" />
           </a>
         )}
+        {e.kind === 'project_todo' && e.course_id && <Link to={`/courses/${e.course_id}`}>프로젝트에서 고치기</Link>}
         {e.editable && (
           <span className="event-actions">
             <button type="button" className="link-button" onClick={(ev) => onEdit(e, ev.currentTarget)}>

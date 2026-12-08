@@ -130,6 +130,8 @@ class FileOut(BaseModel):
     material_kind_reason: str | None = None
     # 12/2 과목 화면 칸반 카드의 미리보기: 뽑아 둔 본문의 앞부분(표시 기호를 걷어 낸 글자, 과목 화면에서만 채움)
     preview_text: str | None = None
+    # 12/8 '요약에 넣기'에서 직접 고른 값(None = 기본값: 과제물은 과목의 '과제 포함', 나머지는 넣음)
+    note_include: bool | None = None
 
 
 class RankedOut(BaseModel):
@@ -238,6 +240,7 @@ def file_out(session: Session, file: File, kind: KindOut | None = None, preview:
         material_kind_auto=kind.auto,
         material_kind_reason=kind.reason,
         preview_text=preview,
+        note_include=file.note_include,
     )
 
 

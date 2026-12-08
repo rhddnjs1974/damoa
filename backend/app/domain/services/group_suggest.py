@@ -41,19 +41,17 @@ from app.domain.enrich.terms import GENERIC_CONCEPTS, normalize_term
 from app.domain.models import (
     CollectionType,
     Course,
-    CourseKind,
     File,
     FileOrigin,
     FileText,
     Project,
     ProjectKind,
     ProjectScope,
-    Source,
     User,
 )
 from app.domain.models.projects import new_project_course
 from app.domain.services.metrics import log_event
-from app.domain.services.portfolio import TEMPLATES, clean_sections
+from app.domain.services.portfolio import PORTFOLIO_KINDS, TEMPLATES, clean_sections, collection_project
 from app.domain.services.skip_rules import skip_reason
 from app.domain.services.uploads import apply_correction
 
@@ -458,7 +456,8 @@ def create_group_project(
     template = next(t for t in TEMPLATES.values() if t.kind == kind)
     try:
         project = Project(user_id=user.id, kind=template.kind, title=clean[:255], template_key=template.key,
-                          related_course_id=None, sections=clean_sections(template, []), is_public=False)
+                          related_course_id=None, sections=clean_sections(template, []), is_public=False,
+                          in_portfolio=template.kind in PORTFOLIO_KINDS)
         project.course = new_project_course(project, scope)  # 학교 안·밖은 고르지 않으면 기본 규칙(default_scope)
         session.add(project)
         session.flush()
@@ -506,19 +505,13 @@ def create_group_collection(
 ) -> tuple[Course, int]:
     """11/29 묶음으로 모음을 만들고 파일을 옮긴다(회의 '프로젝트로 만들지 않은 분류'). 프로젝트 만들기와 같은 검사·기록,
     한 번만 commit. 같은 이름의 모음이 이미 있으면 400(모음 API와 같은 규칙). (모음 과목, 옮긴 수)."""
-    clean, ids, files = _check_create(session, user, title, file_ids, "모음")
-    same = session.scalar(
-        sa.select(Course.id).where(
-            Course.user_id == user.id, Course.kind == CourseKind.COLLECTION, sa.func.lower(Course.name) == clean.lower()
-        ).limit(1)
-    )
-    if same is not None:
-        raise GroupProjectError("같은 이름의 모음이 이미 있습니다. 다른 이름을 적어 주세요")
+    clean, ids, files = _check_create(session, user, title, file_ids, "프로젝트")
     try:
-        course = Course(user_id=user.id, source=Source.MANUAL, kind=CourseKind.COLLECTION,
-                        collection_type=collection_type, name=clean[:255])
-        session.add(course)
+        # 12/8 모음을 프로젝트로 합침: 포트폴리오에 넣지 않는 프로젝트로 만든다(종류는 모음 종류를 옮긴 것)
+        project = collection_project(user.id, clean, collection_type)
+        session.add(project)
         session.flush()
+        course = project.course
         by_id = {f.id: f for f in files}
         for fid in ids:
             apply_correction(session, user, by_id[fid], course.id, None)

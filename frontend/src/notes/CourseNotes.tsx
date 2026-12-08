@@ -31,6 +31,7 @@ import {
 import { isRunning, runAuto } from './autoRunner.ts'
 import { LinkMarksContext } from './linkMarks.ts'
 import { MAX_ITEMS, rangeSection, sourceWeeks, weekSection } from './noteView.ts'
+import PdfFigures from './PdfFigures.tsx' // 12/8 문단 옆 PDF 그림
 import './notes.css'
 
 const KIND_LABEL: Record<string, string> = {
@@ -69,7 +70,7 @@ function sourceText(s: NoteSource): string {
   }
   const parts = [KIND_LABEL[s.kind] ?? '자료']
   if (s.week !== null) parts.push(`${s.week}주`)
-  if (s.page !== undefined) parts.push(`${s.page}쪽`)
+  if (typeof s.page === 'number') parts.push(`${s.page}쪽`)
   if (s.time) parts.push(s.time)
   if (s.kind === 'recording' && s.importance) parts.push(`출제 암시 ${IMPORTANCE[s.importance]}`)
   if (s.emphasis) parts.push('강조 표시')
@@ -262,6 +263,7 @@ function Block({
           )}
         </div>
       )}
+      {!editing && <PdfFigures sources={block.sources} text={block.text} />}
       {block.refs.length > 0 && (
         <div className="nt-sources">
           {block.refs.map((r) => (

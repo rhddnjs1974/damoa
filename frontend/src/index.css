@@ -43,6 +43,7 @@
   --kind-personal: var(--course-2);
   --kind-lms-event: var(--course-5);
   --kind-lms-announcement: var(--past);
+  --kind-project-todo: var(--course-3);
   /* 창 뒤를 덮는 막(판단 창 제외 대화 상자, 메뉴 서랍, 끌어 놓기), 사진 크게 보기 */
   --overlay: rgba(30, 34, 41, 0.4);
   --overlay-strong: rgba(30, 34, 41, 0.72);
@@ -7145,4 +7146,33 @@ button.nav-add {
   margin: 16px 0 0;
   text-align: center;
   font-size: var(--fs-2);
+}
+
+/* 12/8 프로젝트 '다음 할 일'(projects/NextTodo.tsx): 모아 보기 카드, 프로젝트 화면 머리, 편집 칸 */
+.next-todo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin: 6px 0;
+  font-size: 0.875rem;
+}
+
+.next-todo-label {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.next-todo-due {
+  color: var(--kind-project-todo);
+  font-weight: 600;
+}
+
+.next-todo-edit input:not([type='date']) {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.pf-check {
+  font-size: 0.875rem;
 }

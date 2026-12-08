@@ -62,6 +62,10 @@ class Project(IdMixin, TimestampMixin, Base):
     )
     sections: Mapped[list[Any]] = mapped_column(JSONList, default=list)
     is_public: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())  # 공개 프로필에 표시
+    # 12/8 모음을 프로젝트로 합침: 포트폴리오 탭에 보일지(체크한 것만). 예전 모음에서 옮긴 것은 꺼짐
+    in_portfolio: Mapped[bool] = mapped_column(sa.Boolean, default=True, server_default=sa.true())
+    next_todo: Mapped[str | None] = mapped_column(sa.String(200))  # 다음 할 일 한 줄(12/8)
+    next_due: Mapped[date | None] = mapped_column(sa.Date)  # 그 날짜(있으면 홈 달력에도)
 
     course: Mapped["Course"] = relationship(foreign_keys=[course_id])
     related_course: Mapped["Course | None"] = relationship(foreign_keys=[related_course_id])

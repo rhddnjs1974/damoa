@@ -15,7 +15,10 @@ import {
   patchProject,
   putLinks,
   removeProjectFile,
+  PROJECT_KINDS,
+  PROJECT_KIND_LABEL,
   type ProjectDetail,
+  type ProjectKind,
   type ProjectLink,
   type ProjectPatch,
   type ProjectScope,
@@ -23,6 +26,7 @@ import {
   SCOPE_LABEL,
 } from '../api/client.ts'
 import SourceBadge from '../components/SourceBadge.tsx'
+import NextTodo, { PortfolioCheck } from '../projects/NextTodo.tsx'
 import { usePending } from '../ui/pending.ts'
 
 const STATUSES: { value: ProjectStatus; label: string }[] = [
@@ -271,7 +275,17 @@ export function ProjectEditor({ project, embedded = false }: { project: ProjectD
     <>
       <TextField key={`t-${project.title}`} label="제목" value={project.title} onSave={(v) => v.trim() && save.mutate({ title: v })} />
       <div className="pj-meta">
-        <span className="pill">{project.kind_label}</span>
+        <label>
+          종류{' '}
+          {/* 12/8 모음을 프로젝트로 합침: 종류를 바꿀 수 있다. 적어 둔 칸이 새 종류에 없으면 서버가 거절한다 */}
+          <select value={project.kind} onChange={(e) => save.mutate({ kind: e.target.value as ProjectKind })}>
+            {PROJECT_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {PROJECT_KIND_LABEL[k]}
+              </option>
+            ))}
+          </select>
+        </label>
         <label>
           구분{' '}
           <select value={project.scope} onChange={(e) => save.mutate({ scope: e.target.value as ProjectScope })}>
@@ -292,6 +306,7 @@ export function ProjectEditor({ project, embedded = false }: { project: ProjectD
             ))}
           </select>
         </label>
+        <PortfolioCheck p={project} />
         <label className="check">
           <input
             type="checkbox"
@@ -322,6 +337,7 @@ export function ProjectEditor({ project, embedded = false }: { project: ProjectD
           </select>
         </label>
       </div>
+      <NextTodo key={`${project.next_todo ?? ''}-${project.next_due ?? ''}`} p={project} />
       <div className="pf-progress">
         <div className="bar">
           <i style={{ width: `${pct}%` }} />

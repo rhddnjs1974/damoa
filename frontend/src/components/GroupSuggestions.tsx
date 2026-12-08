@@ -1,19 +1,20 @@
 // 홈 '자료 올리기' 막대 아래: 분류 안 된 파일 묶음 제안(11/28 팀 회의 결정 '자동 분류 쪽에서 이거이거 모아서 새 프로젝트로 만들까요?').
 // 서버(GET /api/group-suggestions)가 이름 낱말·본문 개념·올린 때로 묶음과 이유 한 줄, 이름 후보를 준다(AI 안 씀).
-// 11/29 다듬기: 홈을 덮지 않게 묶음마다 한 줄로 접어 두고, 누르면 펼친다. 새 프로젝트뿐 아니라 새 모음으로도 만들 수 있다
-// (회의의 '프로젝트로 만들지 않은 분류'). 누르기 전에는 아무것도 만들지 않는다. 만들기는 요청 한 번(한 트랜잭션).
+// 11/29 다듬기: 홈을 덮지 않게 묶음마다 한 줄로 접어 두고, 누르면 펼친다. 12/8 모음을 프로젝트로 합쳐 종류(개인 공부·자격증 등)를
+// 골라 새 프로젝트로 만든다. 누르기 전에는 아무것도 만들지 않는다. 만들기는 요청 한 번(한 트랜잭션).
 // '숨기기'는 이 브라우저에만 남긴다(localStorage에 그 묶음의 파일 id 목록). 같은 파일 묶음이나 그 일부로는 다시 보이지 않고,
 // 새 파일이 더해져 묶음이 달라지면 다시 보인다. 서버 저장이 없어 다른 기기에서는 다시 보인다.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  COLLECTION_TYPES,
-  createGroupCollection,
+  PORTFOLIO_KINDS,
+  PROJECT_KINDS,
+  PROJECT_KIND_LABEL,
   createGroupProject,
   getGroupSuggestions,
-  type CollectionType,
   type GroupSuggestion,
+  type ProjectKind,
 } from '../api/client.ts'
 
 const HIDDEN_KEY = 'damoa.groupSuggestions.hidden'
@@ -21,8 +22,7 @@ const MAX_HIDDEN = 50 // 기억하는 숨긴 묶음 수(넘으면 오래된 것�
 const SHOWN_GROUPS = 3 // 처음에 보이는 제안 줄 수(정한 값)
 const SHOWN_FILES = 6 // 펼친 제안 하나에서 처음에 보이는 파일 수
 
-type Made = { kind: 'project' | 'collection'; title: string; courseId: string; moved: number }
-type Target = 'project' | 'collection'
+type Made = { title: string; courseId: string; moved: number }
 
 function readHidden(): string[][] {
   try {
@@ -77,7 +77,7 @@ function GroupSuggestions() {
     <section className="card group-suggest" aria-labelledby="group-suggest-title">
       {made && (
         <p className="status status-ok" role="status">
-          {made.kind === 'project' ? '프로젝트를' : '모음을'} 만들고 파일 {made.moved}개를 넣었습니다: {made.title}{' '}
+          프로젝트를 만들고 파일 {made.moved}개를 넣었습니다: {made.title}{' '}
           <Link to={`/courses/${made.courseId}`}>열기</Link>
         </p>
       )}
@@ -162,20 +162,15 @@ function SuggestionPanel({
 }) {
   const queryClient = useQueryClient()
   const [name, setName] = useState(group.names[0] ?? '')
-  const [target, setTarget] = useState<Target>('project')
-  const [ctype, setCtype] = useState<CollectionType>('STUDY')
+  // 12/8 모음을 프로젝트로 합침: '새 모음' 대신 종류(개인 공부·자격증·동아리 등 포함)를 고른다
+  const [kind, setKind] = useState<ProjectKind>('TEAM_PROJECT')
   const [removed, setRemoved] = useState<Set<string>>(() => new Set())
   const [allFiles, setAllFiles] = useState(false)
   const kept = group.files.filter((f) => !removed.has(f.id))
   const create = useMutation({
     mutationFn: async (): Promise<Made> => {
-      const base = { title: name.trim(), file_ids: kept.map((f) => f.id), removed_count: removed.size }
-      if (target === 'project') {
-        const r = await createGroupProject(base)
-        return { kind: 'project', title: r.title, courseId: r.course_id, moved: r.moved }
-      }
-      const r = await createGroupCollection({ ...base, type: ctype })
-      return { kind: 'collection', title: r.title, courseId: r.course_id, moved: r.moved }
+      const r = await createGroupProject({ title: name.trim(), file_ids: kept.map((f) => f.id), kind, removed_count: removed.size })
+      return { title: r.title, courseId: r.course_id, moved: r.moved }
     },
     onSuccess: onMade,
     // 그 사이 파일이 다른 곳에 들어갔으면(409) 제안을 새로 받는다
@@ -221,35 +216,15 @@ function SuggestionPanel({
         </button>
       )}
       <div className="group-suggest-form">
-        <div className="segmented" role="group" aria-label="무엇으로 만들지">
-          {(
-            [
-              ['project', '새 프로젝트'],
-              ['collection', '새 모음'],
-            ] as const
-          ).map(([v, text]) => (
-            <button
-              key={v}
-              type="button"
-              aria-pressed={target === v}
-              onClick={() => setTarget(v)}
-              disabled={busy}
-            >
-              {text}
-            </button>
+        <select value={kind} onChange={(e) => setKind(e.target.value as ProjectKind)} aria-label="프로젝트 종류" disabled={busy}>
+          {PROJECT_KINDS.map((k) => (
+            <option key={k} value={k}>
+              {PROJECT_KIND_LABEL[k]}
+            </option>
           ))}
-        </div>
-        {target === 'collection' && (
-          <select value={ctype} onChange={(e) => setCtype(e.target.value as CollectionType)} aria-label="모음 종류" disabled={busy}>
-            {COLLECTION_TYPES.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
-              </option>
-            ))}
-          </select>
-        )}
+        </select>
         <label htmlFor={inputId} className="sr-only">
-          {target === 'project' ? '프로젝트 이름' : '모음 이름'}
+          프로젝트 이름
         </label>
         <input
           id={inputId}
@@ -277,14 +252,14 @@ function SuggestionPanel({
         )}
       </div>
       <p className="muted group-suggest-note">
-        {target === 'project'
-          ? '프로젝트는 칸반·기간과 포트폴리오 칸이 있는 자리입니다. 팀플·공모전처럼 결과물이 있는 일에 맞습니다.'
-          : '모음은 자료만 모아 두는 자리입니다. 자격증 공부, 동아리 자료처럼 기간이나 결과물이 없는 것에 맞습니다.'}
+        {PORTFOLIO_KINDS.includes(kind)
+          ? '이 종류는 처음부터 포트폴리오에 들어갑니다. 빼려면 프로젝트 화면에서 체크를 풉니다.'
+          : '이 종류는 자료를 모아 두는 자리라 포트폴리오에 넣지 않고 만듭니다. 넣으려면 프로젝트 화면에서 체크합니다.'}
       </p>
       {create.error && <p className="status status-error">{create.error.message}</p>}
       <div className="group-suggest-actions">
         <button type="button" className="primary" onClick={() => create.mutate()} disabled={busy || kept.length === 0 || !name.trim()}>
-          {busy ? '만드는 중…' : `${target === 'project' ? '새 프로젝트로' : '새 모음으로'} 만들기(파일 ${kept.length}개)`}
+          {busy ? '만드는 중…' : `새 프로젝트로 만들기(파일 ${kept.length}개)`}
         </button>
         <button type="button" onClick={onHide} disabled={busy}>
           이 묶음 숨기기

@@ -95,7 +95,8 @@ def test_needs_login(anon_client: TestClient) -> None:
 
 
 def test_project_from_template_progress_links_and_outputs(api: TestClient, session: Session, course: dict[str, Any]) -> None:
-    assert [t["name"] for t in api.get("/api/portfolio/templates").json()] == ["팀 프로젝트", "개인 프로젝트", "대외활동", "공모전"]
+    assert [t["name"] for t in api.get("/api/portfolio/templates").json()] == [
+        "팀 프로젝트", "개인 프로젝트", "대외활동", "공모전", "개인 공부", "자격증·시험", "동아리", "취업 준비", "기타"]
     res = api.post("/api/projects", json={"template_key": "team_project_v1", "title": " 캡스톤 다모아 ", "related_course_id": str(course["course"].id)})
     assert res.status_code == 201
     p = res.json()

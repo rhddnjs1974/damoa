@@ -33,6 +33,8 @@ export type UploadState = {
   // 판단·옮기기 결과를 적는다. original을 주지 않으면 이번에 올린 파일의 처음 자리를 쓰고, 이번에 올린 파일이 아니면 무시한다.
   // 과목이 비면(분류 안 됨) 판단 기록에서 빼서 다시 판단할 차례로 돌린다
   record: (file: FileItem, original?: Place) => void
+  // 12/8 판단 창 '올리지 않기': 지운 파일을 이번 올리기 목록에서 뺀다(판단할 차례에서 사라짐)
+  forget: (fileId: string) => void
   panelOpen: boolean
   setPanelOpen: (open: boolean) => void
   // target: 과목 id(예전 호출 dropFrom(dt, courseId)) 또는 놓은 자리 { courseId, week, date, after }(11/19)

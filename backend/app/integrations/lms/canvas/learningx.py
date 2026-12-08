@@ -20,6 +20,7 @@ Canvas 공식 파일 API(/courses/:id/files)는 학생 권한으로 401이다(ad
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from email.message import Message
 from html.parser import HTMLParser
@@ -98,6 +99,10 @@ def _filename_from(response: httpx.Response) -> str | None:
     return unquote(name)
 
 
+def _text(value: Any) -> str | None:
+    return value[:40] if isinstance(value, str) and value else None
+
+
 def _week(value: Any) -> int | None:
     return value if isinstance(value, int) and 1 <= value <= 30 else None
 
@@ -105,11 +110,12 @@ def _week(value: Any) -> int | None:
 class LearningXSession:
     """런치 한 번으로 얻은 LearningX 접속. with 문으로 쓰고 끝나면 닫는다."""
 
-    def __init__(self, http: httpx.Client, base: httpx.URL, token: str, viewer: httpx.URL) -> None:
+    def __init__(self, http: httpx.Client, base: httpx.URL, token: str, viewer: httpx.URL, user_id: str | None = None) -> None:
         self._http = http
         self._base = base
         self._token = token
         self._viewer = viewer
+        self.user_id = user_id  # 내 Canvas 사용자 번호(출석 상태 요청에 씀)
         self._allowed = _parent_domain(base.host)
 
     def close(self) -> None:
@@ -156,7 +162,25 @@ class LearningXSession:
                 file_name=str(data["file_name"]) if data.get("file_name") else None,
                 published=row.get("published") is not False,
                 updated_at=str(data.get("updated_at") or row.get("updated_at") or "") or None,
+                due_at=_text(row.get("due_at")), late_at=_text(row.get("late_at")),
+                unlock_at=_text(row.get("unlock_at")), lock_at=_text(row.get("lock_at")),
+                duration=float(data["duration"]) if isinstance(data.get("duration"), (int, float)) else None,
+                use_attendance=row["use_attendance"] if isinstance(row.get("use_attendance"), bool) else None,
             ))
+        return out
+
+    def attendance_statuses(self, course_external_id: str) -> dict[str, str]:
+        """항목 번호 → 내 출석 상태(attendance | late | absent | none). 12/8 실측: 학생 화면이 부르는 요약 목록.
+        내 Canvas 사용자 번호를 모르면(런치 때 받지 못함) 빈 표."""
+        if not self.user_id:
+            return {}
+        body = self._api(f"/learningx/api/v1/courses/{course_external_id}/attendance_items/summary", {"user_id": self.user_id})
+        rows = body.get("attendance_summaries") if isinstance(body, dict) else None
+        out: dict[str, str] = {}
+        for key, row in (rows or {}).items() if isinstance(rows, dict) else ():
+            status = row.get("attendance_status") if isinstance(row, dict) else None
+            if isinstance(status, str) and re.fullmatch(r"[a-z_]{1,24}", status):
+                out[str(row.get("item_id") or key)] = status
         return out
 
     def download(self, material: LectureMaterial, max_bytes: int) -> tuple[bytes, str]:
@@ -200,6 +224,16 @@ class LearningXSession:
             chunks.append(chunk)
         name = material.file_name or _filename_from(r) or material.title or material.content_id or "강의 자료"
         return b"".join(chunks), name
+
+
+def _my_id(get_json: Callable[[str, dict[str, str]], Any]) -> str | None:
+    """내 Canvas 사용자 번호. 못 받아도 강의 자료 받기는 그대로 한다(출석 상태만 빠짐)."""
+    try:
+        me = get_json("/api/v1/users/self", {})
+    except LmsError:
+        return None
+    value = me.get("id") if isinstance(me, dict) else None
+    return str(value) if isinstance(value, int) or (isinstance(value, str) and value.isdigit()) else None
 
 
 def open_learningx(
@@ -252,7 +286,7 @@ def open_learningx(
             token = next((c.value for c in http.cookies.jar if c.name == TOKEN_COOKIE and c.value), None)
             if not token:
                 raise LmsError("강의 자료 화면에서 접속 정보를 받지 못했습니다")
-            return LearningXSession(http, base, token, url)
+            return LearningXSession(http, base, token, url, _my_id(get_json))
         raise LmsError("강의 자료 런치에서 이동이 너무 많습니다")
     except BaseException:
         http.close()

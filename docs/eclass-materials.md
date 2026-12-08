@@ -1,5 +1,7 @@
 # eClass 강의 자료 직접 가져오기 (12/6)
 
+> 12/8: 가져올 때 영상 항목의 출석 상태·기한·길이도 저장한다(`module_items.attendance`). [call-1208-screens.md](call-1208-screens.md).
+
 김민성 12/6 피드백 10번("강의안을 eClass에서 직접 가져올 수 있나")에 대한 답입니다. 최재원이 학교 라이선스 문제가 없음을 확인했고,
 11/14 결정(내부 API를 쓰지 않음, `eclass-measurements.md`)을 바꿔 강의안을 eClass에서 직접 받습니다.
 

@@ -101,6 +101,10 @@ class Course(IdMixin, TimestampMixin, Base):
     start_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     end_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     html_url: Mapped[str | None] = mapped_column(sa.String(2048))  # LMS 과목 페이지(서명 없는 주소)
+    # 12/8 과목마다 '과제 포함'(기본 꺼짐): 켜면 과제물도 노트(요약)에 넣는다
+    note_assignments: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())
+    # 12/8 과목마다 '과제 포함'(기본 꺼짐): 켜면 과제물도 노트(요약)에 넣는다
+    note_assignments: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())
     # 11/19 eClass에서 사라진 과목·과제 거르기(후보 15). 행은 지우지 않고 홈에서만 거른다(docs/data-model.md 10.6).
     # last_seen_run_id: 이 과목을 과목 목록에서 마지막으로 돌려준 동기화 실행
     # *_seen_run_id: 이 과목의 과제·eClass 일정·eClass 공지를 마지막으로 끝까지 받은 실행. 그 실행에서 표시가 남은
@@ -177,6 +181,10 @@ class ModuleItem(IdMixin, TimestampMixin, Base):
     content_external_id: Mapped[str | None] = mapped_column(sa.String(64))  # 가리키는 대상의 LMS id
     external_url: Mapped[str | None] = mapped_column(sa.String(2048))
     html_url: Mapped[str | None] = mapped_column(sa.String(2048))
+    # 12/8 eClass(LearningX) 강의 항목의 출석 상태와 기간(services/lecture_materials.py가 강의 자료 목록을 받을 때 저장).
+    # {"type": "mp4"|"pdf"|..., "status": "attendance"|"late"|"absent"|"none", "due_at", "late_at", "unlock_at", "lock_at",
+    #  "duration": 초, "use_attendance": bool}. 학교가 준 값 그대로이며 공식 출석부가 아니다
+    attendance: Mapped[dict[str, Any] | None] = mapped_column(sa.JSON(none_as_null=True))
 
     module: Mapped[CourseModule] = relationship(back_populates="items")
 

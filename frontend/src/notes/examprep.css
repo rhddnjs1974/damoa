@@ -710,3 +710,53 @@
 .ep-weeknav button {
   padding: 0 10px;
 }
+
+/* 12/8 노트 주차 버튼(전체, 1, 2, 3…): 누르면 그 주차 노트만 */
+.ep-weeks {
+  margin: 8px 0 12px;
+}
+
+.ep-weeks-scroll {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.ep-wk {
+  position: relative;
+  flex: none;
+  min-width: 36px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: var(--fs-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.ep-wk.now {
+  border-color: var(--accent-line);
+  font-weight: 600;
+}
+
+.ep-wk.empty {
+  color: var(--text-muted, inherit);
+  border-style: dashed;
+}
+
+.ep-wk.on {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--text-inverse);
+}
+
+.ep-wk-tag {
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--fs-1);
+}

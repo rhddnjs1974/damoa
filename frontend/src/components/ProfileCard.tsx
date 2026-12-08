@@ -53,7 +53,7 @@ function ProfileCard() {
           awards: items.data.filter((i) => i.kind === 'AWARD').length,
           certifications: items.data.filter((i) => i.kind === 'CERTIFICATION').length,
           languages: items.data.filter((i) => i.kind === 'LANGUAGE_SCORE').length,
-          projects: projects.data.filter((p) => p.status !== 'ARCHIVED').length,
+          projects: projects.data.filter((p) => p.status !== 'ARCHIVED' && p.in_portfolio !== false).length, // 12/8 포트폴리오에 넣은 것만(서버 counts와 같음)
         }
       : c.counts
   const stats = [

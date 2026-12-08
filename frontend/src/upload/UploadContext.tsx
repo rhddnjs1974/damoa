@@ -95,6 +95,16 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
     [batches],
   )
 
+  const forget = useCallback((fileId: string) => {
+    setBatches((prev) => prev.map((b) => b.filter((u) => u.result.file.id !== fileId)).filter((b) => b.length > 0))
+    setPlaced((prev) => {
+      if (!(fileId in prev)) return prev
+      const rest = { ...prev }
+      delete rest[fileId]
+      return rest
+    })
+  }, [])
+
   // 폴더 하나가 여러 요청으로 나뉘어도, 요청마다 결과를 바로 보여 준다. 하나가 실패하면 거기서 멈춘다
   const upload = useMutation({
     mutationFn: async ({ files, target }: Job) => {
@@ -291,6 +301,7 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
       decisions,
       placed,
       record,
+      forget,
       panelOpen,
       setPanelOpen,
       dropFrom,
@@ -304,7 +315,7 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
       sendSorted,
     }),
     [
-      busy, notice, progress, upload.error, batches, decisions, placed, record, panelOpen, dropFrom, pick, dropHint,
+      busy, notice, progress, upload.error, batches, decisions, placed, record, forget, panelOpen, dropFrom, pick, dropHint,
       transcribing, cancelTranscribe, audioModel, setAudioModel, sendSorted,
     ],
   )

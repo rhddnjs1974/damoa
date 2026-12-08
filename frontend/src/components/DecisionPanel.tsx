@@ -8,7 +8,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { confirmFile, getUnclassifiedFiles, patchFile, type FileItem, type UploadResult } from '../api/client.ts'
+import { confirmFile, deleteMyFile, getUnclassifiedFiles, patchFile, type FileItem, type UploadResult } from '../api/client.ts'
 import { HINT_KIND_LABEL, pairLink } from '../similar/groups.ts'
 import { useAiTools } from '../ai/enabled.ts'
 import { makeWithFileUrl, placement } from '../upload/place.ts'
@@ -260,6 +260,7 @@ function DecisionCard({ item, onDecided }: { item: Item; onDecided: (key: string
       {error && <p className="status status-error">{error.message}</p>}
 
       <div className="decision-foot">
+        <DontUpload file={file} disabled={pending} />
         {make && (
           <Link to={make} className="muted">
             이 필기로 단어장 만들기 →
@@ -283,6 +284,37 @@ function DecisionCard({ item, onDecided }: { item: Item; onDecided: (key: string
         )}
       </div>
     </div>
+  )
+}
+
+// 12/8 박해용 '판단 창에 올리지 않기 버튼': 잘못 올린 파일을 그 자리에서 지운다(옛 판이 없는 방금 올린 파일만 이 단추가 보인다).
+// 지운 파일은 되살릴 수 없으므로 한 번 묻는다
+function DontUpload({ file, disabled }: { file: FileItem; disabled: boolean }) {
+  const queryClient = useQueryClient()
+  const { forget } = useUpload()
+  const remove = useMutation({
+    mutationFn: () => deleteMyFile(file.id),
+    onSuccess: () => {
+      forget(file.id)
+      refreshAfterDecision(queryClient)
+      void queryClient.invalidateQueries({ queryKey: ['storage'] })
+    },
+  })
+  if (file.version_count > 0) return null
+  return (
+    <>
+      <button
+        type="button"
+        className="link-button link-danger"
+        disabled={disabled || remove.isPending}
+        onClick={() => {
+          if (window.confirm(`'${file.filename}'을(를) 올리지 않고 지울까요? 지운 파일은 되살릴 수 없습니다.`)) remove.mutate()
+        }}
+      >
+        {remove.isPending ? '지우는 중…' : '올리지 않기'}
+      </button>
+      {remove.error && <span className="status status-error">{remove.error.message}</span>}
+    </>
   )
 }
 

@@ -165,6 +165,12 @@ class ProjectKind(StrEnum):
     PERSONAL_PROJECT = "PERSONAL_PROJECT"
     EXTRACURRICULAR = "EXTRACURRICULAR"  # 대외활동
     CONTEST = "CONTEST"  # 공모전
+    # 12/8 모음을 프로젝트로 합침(최재원 선택 '모음을 프로젝트로 옮김'). 예전 모음 종류(대외활동은 위 EXTRACURRICULAR)
+    STUDY = "STUDY"  # 개인 공부
+    EXAM = "EXAM"  # 자격증·시험
+    CLUB = "CLUB"  # 동아리
+    CAREER = "CAREER"  # 취업 준비
+    OTHER = "OTHER"  # 기타
 
 
 class ProjectStatus(StrEnum):

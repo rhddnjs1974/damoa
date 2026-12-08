@@ -682,3 +682,40 @@ button.nt-chip-ref {
 .nt-big-close {
   margin-top: 1rem;
 }
+
+/* 12/8 문단 옆 PDF 그림(PdfFigures.tsx) */
+.nt-figs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 2px;
+}
+
+/* 그림이 아직 없을 때는 높이 0으로 둔다(display: none이면 화면에 들어온 것을 알 수 없어 그림을 그리지 않는다) */
+.nt-figs:empty {
+  margin: 0;
+}
+
+.nt-fig {
+  margin: 0;
+  max-width: 260px;
+}
+
+.nt-fig img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 180px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #fff;
+}
+
+.nt-fig figcaption {
+  margin-top: 2px;
+  font-size: 0.75rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

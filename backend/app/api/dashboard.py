@@ -41,6 +41,8 @@ from app.domain.models import (
     LmsConnection,
     ModuleItem,
     ModuleItemKind,
+    Project,
+    ProjectStatus,
     Season,
     SimilarPair,
     SimilarStatus,
@@ -58,6 +60,26 @@ from app.domain.services.calendar import (
     visible_course,
 )
 from app.domain.services.submissions import is_submitted
+
+
+def _project_todos(session: Session, user: User, start: date, end: date) -> list[CalendarEventOut]:
+    """12/8 프로젝트 '다음 할 일'에 날짜가 있으면 그날 하루 일정으로 보인다(종류 project_todo, 고치기는 프로젝트 화면에서).
+    보관한 프로젝트는 뺀다."""
+    rows = session.scalars(
+        sa.select(Project).where(Project.user_id == user.id, Project.next_due.is_not(None), Project.next_due >= start,
+                                 Project.next_due < end, Project.status != ProjectStatus.ARCHIVED)
+    ).all()
+    out: list[CalendarEventOut] = []
+    for p in rows:
+        if p.next_due is None:
+            continue
+        at = datetime.combine(p.next_due, time(0, 0), tzinfo=KST).astimezone(UTC)
+        out.append(CalendarEventOut(
+            id=p.id, kind="project_todo", title=p.next_todo or "다음 할 일", start_at=at, end_at=None, all_day=True,
+            repeat_days=[], repeat_until=None, series_start_at=at, series_end_at=None, course_id=p.course_id,
+            course_name=p.title, memo=None, source="manual", html_url=None, editable=False,
+        ))
+    return out
 
 router = APIRouter(tags=["dashboard"])
 
@@ -339,6 +361,7 @@ def dashboard(
             )
 
     events = [event_out(occ, name) for occ, name in events_in_range(session, user.id, start, end, list_run)]
+    events += _project_todos(session, user, start, end)
 
     undated: list[UndatedOut] = []
     if current is not None:

@@ -75,6 +75,8 @@ class File(IdMixin, TimestampMixin, Base):
 
     # 12/2 자료 종류(강의 자료 / 필기 / 과제 / 그 밖). 사용자가 고른 값만. None이면 services/material_kind.py가 추론해 보인다
     material_kind: Mapped[MaterialKind | None] = mapped_column(enum_type(MaterialKind))
+    # 12/8 '필요한 자료만 골라 바로 정리': 노트(요약)에 넣을지. None이면 기본값(과제물은 빼고 나머지는 넣음, course_notes.included)
+    note_include: Mapped[bool | None] = mapped_column(sa.Boolean)
 
     course: Mapped["Course | None"] = relationship()
     term: Mapped["Term | None"] = relationship()

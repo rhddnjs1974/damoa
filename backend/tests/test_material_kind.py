@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.domain.models import (
     CollectionFile,
     Course,
+    ProjectFile,
     CourseRelation,
     EventLog,
     File,
@@ -149,16 +150,16 @@ def test_collection_links_files_and_related_courses(
     col = api.post("/api/collections", json={"name": "SQLD", "type": "EXAM"}).json()
     f = _upload(api, "정규화_정리.txt", "정규화 함수 종속", dm, 3)
 
-    # 과목 파일을 모음에도 넣기: 파일은 과목에 그대로, 모음 화면 linked_files와 과목 화면 file_collections에 보임
+    # 과목 파일을 모음(12/8부터 프로젝트)에도 넣기: 파일은 과목에 그대로, 프로젝트 화면 linked_files와 과목 화면 file_projects에 보임
     assert api.post(f"/api/collections/{col['id']}/files", json={"file_id": f["id"]}).status_code == 204
     assert api.post(f"/api/collections/{col['id']}/files", json={"file_id": f["id"]}).status_code == 204  # 두 번 넣어도 하나
-    assert session.scalar(sa.select(sa.func.count()).select_from(CollectionFile)) == 1
+    assert session.scalar(sa.select(sa.func.count()).select_from(ProjectFile)) == 1
     assert session.get(File, uuid.UUID(f["id"])).course_id == dm.id
     cd = _detail(api, col["id"])
     assert [x["id"] for x in cd["linked_files"]] == [f["id"]]
-    assert _detail(api, dm.id)["file_collections"][f["id"]] == [{"course_id": col["id"], "name": "SQLD"}]
+    assert [r["course_id"] for r in _detail(api, dm.id)["file_projects"][f["id"]]] == [col["id"]]
 
-    # 관련 과목 지정(모음끼리는 안 됨)
+    # 관련 과목 지정(수업 과목만, 프로젝트끼리는 안 됨)
     other = api.post("/api/collections", json={"name": "토익", "type": "EXAM"}).json()
     assert api.put(f"/api/collections/{col['id']}/related-courses", json={"course_ids": [other["id"]]}).status_code == 400
     res = api.put(f"/api/collections/{col['id']}/related-courses", json={"course_ids": [str(dm.id), str(dm.id)]})
@@ -181,7 +182,7 @@ def test_collection_links_files_and_related_courses(
     # 모음을 지우면 연결도 사라지고 과목 파일은 그대로
     api.post(f"/api/collections/{col['id']}/files", json={"file_id": f["id"]})
     assert api.delete(f"/api/collections/{col['id']}").status_code == 204
-    assert session.scalar(sa.select(sa.func.count()).select_from(CollectionFile)) == 0
+    assert session.scalar(sa.select(sa.func.count()).select_from(ProjectFile)) == 0
     assert session.scalar(sa.select(sa.func.count()).select_from(CourseRelation)) == 0
     assert session.get(File, uuid.UUID(f["id"])).course_id == dm.id
 

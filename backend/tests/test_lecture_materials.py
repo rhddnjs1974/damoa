@@ -61,6 +61,10 @@ class FakeLx:
         self.blobs = blobs
         self.downloads: list[str] = []
         self.closed = False
+        self.statuses: dict[str, str] = {}
+
+    def attendance_statuses(self, course_external_id: str) -> dict[str, str]:
+        return dict(self.statuses)
 
     def list_materials(self, course_external_id: str) -> list[LectureMaterial]:
         got = self.materials.get(course_external_id, [])

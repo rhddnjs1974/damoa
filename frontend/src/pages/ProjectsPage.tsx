@@ -7,8 +7,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type CSSProperties, type DragEvent, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
+  PORTFOLIO_KINDS,
+  PROJECT_KINDS,
+  PROJECT_KIND_LABEL,
   SCOPE_LABEL,
   createProject,
+  defaultScope,
   getProjects,
   patchProject,
   type ProjectKind,
@@ -17,15 +21,10 @@ import {
   type ProjectSummary,
 } from '../api/client.ts'
 import SourceBadge from '../components/SourceBadge.tsx'
+import NextTodo from '../projects/NextTodo.tsx'
 
 const STATUS_LABEL: Record<ProjectStatus, string> = { PLANNED: '계획', IN_PROGRESS: '진행 중', COMPLETED: '완료', ARCHIVED: '보관' }
 const COLUMNS: ProjectStatus[] = ['PLANNED', 'IN_PROGRESS', 'COMPLETED', 'ARCHIVED']
-const KINDS: { value: ProjectKind; label: string; scope: ProjectScope }[] = [
-  { value: 'TEAM_PROJECT', label: '팀 프로젝트', scope: 'SCHOOL' },
-  { value: 'PERSONAL_PROJECT', label: '개인 프로젝트', scope: 'EXTERNAL' },
-  { value: 'EXTRACURRICULAR', label: '대외활동', scope: 'EXTERNAL' },
-  { value: 'CONTEST', label: '공모전', scope: 'EXTERNAL' },
-]
 const SCOPES: ProjectScope[] = ['SCHOOL', 'EXTERNAL']
 const DRAG_TYPE = 'application/x-damoa-project'
 
@@ -53,9 +52,12 @@ function QuickCreate({ scope }: { scope: ProjectScope | null }) {
   const [kind, setKind] = useState<ProjectKind>(scope === 'EXTERNAL' ? 'EXTRACURRICULAR' : 'TEAM_PROJECT')
   // 구분을 손대지 않으면 종류에 따라 정한다(팀 프로젝트는 학교, 나머지는 학교 밖. 서버 기본값과 같음)
   const [pickedScope, setPickedScope] = useState<ProjectScope | null>(scope)
-  const shownScope = pickedScope ?? KINDS.find((k) => k.value === kind)?.scope ?? 'SCHOOL'
+  const shownScope = pickedScope ?? defaultScope(kind)
+  // 12/8 포트폴리오 체크: 손대지 않으면 종류에 따라(팀·개인 프로젝트, 대외활동, 공모전은 넣고 나머지는 뺀다. 서버 기본값과 같음)
+  const [pickedPortfolio, setPickedPortfolio] = useState<boolean | null>(null)
+  const inPortfolio = pickedPortfolio ?? PORTFOLIO_KINDS.includes(kind)
   const create = useMutation({
-    mutationFn: () => createProject({ title: title.trim(), kind, scope: shownScope }),
+    mutationFn: () => createProject({ title: title.trim(), kind, scope: shownScope, in_portfolio: inPortfolio }),
     onSuccess: async (p) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['projects'] }),
@@ -83,9 +85,9 @@ function QuickCreate({ scope }: { scope: ProjectScope | null }) {
       <label>
         <span className="sr-only">종류</span>
         <select value={kind} onChange={(e) => setKind(e.target.value as ProjectKind)} aria-label="종류">
-          {KINDS.map((k) => (
-            <option key={k.value} value={k.value}>
-              {k.label}
+          {PROJECT_KINDS.map((k) => (
+            <option key={k} value={k}>
+              {PROJECT_KIND_LABEL[k]}
             </option>
           ))}
         </select>
@@ -99,6 +101,10 @@ function QuickCreate({ scope }: { scope: ProjectScope | null }) {
             </option>
           ))}
         </select>
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={inPortfolio} onChange={(e) => setPickedPortfolio(e.target.checked)} />
+        포트폴리오에 넣기
       </label>
       <button type="submit" className="primary" disabled={create.isPending || !title.trim()}>
         만들기
@@ -170,6 +176,7 @@ function BoardCard({ p, onMove }: { p: ProjectSummary; onMove: (status: ProjectS
       <div className="pf-card-top">
         <span className="pill">{p.kind_label}</span>
         <span className="muted">{p.scope_label}</span>
+        {p.in_portfolio && <span className="badge">포트폴리오</span>}
         {p.is_public && <span className="badge badge-ok">공개</span>}
       </div>
       <Link to={`/courses/${p.course_id}`} className="pf-card-title" draggable={false}>
@@ -179,6 +186,7 @@ function BoardCard({ p, onMove }: { p: ProjectSummary; onMove: (status: ProjectS
         <span>{dateRange(p.start_date, p.end_date)}</span>
         {p.related_course && <span>{p.related_course.name} 연결</span>}
       </div>
+      <NextTodo key={`${p.next_todo ?? ''}-${p.next_due ?? ''}`} p={p} />
       <StatusSelect p={p} onMove={onMove} />
     </li>
   )
@@ -374,8 +382,8 @@ function ProjectsPage() {
         프로젝트 <SourceBadge kind="user" />
       </h1>
       <p className="muted">
-        팀플·개인 프로젝트·대외활동·공모전을 과목처럼 모읍니다. 파일을 올리면 자동 분류가 프로젝트도 후보로 봅니다. 포트폴리오 칸과
-        공개 프로필은 <Link to="/portfolio">포트폴리오</Link>에서도 볼 수 있습니다.
+        팀플·개인 프로젝트·대외활동·공모전과 개인 공부·자격증·동아리·취업 준비를 과목처럼 모읍니다. 파일을 올리면 자동 분류가 프로젝트도
+        후보로 봅니다. '포트폴리오에 넣기'를 체크한 것만 <Link to="/portfolio">포트폴리오</Link>와 공개 프로필에 나옵니다.
       </p>
       <QuickCreate key={scope ?? 'all'} scope={scope} />
       <div className="pjb-bar">

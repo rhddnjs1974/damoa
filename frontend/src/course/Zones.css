@@ -459,3 +459,145 @@
   gap: 6px 10px;
   margin: 10px 0 0;
 }
+
+/* 12/8 자료 탭: eClass처럼 주차를 위아래로, 파일마다 '요약에 넣기' 체크, 강의 영상 출석 상태 */
+.ew-legend {
+  margin: 6px 0 10px;
+  font-size: var(--fs-2);
+}
+
+.ew-weeks {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ew-week {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  scroll-margin-top: 72px;
+}
+
+.ew-week.now {
+  border-color: var(--accent-line);
+}
+
+.ew-week.drop-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.ew-week-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.ew-week-head h3 {
+  margin: 0;
+  font-size: var(--fs-4, 1rem);
+}
+
+.ew-group {
+  margin-top: 8px;
+}
+
+.ew-group-head {
+  margin: 0 0 4px;
+  font-size: var(--fs-2);
+  font-weight: 600;
+}
+
+.ew-items {
+  margin: 0;
+}
+
+.ew-empty {
+  margin: 4px 0 0;
+  font-size: var(--fs-2);
+}
+
+.ew-check {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.ew-check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* 요약에서 뺀 자료는 흐리게(지우지는 않음) */
+.ew-off > .file-chip,
+.ew-off > .pill {
+  opacity: 0.55;
+  text-decoration: line-through;
+  text-decoration-color: var(--text-muted, currentColor);
+}
+
+.ew-kind {
+  display: inline-block;
+  padding: 0 6px;
+  margin-right: 2px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: var(--fs-1);
+  color: var(--text-muted, inherit);
+}
+
+.ew-kind.is-video {
+  border-color: var(--accent-line);
+  color: var(--accent-strong);
+}
+
+.ew-att {
+  margin-right: 6px;
+  font-size: var(--fs-1);
+}
+
+.ew-att-pill {
+  display: inline-block;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.ew-att-pill.is-attendance {
+  border-color: var(--ok-soft);
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.ew-att-pill.is-late {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.ew-att-pill.is-absent {
+  border-color: var(--error-line);
+  background: var(--error-soft);
+  color: var(--error);
+}
+
+.ew-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ew-task-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

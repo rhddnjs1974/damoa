@@ -35,13 +35,20 @@ from app.domain.models import (
     CourseKind,
     CourseRelation,
     File,
+    Project,
+    ProjectFile,
     RelationSource,
     RelationType,
-    Source,
     Term,
     User,
 )
 from app.domain.models.enums import COLLECTION_TYPE_LABEL
+from app.domain.services.portfolio import (
+    COLLECTION_TYPE_OF_KIND,
+    PROJECT_KIND_OF_COLLECTION,
+    TEMPLATES,
+    collection_project,
+)
 from app.domain.services.enrich import ensure_concepts
 from app.domain.services.metrics import log_event
 from app.domain.services.timeline import term_label
@@ -96,43 +103,45 @@ def list_collections(session: Session, user: User) -> list[CollectionOut]:
 
 
 def _own_collection(session: Session, user: User, course_id: uuid.UUID) -> Course:
+    """12/8부터 모음은 프로젝트다(마이그레이션 b7c8d9e0f1a2). 직접 만든 과목(프로젝트, 옮기기 전 모음)을 받는다."""
     course = session.get(Course, course_id)
-    if course is None or course.user_id != user.id or course.kind != CourseKind.COLLECTION:
-        raise _bad("모음이 없습니다", status.HTTP_404_NOT_FOUND)
+    if course is None or course.user_id != user.id or course.kind not in (CourseKind.COLLECTION, CourseKind.PROJECT):
+        raise _bad("프로젝트가 없습니다", status.HTTP_404_NOT_FOUND)
     return course
 
 
-def _check_name(session: Session, user: User, name: str, except_id: uuid.UUID | None = None) -> str:
+def _project_of(session: Session, course: Course) -> Project | None:
+    return session.scalar(sa.select(Project).where(Project.course_id == course.id))
+
+
+def _check_name(name: str) -> str:
     name = " ".join(name.split())
     if not name:
         raise _bad("이름을 넣어 주세요")
-    same = session.scalar(
-        sa.select(Course.id).where(
-            Course.user_id == user.id, Course.kind == CourseKind.COLLECTION, sa.func.lower(Course.name) == name.lower(),
-            *([Course.id != except_id] if except_id is not None else []),
-        ).limit(1)
-    )
-    if same is not None:
-        raise _bad("같은 이름의 모음이 이미 있습니다")
     return name
+
+
+def _out(course: Course, project: Project | None, file_count: int = 0) -> CollectionOut:
+    ctype = COLLECTION_TYPE_OF_KIND.get(project.kind, CollectionType.OTHER) if project is not None else (
+        course.collection_type or CollectionType.OTHER)
+    return CollectionOut(id=course.id, name=course.name, type=str(ctype), type_label=COLLECTION_TYPE_LABEL[ctype],
+                         file_count=file_count)
 
 
 @router.post("/collections", response_model=CollectionOut, status_code=status.HTTP_201_CREATED)
 def create_collection(
     body: CollectionIn, session: Session = Depends(get_session), user: User = Depends(get_current_user)
 ) -> CollectionOut:
+    """12/8: 모음 만들기는 포트폴리오에 넣지 않는 프로젝트를 만든다(종류는 모음 종류를 옮긴 것)."""
     have = session.scalar(
-        sa.select(sa.func.count()).select_from(Course).where(Course.user_id == user.id, Course.kind == CourseKind.COLLECTION)
+        sa.select(sa.func.count()).select_from(Project).where(Project.user_id == user.id, Project.in_portfolio.is_(False))
     ) or 0
     if have >= MAX_COLLECTIONS:
-        raise _bad(f"모음은 {MAX_COLLECTIONS}개까지 만들 수 있습니다")
-    course = Course(
-        user_id=user.id, source=Source.MANUAL, kind=CourseKind.COLLECTION, collection_type=body.type,
-        name=_check_name(session, user, body.name),
-    )
-    session.add(course)
+        raise _bad(f"포트폴리오에 넣지 않는 프로젝트는 {MAX_COLLECTIONS}개까지 만들 수 있습니다")
+    project = collection_project(user.id, _check_name(body.name), body.type)
+    session.add(project)
     session.commit()
-    return collection_out(course)
+    return _out(project.course, project)
 
 
 @router.patch("/collections/{course_id}", response_model=CollectionOut)
@@ -141,15 +150,23 @@ def patch_collection(
     user: User = Depends(get_current_user),
 ) -> CollectionOut:
     course = _own_collection(session, user, course_id)
+    project = _project_of(session, course)
     if body.name is not None:
-        course.name = _check_name(session, user, body.name, except_id=course.id)
+        name = _check_name(body.name)
+        if project is not None:
+            project.title = name  # 과목 이름은 flush 때 함께 바뀐다
+        course.name = name
     if body.type is not None:
-        course.collection_type = body.type
+        if project is not None:
+            project.kind = PROJECT_KIND_OF_COLLECTION[body.type]
+            project.template_key = next(t for t in TEMPLATES.values() if t.kind == project.kind).key
+        else:
+            course.collection_type = body.type
     session.commit()
     count = session.scalar(
         sa.select(sa.func.count()).select_from(File).where(File.course_id == course.id, File.superseded_by_id.is_(None))
     ) or 0
-    return collection_out(course, int(count))
+    return _out(course, project, int(count))
 
 
 @router.delete("/collections/{course_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -164,6 +181,10 @@ def delete_collection(
     session.execute(sa.delete(CollectionFile).where(CollectionFile.collection_id == course.id))
     session.execute(sa.delete(CourseRelation).where(sa.or_(CourseRelation.from_course_id == course.id,
                                                            CourseRelation.to_course_id == course.id)))
+    project = _project_of(session, course)
+    if project is not None:
+        session.execute(sa.delete(ProjectFile).where(ProjectFile.project_id == project.id))
+        session.delete(project)
     session.delete(course)
     session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -192,7 +213,18 @@ def add_collection_file(
     if file is None or file.user_id != user.id:
         raise _bad("파일이 없습니다", status.HTTP_404_NOT_FOUND)
     if file.course_id == course.id:
-        raise _bad("이 모음에 있는 파일입니다")
+        raise _bad("이 프로젝트에 있는 파일입니다")
+    project = _project_of(session, course)
+    if project is not None:
+        # 12/8부터 프로젝트에도 넣기는 프로젝트 연결(project_files) 하나로 센다
+        have = session.scalar(sa.select(ProjectFile.id).where(ProjectFile.project_id == project.id,
+                                                              ProjectFile.file_id == file.id))
+        if have is None:
+            last = session.scalar(sa.select(sa.func.max(ProjectFile.position)).where(ProjectFile.project_id == project.id))
+            session.add(ProjectFile(project_id=project.id, file_id=file.id, position=(last or 0) + 1))
+            log_event(session, "collection.file_added", user_id=user.id, props={"type": str(project.kind)})
+            session.commit()
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
     exists = session.scalar(sa.select(CollectionFile.id).where(
         CollectionFile.collection_id == course.id, CollectionFile.file_id == file.id))
     if exists is None:
@@ -210,6 +242,9 @@ def remove_collection_file(
     course = _own_collection(session, user, course_id)
     session.execute(sa.delete(CollectionFile).where(
         CollectionFile.collection_id == course.id, CollectionFile.file_id == file_id, CollectionFile.user_id == user.id))
+    project = _project_of(session, course)
+    if project is not None:
+        session.execute(sa.delete(ProjectFile).where(ProjectFile.project_id == project.id, ProjectFile.file_id == file_id))
     session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -240,12 +275,12 @@ def set_related_courses(
     course_id: uuid.UUID, body: RelatedCoursesIn, session: Session = Depends(get_session),
     user: User = Depends(get_current_user),
 ) -> list[RelatedCourseOut]:
-    """관련 과목을 통째로 바꾼다(고른 것만 남김). 내 수업 과목·프로젝트만. 모음끼리는 잇지 않는다."""
+    """관련 과목을 통째로 바꾼다(고른 것만 남김). 내 수업 과목만(12/8 모음이 프로젝트가 되어 프로젝트끼리는 잇지 않는다)."""
     course = _own_collection(session, user, course_id)
     wanted = list(dict.fromkeys(body.course_ids))
     if wanted:
         ok = set(session.scalars(sa.select(Course.id).where(
-            Course.id.in_(wanted), Course.user_id == user.id, Course.kind != CourseKind.COLLECTION)).all())
+            Course.id.in_(wanted), Course.user_id == user.id, Course.kind == CourseKind.LECTURE)).all())
         if len(ok) != len(wanted):
             raise _bad("고를 수 없는 과목이 있습니다")
     session.execute(sa.delete(CourseRelation).where(
@@ -287,6 +322,9 @@ def collection_related_files(
     if not candidates:
         return []
     added = set(session.scalars(sa.select(CollectionFile.file_id).where(CollectionFile.collection_id == course.id)).all())
+    project = _project_of(session, course)
+    if project is not None:
+        added |= set(session.scalars(sa.select(ProjectFile.file_id).where(ProjectFile.project_id == project.id)).all())
     concepts, concept_df, _ = ensure_concepts(session, user.id)
     own = session.scalars(sa.select(File.id).where(
         File.user_id == user.id, File.course_id == course.id, File.superseded_by_id.is_(None))).all()

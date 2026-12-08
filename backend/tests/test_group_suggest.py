@@ -507,7 +507,7 @@ def test_speed_500_files(session: Session, user: User) -> None:
 
 
 def test_create_collection_from_group(api: TestClient, session: Session, user: User) -> None:
-    """11/29 묶음으로 모음 만들기: 프로젝트와 같은 검사·분류 기록, 종류와 이름 겹침 확인."""
+    """11/29 묶음으로 모음 만들기: 프로젝트와 같은 검사·분류 기록. 12/8부터는 포트폴리오에 넣지 않는 프로젝트가 생긴다."""
     files = _capstone(session, user)
     res = api.post("/api/group-suggestions/collection",
                    json={"title": " 캡스톤  자료 ", "file_ids": [str(f.id) for f in files], "type": "STUDY"})
@@ -515,7 +515,9 @@ def test_create_collection_from_group(api: TestClient, session: Session, user: U
     out = res.json()
     assert out["title"] == "캡스톤 자료" and out["moved"] == 3
     course = session.get(Course, uuid.UUID(out["course_id"]))
-    assert course is not None and course.kind == CourseKind.COLLECTION and str(course.collection_type) == "STUDY"
+    assert course is not None and course.kind == CourseKind.PROJECT
+    project = session.scalars(sa.select(Project).where(Project.course_id == course.id)).one()
+    assert str(project.kind) == "STUDY" and project.in_portfolio is False
     for f in files:
         session.refresh(f)
         assert f.course_id == course.id and f.week_no is None
@@ -523,14 +525,8 @@ def test_create_collection_from_group(api: TestClient, session: Session, user: U
         assert e.final_course_id == course.id and e.accepted is False
     log = session.scalars(sa.select(EventLog).where(EventLog.name == "classify.group_collection_created")).one()
     assert log.props == {"files": 3, "removed": 0, "type": "STUDY"}
-    assert session.scalar(sa.select(sa.func.count()).select_from(Project)) == 0
-    assert [c["name"] for c in api.get("/api/terms").json()["collections"]] == ["캡스톤 자료"]
+    assert [c["name"] for c in api.get("/api/terms").json()["projects"]] == ["캡스톤 자료"]
 
-    # 같은 이름은 400(파일은 그대로), 이미 들어간 파일은 409
-    fresh = add_file(session, user, "새_메모.txt", at=hours(100))
-    dup = api.post("/api/group-suggestions/collection", json={"title": "캡스톤 자료", "file_ids": [str(fresh.id)]})
-    assert dup.status_code == 400 and "같은 이름" in dup.json()["detail"]["message"]
-    session.refresh(fresh)
-    assert fresh.course_id is None
+    # 이미 들어간 파일은 409
     again = api.post("/api/group-suggestions/collection", json={"title": "다른 이름", "file_ids": [str(files[0].id)]})
     assert again.status_code == 409

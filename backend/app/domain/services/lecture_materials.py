@@ -193,9 +193,11 @@ def import_materials(
                 continue
             report.courses += 1
             by_item = {lecture_item_id(t.external_url): t for t in tools}
+            _save_attendance(lx, course, tools, by_item, materials)
+            session.commit()
             for m in materials:
                 if m.content_type not in DOWNLOADABLE_MATERIALS:
-                    report.videos += m.content_type == "mp4"
+                    report.videos += m.content_type in VIDEO_TYPES
                     continue
                 if is_archive(m.file_name or m.title):  # 목록의 이름으로 내려받기 전에 거른다
                     report.archives += 1
@@ -217,6 +219,36 @@ def import_materials(
     if report.imported:
         find_new_pairs_safely(session, user.id)
     return report
+
+
+VIDEO_TYPES = frozenset({"mp4", "movie", "everlec", "screenlecture"})  # 12/8 실측 영상 종류
+
+
+def _save_attendance(lx: Any, course: Course, tools: list[ModuleItem], by_item: dict[str | None, ModuleItem],
+                     materials: list[Any]) -> None:
+    """12/8 강의 항목마다 내용 종류·출석 상태·기간을 주차 항목(module_items.attendance)에 남긴다.
+
+    항목 번호는 주차 항목 주소(…/items/view/{번호})로 잇고, 주소에 번호가 없으면 제목이 같은 항목으로 잇는다(12/8 실측: 25과목
+    모두 제목이 1:1로 맞음). 출석 상태를 받지 못해도 종류·기간은 남긴다."""
+    try:
+        statuses = lx.attendance_statuses(course.external_id or "")
+    except LmsAuthError:
+        raise
+    except LmsError:
+        statuses = {}
+    by_title: dict[str, ModuleItem] = {}
+    for t in tools:
+        by_title.setdefault(" ".join((t.title or "").split()), t)
+    for m in materials:
+        item = by_item.get(m.item_id) or by_title.get(" ".join((m.title or "").split()))
+        if item is None:
+            continue
+        value: dict[str, Any] = {"type": m.content_type or None, "status": statuses.get(m.item_id), "due_at": m.due_at,
+                                 "late_at": m.late_at, "unlock_at": m.unlock_at, "lock_at": m.lock_at,
+                                 "duration": m.duration, "use_attendance": m.use_attendance}
+        value = {k: v for k, v in value.items() if v is not None}
+        if item.attendance != value:
+            item.attendance = value
 
 
 def _import_one(

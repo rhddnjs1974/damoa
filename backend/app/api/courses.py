@@ -83,6 +83,7 @@ from app.domain.services import lecture_materials
 from app.domain.services.course_focus import course_focus
 from app.domain.services.material_kind import kind_of, kinds_for
 from app.domain.services.metrics import log_event
+from app.domain.services.portfolio import template_for
 from app.domain.services.submissions import is_submitted
 from app.domain.services.timeline import credit_of, is_restricted, term_label
 
@@ -119,6 +120,10 @@ class ProjectCourseOut(BaseModel):
     project_id: uuid.UUID
     scope: str  # SCHOOL / EXTERNAL
     status: str  # 프로젝트 상태(PLANNED / IN_PROGRESS / COMPLETED / ARCHIVED)
+    # 12/8 모음을 프로젝트로 합침: 종류(예전 모음 종류 포함), 포트폴리오에 넣었는지
+    kind: str = "TEAM_PROJECT"
+    kind_label: str = ""
+    in_portfolio: bool = True
 
 
 class TermsOut(BaseModel):
@@ -136,7 +141,8 @@ def project_courses(session: Session, user: User) -> list[ProjectCourseOut]:
     ).all()
     out = [
         ProjectCourseOut(
-            id=c.id, name=c.name, project_id=p.id, scope=str(c.project_scope or ProjectScope.EXTERNAL), status=str(p.status)
+            id=c.id, name=c.name, project_id=p.id, scope=str(c.project_scope or ProjectScope.EXTERNAL), status=str(p.status),
+            kind=str(p.kind), kind_label=template_for(p).name, in_portfolio=bool(p.in_portfolio),
         )
         for c, p in rows
     ]
@@ -242,6 +248,12 @@ class ItemOut(BaseModel):
     title: str
     kind: str
     html_url: str | None = None  # eClass에서 열기(서명 없는 화면 주소)
+    # 12/8 eClass(LearningX) 강의 항목의 내용 종류(mp4, pdf, …)와 학교가 준 출석 상태·기간(module_items.attendance)
+    content_type: str | None = None
+    attendance: str | None = None  # attendance | late | absent | none
+    due_at: str | None = None
+    late_at: str | None = None
+    duration: float | None = None
     notes: list[FileOut] = []  # 이 항목에 붙인 내 필기(11/19). 주차의 files에는 다시 넣지 않는다
 
 
@@ -331,6 +343,7 @@ class CourseDetailOut(BaseModel):
     # 수업 과목·프로젝트 화면: file_collections에 이 과목 파일이 들어간 모음(파일 id → 모음들)
     related_courses: list[RelatedCourseOut] = []
     file_collections: dict[str, list[CollectionRefOut]] = {}
+    note_assignments: bool = False  # 12/8 '과제 포함'(노트에 과제물도 넣는지)
 
 
 class ProjectRefOut(BaseModel):
@@ -403,7 +416,10 @@ def course_detail(
             mark_exam(module.week_no, module.name, f"주차 이름 '{module.name}'")
         loose: list[ItemOut] = []
         for item in items:
-            out = ItemOut(id=item.id, title=item.title, kind=str(item.kind), html_url=item.html_url)
+            att = item.attendance or {}
+            out = ItemOut(id=item.id, title=item.title, kind=str(item.kind), html_url=item.html_url,
+                          content_type=att.get("type"), attendance=att.get("status"), due_at=att.get("due_at"),
+                          late_at=att.get("late_at"), duration=att.get("duration"))
             item_outs[item.id] = out
             target = item.week_no if item.week_no is not None else module.week_no
             if target is not None:
@@ -531,7 +547,9 @@ def course_detail(
         ).all()
         linked_files = [file_out(session, f) for f in rows]
         related = related_courses(session, user, course)
-    elif files:
+    elif is_project:
+        related = related_courses(session, user, course)  # 12/8 모음에서 옮긴 프로젝트의 관련 과목
+    if not is_collection and files:
         crefs = session.execute(
             sa.select(CollectionFile.file_id, Course.id, Course.name).join(Course, Course.id == CollectionFile.collection_id)
             .where(CollectionFile.user_id == user.id, CollectionFile.file_id.in_([f.id for f in files]))
@@ -576,6 +594,7 @@ def course_detail(
         file_projects=file_projects,
         related_courses=related,
         file_collections=file_collections,
+        note_assignments=bool(course.note_assignments),
         assignments=[
             AssignmentOut(
                 id=a.id,
@@ -670,6 +689,53 @@ def set_material_kind(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "파일이 없습니다"})
     _set_kind(session, user, file, MaterialKind(body.kind) if body.kind is not None else None, via="picker")
     return file_out(session, file)
+
+
+class NoteIncludeIn(BaseModel):
+    include: bool | None  # None이면 고른 값을 지우고 기본값(과제물은 과목의 '과제 포함', 나머지는 넣음)
+
+
+@router.put("/files/{file_id}/note-include", response_model=FileOut)
+def set_note_include(
+    file_id: uuid.UUID,
+    body: NoteIncludeIn,
+    session: Session = Depends(get_session),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
+) -> FileOut:
+    """12/8 자료 탭 '요약에 넣기' 체크. 노트는 다음 '새 자료로 고치기' 때 이 선택을 따른다(뺀 파일의 AI 문단은 지워짐)."""
+    user, _ = lms
+    file = session.get(File, file_id)
+    if file is None or file.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "파일이 없습니다"})
+    if file.note_include != body.include:
+        file.note_include = body.include
+        log_event(session, "note.include_set", user_id=user.id, props={
+            "include": body.include, "kind": str(kind_of(session, file).kind)})
+        session.commit()
+    return file_out(session, file)
+
+
+class NoteAssignmentsIn(BaseModel):
+    on: bool
+
+
+@router.put("/courses/{course_id}/note-assignments", response_model=NoteAssignmentsIn)
+def set_note_assignments(
+    course_id: uuid.UUID,
+    body: NoteAssignmentsIn,
+    session: Session = Depends(get_session),
+    lms: tuple[User, LmsConnection] = Depends(get_lms),
+) -> NoteAssignmentsIn:
+    """12/8 과목마다 '과제 포함'(기본 꺼짐). 켜면 과제물도 노트에 넣는다(파일마다 직접 고른 값이 있으면 그것이 먼저)."""
+    user, _ = lms
+    course = session.get(Course, course_id)
+    if course is None or course.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "과목이 없습니다"})
+    if course.note_assignments != body.on:
+        course.note_assignments = body.on
+        log_event(session, "note.assignments_set", user_id=user.id, props={"on": body.on})
+        session.commit()
+    return NoteAssignmentsIn(on=course.note_assignments)
 
 
 class AssignmentAttachIn(BaseModel):

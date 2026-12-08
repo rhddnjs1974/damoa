@@ -192,6 +192,10 @@ export type ProjectCourse = {
   project_id: string
   scope: ProjectScope
   status: ProjectStatus
+  // 12/8 모음을 프로젝트로 합침: 종류(예전 모음 종류 포함), 포트폴리오에 넣었는지
+  kind?: ProjectKind
+  kind_label?: string
+  in_portfolio?: boolean
 }
 
 export const SCOPE_LABEL: Record<ProjectScope, string> = { SCHOOL: '학교 프로젝트', EXTERNAL: '학교 밖 활동' }
@@ -380,6 +384,7 @@ export type FileItem = {
   material_kind_auto?: boolean
   material_kind_reason?: string | null
   preview_text?: string | null // 12/2 과목 화면 카드 미리보기(본문 앞부분, 과목 화면에서만 옴)
+  note_include?: boolean | null // 12/8 '요약에 넣기'에서 직접 고른 값(null = 기본값)
 }
 
 export type MaterialKind = 'LECTURE' | 'NOTE' | 'ASSIGNMENT' | 'OTHER' | 'SUMMARY'
@@ -539,7 +544,19 @@ export function getUnclassifiedFiles(): Promise<FileItem[]> {
 // ---- 과목 상세 ------------------------------------------------------------
 
 // id: 강의안 항목 id(내 필기 붙이기), notes: 이 항목에 붙인 내 필기(11/19)
-export type CourseItem = { id: string | null; title: string; kind: string; html_url: string | null; notes: FileItem[] }
+export type CourseItem = {
+  id: string | null
+  title: string
+  kind: string
+  html_url: string | null
+  notes: FileItem[]
+  // 12/8 eClass 강의 항목의 내용 종류(mp4, pdf, …)와 학교가 준 출석 상태(attendance | late | absent | none)·기간
+  content_type?: string | null
+  attendance?: string | null
+  due_at?: string | null
+  late_at?: string | null
+  duration?: number | null
+}
 
 export type CourseAssignment = {
   id: string
@@ -607,6 +624,7 @@ export type CourseDetail = {
   related_courses?: CollectionRelatedCourse[]
   file_collections?: Record<string, { course_id: string; name: string }[]>
   assignments: CourseAssignment[]
+  note_assignments?: boolean // 12/8 '과제 포함'(과목마다, 기본 꺼짐)
 }
 
 export type CollectionRelatedCourse = { id: string; name: string; term_label: string }
@@ -904,6 +922,10 @@ export type ProjectSummary = {
   progress_total: number
   is_public: boolean
   updated_at: string
+  // 12/8 포트폴리오에 넣었는지(체크한 것만 포트폴리오 탭에), 다음 할 일 한 줄과 날짜
+  in_portfolio?: boolean
+  next_todo?: string | null
+  next_due?: string | null
 }
 
 export type ProjectSection = { key: string; title: string; source: 'text' | 'role' | 'period' | 'files' | 'links'; body: string; filled: boolean }
@@ -929,9 +951,43 @@ export type ProjectPatch = Partial<{
   is_public: boolean
   sections: { key: string; body: string }[]
   scope: ProjectScope
+  in_portfolio: boolean
+  next_todo: string | null
+  next_due: string | null
+  kind: ProjectKind
 }>
 
-export type ProjectKind = 'TEAM_PROJECT' | 'PERSONAL_PROJECT' | 'EXTRACURRICULAR' | 'CONTEST'
+// 12/8 모음을 프로젝트로 합치며 예전 모음 종류(개인 공부·자격증·시험·동아리·취업 준비·기타)가 늘었다
+export type ProjectKind =
+  | 'TEAM_PROJECT'
+  | 'PERSONAL_PROJECT'
+  | 'EXTRACURRICULAR'
+  | 'CONTEST'
+  | 'STUDY'
+  | 'EXAM'
+  | 'CLUB'
+  | 'CAREER'
+  | 'OTHER'
+
+export const PROJECT_KIND_LABEL: Record<ProjectKind, string> = {
+  TEAM_PROJECT: '팀 프로젝트',
+  PERSONAL_PROJECT: '개인 프로젝트',
+  EXTRACURRICULAR: '대외활동',
+  CONTEST: '공모전',
+  STUDY: '개인 공부',
+  EXAM: '자격증·시험',
+  CLUB: '동아리',
+  CAREER: '취업 준비',
+  OTHER: '기타',
+}
+
+// 처음 만들 때 포트폴리오에 넣는 종류(서버 PORTFOLIO_KINDS와 같음). 나머지는 체크해야 들어간다
+export const PORTFOLIO_KINDS: ProjectKind[] = ['TEAM_PROJECT', 'PERSONAL_PROJECT', 'EXTRACURRICULAR', 'CONTEST']
+export const PROJECT_KINDS = Object.keys(PROJECT_KIND_LABEL) as ProjectKind[]
+// 구분을 고르지 않았을 때: 팀 프로젝트는 학교, 나머지는 학교 밖(서버 기본값과 같음)
+export function defaultScope(kind: ProjectKind): ProjectScope {
+  return kind === 'TEAM_PROJECT' ? 'SCHOOL' : 'EXTERNAL'
+}
 
 // 11/26: 제목만으로 만들 수 있다. 템플릿을 고르지 않으면 종류의 템플릿
 export type ProjectCreate = {
@@ -942,6 +998,7 @@ export type ProjectCreate = {
   related_course_id?: string | null
   start_date?: string | null
   end_date?: string | null
+  in_portfolio?: boolean | null
 }
 
 export type Candidate = { file: FileItem; assignment_title: string | null; submitted_at: string | null; added: boolean }
@@ -1390,6 +1447,22 @@ export function setMaterialKind(fileId: string, kind: MaterialKind | null): Prom
   return fetchJson(`/api/files/${fileId}/material-kind`, jsonInit('PUT', { kind }))
 }
 
+// 12/8 '요약에 넣기'. null이면 기본값으로(과제물은 과목의 '과제 포함', 나머지는 넣음)
+export function setNoteInclude(fileId: string, include: boolean | null): Promise<FileItem> {
+  return fetchJson(`/api/files/${fileId}/note-include`, jsonInit('PUT', { include }))
+}
+
+// 12/8 과목마다 '과제 포함'(기본 꺼짐)
+export function setNoteAssignments(courseId: string, on: boolean): Promise<{ on: boolean }> {
+  return fetchJson(`/api/courses/${courseId}/note-assignments`, jsonInit('PUT', { on }))
+}
+
+// 노트에 들어가는지(직접 고른 값이 먼저, 없으면 과제물은 과목의 '과제 포함', 나머지는 넣음). 서버 course_notes.included와 같은 규칙
+export function inNote(f: FileItem, noteAssignments: boolean): boolean {
+  if (f.note_include !== null && f.note_include !== undefined) return f.note_include
+  return f.material_kind === 'ASSIGNMENT' ? noteAssignments : true
+}
+
 export type WeekFocus = {
   week_no: number | null
   shared: { concept: string; lecture_files: string[]; my_files: string[] }[]
@@ -1438,8 +1511,8 @@ export async function detachFromAssignment(assignmentId: string, fileId: string)
 // ---- 11/19 4번 묶음: 홈 달력 일정·과목 줄 ------------------------------------------------
 // 같은 GET /api/dashboard 응답에 더해진 값(events, term_end, 과목 줄 값)을 쓰는 타입. 위 Dashboard는 그대로 둔다
 
-// 직접 넣는 넷(개인·팀플·시험·수업)과 eClass가 주는 둘(일정·공지)
-export type CalendarKind = 'personal' | 'team' | 'exam' | 'class' | 'lms_event' | 'lms_announcement'
+// 직접 넣는 넷(개인·팀플·시험·수업)과 eClass가 주는 둘(일정·공지), 12/8 프로젝트 '다음 할 일'(날짜를 넣은 것만, 고치기는 프로젝트 화면에서)
+export type CalendarKind = 'personal' | 'team' | 'exam' | 'class' | 'lms_event' | 'lms_announcement' | 'project_todo'
 export type ManualCalendarKind = 'personal' | 'team' | 'exam' | 'class'
 
 export type HomeEvent = {
@@ -1987,7 +2060,12 @@ export function createGroupCollection(input: {
   return fetchJson('/api/group-suggestions/collection', jsonInit('POST', input))
 }
 
-export function createGroupProject(input: { title: string; file_ids: string[]; removed_count?: number }): Promise<GroupProjectCreated> {
+export function createGroupProject(input: {
+  title: string
+  file_ids: string[]
+  kind?: ProjectKind
+  removed_count?: number
+}): Promise<GroupProjectCreated> {
   return fetchJson('/api/group-suggestions/project', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

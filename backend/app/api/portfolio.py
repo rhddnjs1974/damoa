@@ -58,6 +58,7 @@ from app.domain.services.metrics import log_event
 from app.domain.services.reuse import REUSE_PORTFOLIO, past_term, user_terms
 from app.domain.services.portfolio import (
     DEFAULT_NOTIFY_DAYS,
+    PORTFOLIO_KINDS,
     TEMPLATES,
     SlugError,
     TagError,
@@ -136,6 +137,10 @@ class ProjectSummaryOut(BaseModel):
     progress_total: int
     is_public: bool
     updated_at: datetime
+    # 12/8 모음을 프로젝트로 합침: 포트폴리오 탭에 보일지, 다음 할 일 한 줄과 날짜
+    in_portfolio: bool = True
+    next_todo: str | None = None
+    next_due: date | None = None
 
 
 class SectionOut(BaseModel):
@@ -175,6 +180,9 @@ class ProjectCreate(BaseModel):
     related_course_id: uuid.UUID | None = None
     start_date: date | None = None
     end_date: date | None = None
+    in_portfolio: bool | None = None  # 없으면 종류로 정함(예전 프로젝트 종류는 켬, 예전 모음 종류는 끔)
+
+
 
 
 class SectionIn(BaseModel):
@@ -193,6 +201,10 @@ class ProjectPatch(BaseModel):
     is_public: bool | None = None
     sections: list[SectionIn] | None = None
     scope: ProjectScope | None = None  # 11/26 학교 안·밖(과목 행에 저장)
+    in_portfolio: bool | None = None  # 12/8
+    next_todo: str | None = Field(default=None, max_length=200)
+    next_due: date | None = None
+    kind: ProjectKind | None = None  # 12/8 종류 바꾸기(템플릿도 그 종류의 것으로, 적은 글은 키가 같으면 남음)
 
 
 class LinkIn(BaseModel):
@@ -251,6 +263,7 @@ def _summary(session: Session, project: Project) -> ProjectSummaryOut:
         related_course=_course_ref(session, project.related_course_id),
         start_date=project.start_date, end_date=project.end_date, progress_done=done, progress_total=total,
         is_public=bool(project.is_public), updated_at=project.updated_at,
+        in_portfolio=bool(project.in_portfolio), next_todo=project.next_todo, next_due=project.next_due,
     )
 
 
@@ -326,6 +339,7 @@ def create_project(
         user_id=user.id, kind=template.kind, title=body.title.strip(), template_key=template.key,
         related_course_id=course.id if course else None, sections=clean_sections(template, []), is_public=False,
         start_date=body.start_date, end_date=body.end_date,
+        in_portfolio=body.in_portfolio if body.in_portfolio is not None else template.kind in PORTFOLIO_KINDS,
     )
     # 프로젝트의 과목(직접 만든 과목). 학기에 묶지 않는다
     project.course = new_project_course(project, body.scope)
@@ -360,6 +374,13 @@ def update_project(
     if start and end and start > end:
         raise _bad("끝난 날짜가 시작한 날짜보다 앞입니다")
     course = _own_course_or_none(session, user, body.related_course_id) if "related_course_id" in given else None
+    target = None
+    if "kind" in given and body.kind is not None and body.kind != project.kind:
+        target = next(t for t in TEMPLATES.values() if t.kind == body.kind)
+        keep = {s.key for s in target.sections if s.source == "text"}
+        texts = section_texts(project)
+        if any(v.strip() and k not in keep for k, v in texts.items()):
+            raise _bad("적어 둔 글 중 새 종류에 없는 항목이 있어 종류를 바꾸지 않았습니다. 그 글을 먼저 옮겨 주세요")
     if "title" in given and body.title is not None:
         project.title = body.title.strip()
     for name in ("summary", "role"):
@@ -376,6 +397,17 @@ def update_project(
     if "scope" in given and body.scope is not None:
         project.course.project_scope = body.scope
         project.updated_at = utcnow()  # 과목 행만 바뀌어도 목록을 최근 고친 순으로
+    if "in_portfolio" in given and body.in_portfolio is not None:
+        project.in_portfolio = body.in_portfolio
+    if "next_todo" in given:
+        project.next_todo = (body.next_todo or "").strip() or None
+    if "next_due" in given:
+        project.next_due = body.next_due
+    if target is not None:
+        project.kind = target.kind
+        project.template_key = target.key
+        kept = section_texts(project)
+        project.sections = clean_sections(target, [{"key": k, "body": v} for k, v in kept.items()])
     if "sections" in given and body.sections is not None:
         merged = section_texts(project) | {s.key: s.body for s in body.sections}
         project.sections = clean_sections(template_for(project), [{"key": k, "body": v} for k, v in merged.items()])
@@ -1068,7 +1100,8 @@ def public_profile(slug: str, response: Response, session: Session = Depends(get
     if user is None:
         raise _not_found("공개 프로필")
     projects = session.scalars(
-        sa.select(Project).where(Project.user_id == user.id, Project.is_public.is_(True), Project.status != ProjectStatus.ARCHIVED)
+        sa.select(Project).where(Project.user_id == user.id, Project.is_public.is_(True), Project.in_portfolio.is_(True),
+                                 Project.status != ProjectStatus.ARCHIVED)
         .order_by(Project.start_date.desc().nulls_last(), Project.updated_at.desc())
     ).all()
     items = session.scalars(
@@ -1153,7 +1186,7 @@ def _card_out(session: Session, user: User, profile: PublicProfile | None) -> Pr
         counts=CardCounts(
             awards=kinds.get(ProfileItemKind.AWARD, 0), certifications=kinds.get(ProfileItemKind.CERTIFICATION, 0),
             languages=kinds.get(ProfileItemKind.LANGUAGE_SCORE, 0),
-            projects=sum(1 for p in projects if p.status != ProjectStatus.ARCHIVED),
+            projects=sum(1 for p in projects if p.status != ProjectStatus.ARCHIVED and p.in_portfolio),
         ),
         is_public=bool(profile and profile.is_enabled),
     )
