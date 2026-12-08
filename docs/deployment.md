@@ -437,3 +437,11 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
 - 로그인 없이 확인: `/api/health` db ok, 슬라이드 주소 401, 화면 번들 `index-GQheDi0c.js`에 '슬라이드별'·'AI가 이 슬라이드를 설명하는 중입니다'·
   '올린 파일을 과목에 넣는 중입니다' 문구.
 - 아직 못 본 것: 스테이징 계정으로 실제 AI 설명(로그인 필요).
+
+## 12/9 스테이징 배포(슬라이드 AI 설명 판 2)
+
+- 커밋 b463299(최재원 'AI 설명이 너무 부실하다. 실제 클로드로 공부할 때처럼': 슬라이드 그림을 함께 보내 과외 선생님처럼 풀어 쓴 설명,
+  한 줄 요약, 핵심 용어. `docs/slides.md`). 배포 damoa-staging-o24smpzqy, damoa-staging.vercel.app에 연결. 운영에는 올리지 않았다.
+- 서버가 뜨며 마이그레이션 `c1d2e3f4a5b6 -> f1a2b3c4d5e6`(slide_explanations에 summary·version 칸)을 올린 줄을 로그에서 확인.
+- 로그인 없이 확인: `/api/health` db ok, 설명 주소 401, 화면 번들에 '풀어 설명하는 중'·'핵심 용어' 문구.
+- 내 PC 실제 AI 실측은 `docs/slides.md`(한 쪽 24.2초 $0.064). 아직 못 본 것: 스테이징 계정으로 실제 AI 설명(로그인 필요).
