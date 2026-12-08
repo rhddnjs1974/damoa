@@ -12,6 +12,7 @@ export type NoteSource =
       importance?: 'high' | 'mid' | 'low'
       emphasis?: boolean
       key?: string
+      quote?: string // 근거 원문 앞부분(서버 QUOTE_CHARS 160자)
     }
   | { kind: 'external_ai'; at: string }
 

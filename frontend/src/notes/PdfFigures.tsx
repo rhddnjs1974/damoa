@@ -1,6 +1,9 @@
 // 노트 문단 옆 PDF 그림(12/8 통화: 강의안 그림을 관련 문단 옆에).
 // 문단 출처 가운데 PDF 파일만 본다. 브라우저에서 그 쪽을 그리면서 pdf.js가 기록한 그림 자리(recordImages)를 잘라 보인다.
-// 출처에 쪽이 있으면(필기 인식 결과) 그 쪽, 없으면(강의안 본문은 쪽 구분 없이 저장됨) 문단 글과 낱말 조각이 가장 많이 겹치는 쪽을 고른다.
+// 출처에 쪽이 있으면(필기 인식 결과) 그 쪽, 없으면(강의안 본문은 쪽 구분 없이 저장됨) 출처의 원문 앞부분(quote)과 낱말 조각이 가장 많이 겹치는 쪽을 고른다.
+// 12/8 밤: 처음에는 문단 글(AI가 쓴 한국어 요약)로 골랐는데, 영어 강의안은 겹치는 조각이 거의 없어 그림이 하나도 뜨지 않았다.
+// 원문 앞부분으로 고르면 실제 강의안(컴퓨터그래픽스 cg05 43개, 이산수학 06 21개 쪽의 앞 160자)에서 55개가 맞는 쪽, 9개는 고르지 않음, 틀린 쪽 0개였다.
+// 원문이 없거나 고르지 못하면 전처럼 문단 글로 한 번 더 찾는다.
 // 고른 쪽은 그림 밑에 '글이 가장 비슷한 쪽'이라고 밝힌다. 겹치는 정도가 낮거나 두 쪽이 비슷하면 고르지 않는다.
 // 서버에 저장하지 않고 AI도 쓰지 않는다. 문단이 화면에 들어올 때만 그리고, 같은 파일·쪽은 한 번만 그린다.
 // 쪽 전체를 덮는 그림(배경·스캔본)과 아주 작은 그림(로고·아이콘)은 뺀다. 그림이 없거나 못 읽으면 아무것도 보이지 않는다.
@@ -10,7 +13,7 @@ import { fileContentUrl } from '../api/client.ts'
 import type { NoteSource } from '../api/notes.ts'
 
 type Figure = { url: string; w: number; h: number }
-type Cited = { fileId: string; filename: string; page: number | null }
+type Cited = { fileId: string; filename: string; page: number | null; quote: string }
 type Shown = { fileId: string; filename: string; page: number; guessed: boolean; figs: Figure[] }
 
 const MAX_CITED = 2 // 문단 하나에서 그림을 찾아볼 출처 수(정한 값)
@@ -65,10 +68,10 @@ function trimDocs(): void {
   }
 }
 
-async function withDoc<T>(fileId: string, use: (doc: PDFDocumentProxy) => Promise<T>): Promise<T> {
+async function withDoc<T>(fileId: string, run: (doc: PDFDocumentProxy) => Promise<T>): Promise<T> {
   busy.set(fileId, (busy.get(fileId) ?? 0) + 1)
   try {
-    return await use(await openDoc(fileId))
+    return await run(await openDoc(fileId))
   } finally {
     const left = (busy.get(fileId) ?? 1) - 1
     if (left > 0) busy.set(fileId, left)
@@ -196,7 +199,7 @@ async function guessPage(fileId: string, text: string): Promise<number | null> {
 }
 
 async function figuresFor(c: Cited, text: string): Promise<Shown | null> {
-  const page = c.page ?? (await guessPage(c.fileId, text))
+  const page = c.page ?? (c.quote ? await guessPage(c.fileId, c.quote) : null) ?? (await guessPage(c.fileId, text))
   if (page === null) return null
   const figs = await pageFigures(c.fileId, page)
   return { fileId: c.fileId, filename: c.filename, page, guessed: c.page === null, figs }
@@ -208,10 +211,11 @@ function citedPages(sources: NoteSource[]): Cited[] {
   for (const s of sources) {
     if (s.kind === 'external_ai' || !/\.pdf$/i.test(s.filename)) continue
     const page = typeof s.page === 'number' ? s.page : null
-    const key = `${s.file_id}:${page}`
+    const quote = typeof s.quote === 'string' ? s.quote : ''
+    const key = `${s.file_id}:${page ?? quote.slice(0, 40)}`
     if (seen.has(key)) continue
     seen.add(key)
-    out.push({ fileId: s.file_id, filename: s.filename, page })
+    out.push({ fileId: s.file_id, filename: s.filename, page, quote })
     if (out.length >= MAX_CITED) break
   }
   return out
