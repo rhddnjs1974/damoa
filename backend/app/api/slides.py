@@ -55,7 +55,8 @@ class TermOut(BaseModel):
 
 class ExplanationOut(BaseModel):
     page: int
-    text: str
+    summary: str
+    text: str  # 마크다운(### 소제목, - 목록, **굵게**, `코드`)
     terms: list[TermOut]
 
 
@@ -63,14 +64,18 @@ class PageIn(BaseModel):
     page: int = Field(ge=1, le=2000)
     text: str = Field(max_length=20_000)
     hints: list[str] = Field(default_factory=list, max_length=10)
+    image: str | None = Field(default=None, max_length=900_000)  # 슬라이드 그림 JPEG(base64)
+    before: str = Field(default="", max_length=2_000)
+    after: str = Field(default="", max_length=2_000)
 
 
 class ExplainIn(BaseModel):
-    pages: list[PageIn] = Field(max_length=20)
+    pages: list[PageIn] = Field(max_length=5)
 
 
 def _ex(rows: list[SlideExplanation]) -> list[ExplanationOut]:
-    return [ExplanationOut(page=r.page, text=r.text, terms=[TermOut(**t) for t in (r.terms or [])]) for r in rows]
+    return [ExplanationOut(page=r.page, summary=r.summary or "", text=r.text, terms=[TermOut(**t) for t in (r.terms or [])])
+            for r in rows]
 
 
 def _deck(session: Session, user: User, file_id: uuid.UUID) -> tuple[File, Course]:
@@ -96,7 +101,7 @@ def course_slides(course_id: uuid.UUID, session: Session = Depends(get_session),
 def deck_explanations(file_id: uuid.UUID, session: Session = Depends(get_session),
                       user: User = Depends(get_current_user)) -> list[ExplanationOut]:
     file, _ = _deck(session, user, file_id)
-    return _ex(svc.explanations(session, file))
+    return _ex(svc.current(svc.explanations(session, file)))
 
 
 @router.post("/files/{file_id}/slides/explain", response_model=list[ExplanationOut])
@@ -106,7 +111,8 @@ def explain_slides(file_id: uuid.UUID, body: ExplainIn, session: Session = Depen
     file, course = _deck(session, user, file_id)
     if client is None:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail={"message": "AI 설명을 쓸 수 없는 서버입니다"})
-    pages = [svc.PageIn(page=p.page, text=p.text, hints=p.hints) for p in body.pages]
+    pages = [svc.PageIn(page=p.page, text=p.text, hints=p.hints, image=p.image, before=p.before, after=p.after)
+             for p in body.pages]
     try:
         rows = svc.explain(session, user, course, file, pages, client, _limits(session, user))
     except notes.NoteError as exc:

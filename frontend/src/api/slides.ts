@@ -17,7 +17,11 @@ export type Companion = {
 
 export type CourseSlides = { can_write: boolean; decks: Deck[]; companions: Companion[] }
 
-export type Explanation = { page: number; text: string; terms: { name: string; text: string }[] }
+// 12/9 판 2: summary는 한 줄 요약, text는 마크다운 설명(notes/SlideMd.tsx가 그림)
+export type Explanation = { page: number; summary: string; text: string; terms: { name: string; text: string }[] }
+
+// image는 화면이 그린 슬라이드 JPEG(base64, data: 앞머리 없이), before·after는 앞뒤 슬라이드 글
+export type PageToExplain = { page: number; text: string; hints: string[]; image?: string; before?: string; after?: string }
 
 export function getCourseSlides(courseId: string): Promise<CourseSlides> {
   return fetchJson(`/api/courses/${courseId}/slides`)
@@ -27,7 +31,7 @@ export function getExplanations(fileId: string): Promise<Explanation[]> {
   return fetchJson(`/api/files/${fileId}/slides`)
 }
 
-export function explainPages(fileId: string, pages: { page: number; text: string; hints: string[] }[]): Promise<Explanation[]> {
+export function explainPages(fileId: string, pages: PageToExplain[]): Promise<Explanation[]> {
   return fetchJson(`/api/files/${fileId}/slides/explain`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

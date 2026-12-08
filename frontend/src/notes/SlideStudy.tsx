@@ -1,19 +1,32 @@
 // 슬라이드별 보기(12/8 최재원 '이해 과목은 강의안 슬라이드가 그대로 한 장씩 뜨고, 그 밑에 필기 + 녹음 + AI 요약이 정리되어
 // 들어가면 평소 AI로 공부하던 형태와 같다. 한 슬라이드씩 오른쪽으로 넘기면서').
 // - 슬라이드: 강의안 PDF 쪽을 브라우저(pdf.js)에서 그린다. ←/→ 키, 양옆 화살표, 아래 막대로 넘긴다. 끝 쪽에서 넘기면 다음 강의안.
-// - AI 설명: 보는 쪽부터 앞으로 8쪽의 쪽 글을 서버에 보내 쓴다(한 번 쓴 쪽은 저장해 다시 쓰지 않음). 슬라이드 글에 있는 내용만.
+// - AI 설명(12/9 판 2, 최재원 'AI 설명이 너무 부실하다. 실제 클로드로 공부할 때처럼'): 보는 쪽의 슬라이드 그림(JPEG)·쪽 글·
+//   앞뒤 쪽 글·붙은 녹음을 보내 과외 선생님처럼 풀어 쓴 설명을 받는다. 보는 쪽 하나를 먼저 부르고, 다 쓰면 다음 두 쪽을 미리 쓴다.
+//   한 번 쓴 쪽은 서버에 저장해 다시 쓰지 않는다.
 // - 내 필기·녹음: 같은 주차의 필기·녹음 문단을 쪽 글과 낱말이 가장 많이 겹치는 쪽에 붙인다(비용 없음, 서버 저장 없음).
 //   어느 쪽인지 뚜렷하지 않은 것은 아래 '이 주차의 다른 필기·녹음'에 모은다.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
-import { explainPages, getExplanations, type Companion, type CourseSlides, type Deck, type Explanation } from '../api/slides.ts'
+import {
+  explainPages,
+  getExplanations,
+  type Companion,
+  type CourseSlides,
+  type Deck,
+  type Explanation,
+  type PageToExplain,
+} from '../api/slides.ts'
 import { withDoc } from './pdfdoc.ts'
+import SlideMd from './SlideMd.tsx'
 import './slides.css'
 
-const AHEAD = 8 // 한 번에 설명을 쓰는 쪽 수(서버 MAX_PAGES와 같음)
-const NEAR = 3 // 보는 쪽부터 이만큼 안에 설명이 빠져 있으면 새로 부른다
+const AHEAD = 2 // 보는 쪽 설명이 있으면 다음 이만큼을 미리 쓴다(서버 MAX_PAGES 3 안)
 const SEND_CHARS = 2500 // 쪽 글을 보내는 글자 수(서버 PAGE_CHARS와 같음)
+const CONTEXT_CHARS = 400 // 앞뒤 쪽 글을 보내는 글자 수(서버 CONTEXT_CHARS와 같음)
+const IMAGE_WIDTH = 1280 // AI에게 보내는 슬라이드 그림 너비(px)
+const IMAGE_BYTES = 580_000 // 서버 상한 600,000바이트 안. 넘으면 화질을 낮추고, 그래도 넘으면 그림 없이 보낸다
 const MATCH_MIN = 0.45 // 문단 낱말(강의안에 나오는 것) 무게 가운데 그 쪽에 있는 몫이 이보다 낮으면 붙이지 않는다(정한 값)
 const MATCH_GAP = 0.12 // 가장 비슷한 쪽과 그다음 쪽의 차이가 이보다 작으면 붙이지 않는다(정한 값)
 const MIN_TOKENS = 2
@@ -42,6 +55,30 @@ function pageTexts(fileId: string): Promise<string[]> {
   textCache.set(fileId, p)
   p.catch(() => textCache.delete(fileId))
   return p
+}
+
+// AI에게 보낼 슬라이드 그림: 흰 바탕 JPEG, base64(data: 앞머리 없이). 못 그리면 null(글만 보냄)
+function slideImage(fileId: string, page: number): Promise<string | null> {
+  return withDoc(fileId, async (doc) => {
+    const pg = await doc.getPage(page)
+    const base = pg.getViewport({ scale: 1 })
+    const viewport = pg.getViewport({ scale: Math.min(3, IMAGE_WIDTH / base.width) })
+    const c = document.createElement('canvas')
+    c.width = Math.floor(viewport.width)
+    c.height = Math.floor(viewport.height)
+    const ctx = c.getContext('2d')
+    if (!ctx) return null
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, c.width, c.height)
+    await pg.render({ canvas: c, viewport }).promise
+    pg.cleanup()
+    for (const q of [0.82, 0.65, 0.5]) {
+      const url = c.toDataURL('image/jpeg', q)
+      const b64 = url.slice(url.indexOf(',') + 1)
+      if ((b64.length * 3) / 4 <= IMAGE_BYTES) return b64
+    }
+    return null
+  }).catch(() => null)
 }
 
 type Placed = { byPage: Map<number, Companion[]>; rest: Companion[] }
@@ -250,38 +287,51 @@ export default function SlideStudy({
   const notes = here.filter((c) => c.kind === 'note')
   const heard = [...here.filter((c) => c.kind === 'highlight'), ...here.filter((c) => c.kind === 'transcript')]
 
-  // AI 설명
+  // AI 설명: 보는 쪽이 없으면 그 쪽 하나만 먼저, 있으면 다음 두 쪽을 미리(다른 요청이 없을 때만)
   const exQ = useQuery({ queryKey: ['slide-ex', deck.file_id], queryFn: () => getExplanations(deck.file_id) })
   const exMap = useMemo(() => new Map<number, Explanation>((exQ.data ?? []).map((e) => [e.page, e])), [exQ.data])
   const asked = useRef(new Set<string>())
-  const [writing, setWriting] = useState(false)
+  const [busy, setBusy] = useState(0) // 가고 있는 요청 수
   const [exError, setExError] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
   useEffect(() => {
-    if (!data.can_write || !pageList || !exQ.data || num === 0 || writing || exError) return
-    const want: number[] = []
-    for (let p = page; p <= Math.min(num, page + AHEAD - 1); p++)
-      if (!exMap.has(p) && !asked.current.has(`${deck.file_id}:${p}`)) want.push(p)
-    if (!want.some((p) => p <= page + NEAR)) return
+    if (!data.can_write || !pageList || !exQ.data || num === 0 || exError) return
     const id = deck.file_id
+    const list = pageList
+    const missing = (p: number) => p >= 1 && p <= num && !exMap.has(p) && !asked.current.has(`${id}:${p}`)
+    let want: number[]
+    if (missing(page)) want = [page]
+    else if (busy > 0) return
+    else want = Array.from({ length: AHEAD }, (_, i) => page + 1 + i).filter(missing)
+    if (want.length === 0) return
     want.forEach((p) => asked.current.add(`${id}:${p}`))
-    setWriting(true)
-    explainPages(
-      id,
-      want.map((p) => ({
+    setBusy((n) => n + 1)
+    const build = (p: number): Promise<PageToExplain> =>
+      slideImage(id, p).then((image) => ({
         page: p,
-        text: (pageList[p - 1] ?? '').slice(0, SEND_CHARS),
+        text: (list[p - 1] ?? '').slice(0, SEND_CHARS),
         hints: (placed?.byPage.get(p) ?? []).filter((c) => c.kind !== 'note').slice(0, 3).map((c) => c.text.slice(0, 300)),
-      })),
-    )
-      .then((rows) => queryClient.setQueryData(['slide-ex', id], rows))
+        before: (list[p - 2] ?? '').slice(0, CONTEXT_CHARS),
+        after: (list[p] ?? '').slice(0, CONTEXT_CHARS),
+        ...(image ? { image } : {}),
+      }))
+    Promise.all(want.map(build))
+      .then((pages) => explainPages(id, pages))
+      .then((rows) =>
+        // 응답 순서가 뒤바뀌어도 먼저 받은 쪽이 지워지지 않게 합친다
+        queryClient.setQueryData<Explanation[]>(['slide-ex', id], (old) => {
+          const byPage = new Map((old ?? []).map((e) => [e.page, e]))
+          for (const r of rows) byPage.set(r.page, r)
+          return [...byPage.values()].sort((a, b) => a.page - b.page)
+        }),
+      )
       .catch((err: unknown) => {
         want.forEach((p) => asked.current.delete(`${id}:${p}`))
         setExError(err instanceof Error ? err.message : String(err))
       })
-      .finally(() => setWriting(false))
+      .finally(() => setBusy((n) => n - 1))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deck.file_id, page, num, pageList, exQ.data, data.can_write, writing, exError, retry])
+  }, [deck.file_id, page, num, pageList, exQ.data, data.can_write, busy, exError, retry])
   const ex = exMap.get(page)
 
   return (
@@ -338,24 +388,28 @@ export default function SlideStudy({
       </div>
 
       <div className="ss-panels">
-        <Card title="AI 설명" sub="이 슬라이드 글로만 썼습니다">
+        <Card title="AI 설명" sub="슬라이드 그림·글과 녹음을 보고 Claude가 썼습니다">
           {ex ? (
             ex.text ? (
               <>
-                <p className="ss-ex">{ex.text}</p>
+                {ex.summary && <p className="ss-summary">{ex.summary}</p>}
+                <SlideMd text={ex.text} />
                 {ex.terms.length > 0 && (
-                  <dl className="ss-terms">
-                    {ex.terms.map((t) => (
-                      <div key={t.name}>
-                        <dt>{t.name}</dt>
-                        <dd>{t.text}</dd>
-                      </div>
-                    ))}
-                  </dl>
+                  <div className="ss-terms">
+                    <h4>핵심 용어</h4>
+                    <dl>
+                      {ex.terms.map((t) => (
+                        <div key={t.name}>
+                          <dt>{t.name}</dt>
+                          <dd>{t.text}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
                 )}
               </>
             ) : (
-              <p className="ss-empty">글이 거의 없는 슬라이드(그림·표 위주)라 설명을 쓰지 않았습니다.</p>
+              <p className="ss-empty">글도 그림도 거의 없는 슬라이드라 설명을 쓰지 않았습니다.</p>
             )
           ) : !data.can_write ? (
             <p className="ss-empty">지금은 AI 설명을 쓸 수 없습니다.</p>
@@ -378,7 +432,9 @@ export default function SlideStudy({
               <span />
               <span />
               <span />
-              <p className="ss-empty">AI가 이 슬라이드를 설명하는 중입니다</p>
+              <span />
+              <span />
+              <p className="ss-empty">AI가 이 슬라이드를 풀어 설명하는 중입니다. 길게 쓰느라 조금 걸립니다</p>
             </div>
           )}
         </Card>

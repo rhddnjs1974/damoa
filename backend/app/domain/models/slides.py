@@ -20,6 +20,9 @@ class SlideExplanation(IdMixin, CreatedAtMixin, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id", ondelete="CASCADE"), index=True)
     file_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("files.id", ondelete="CASCADE"))
     page: Mapped[int] = mapped_column(sa.Integer)  # 1부터
-    text: Mapped[str] = mapped_column(sa.Text)  # 설명(글이 없는 쪽은 빈 글)
+    text: Mapped[str] = mapped_column(sa.Text)  # 설명(마크다운, 글도 그림도 없는 쪽은 빈 글)
     terms: Mapped[list[dict[str, str]]] = mapped_column(sa.JSON, default=list)  # 이 쪽 핵심 용어 [{name, text}]
     model: Mapped[str | None] = mapped_column(sa.String(64))
+    # 12/9 판 2: 한 줄 요약과 설명 방식 판(옛 판은 다시 씀, services/slides.py VERSION)
+    summary: Mapped[str] = mapped_column(sa.Text, default="", server_default="")
+    version: Mapped[int] = mapped_column(sa.Integer, default=1, server_default="1")

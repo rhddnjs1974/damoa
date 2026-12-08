@@ -167,7 +167,8 @@ class ScriptedFakeLlmClient:
             import re
 
             reply = {"pages": [
-                {"page": int(n), "text": f"(시험용 예시) {n}쪽은 '{' '.join(body.split())[:90]}' 내용을 다룹니다.",
+                {"page": int(n), "summary": f"(시험용 예시) {n}쪽 한 줄 요약",
+                 "text": f"(시험용 예시) {n}쪽은 '{' '.join(body.split())[:90]}' 내용을 다룹니다.\n\n### 시험 포인트\n- **예시** 항목 `code`",
                  "terms": [{"name": w, "text": "(시험용 예시) 이 슬라이드의 용어"} for w in re.findall(r"[A-Za-z]{6,}", body)[:2]]}
                 for n, body in re.findall(r"\[(\d+)쪽\]\n(.*?)(?=\n\[\d+쪽\]|\Z)", prompt, re.S)
             ]}
