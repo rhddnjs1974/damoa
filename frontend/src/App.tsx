@@ -24,6 +24,7 @@ import VerifyNav from './components/VerifyNav.tsx'
 import { CollectionNav } from './components/Collections.tsx' // 11/29 사이드바 '모음' 묶음
 import DraftsNav from './drafts/DraftsNav.tsx' // 11/21 8번 묶음 회의 시안(팀원만)
 import DraftsPage from './drafts/DraftsPage.tsx'
+import { useTeamMenu } from './drafts/drafts.ts'
 import Brand from './drafts/Brand.tsx' // 왼쪽 위 로고(로고 시안을 고르면 바뀜)
 import { loadSaved } from './local/folder.ts'
 import { resetAnalytics, track } from './analytics.ts'
@@ -181,6 +182,7 @@ function Sidebar({
   // 정리할 유사 파일 쌍 수(메뉴 옆 숫자). 열 때마다 서버가 새로 올린 파일도 훑으므로 너무 자주 묻지 않는다
   const similar = useQuery({ queryKey: ['similar'], queryFn: getSimilar, staleTime: 60_000 })
   const similarCount = similar.data?.pairs.length ?? 0
+  const teamMenu = useTeamMenu() // 12/8: 관리 메뉴(지표)도 설정에서 팀 메뉴를 켰을 때만
   // 11/28: 프로젝트 과목 화면도 주소가 /courses/...라 '학기 타임라인'이 선택된 것처럼 보였다. 프로젝트면 켜지 않는다
   const location = useLocation()
   const projectList = useQuery({ queryKey: ['projects'], queryFn: getProjects, staleTime: 60_000 })
@@ -227,7 +229,7 @@ function Sidebar({
             <span className="nav-label">{item.label}</span>
           </NavLink>
         ))}
-      {me.is_admin && (
+      {me.is_admin && teamMenu && (
         <>
           <div className="nav-group">관리</div>
           <NavLink to="/metrics" className="nav-link">

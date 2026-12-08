@@ -3,10 +3,12 @@ import { useQuery } from '@tanstack/react-query'
 import { NavLink } from 'react-router-dom'
 import { getVerificationAccess } from '../api/verification.ts'
 import Icon from './Icon.tsx'
+import { useTeamMenu } from '../drafts/drafts.ts'
 
 function VerifyNav() {
   const access = useQuery({ queryKey: ['verification', 'access'], queryFn: getVerificationAccess, staleTime: 5 * 60_000 })
-  if (!access.data?.allowed) return null
+  const menu = useTeamMenu() // 12/8: 설정에서 팀 메뉴를 켰을 때만
+  if (!menu || !access.data?.allowed) return null
   return (
     <>
       <div className="nav-group">팀 검증</div>

@@ -103,7 +103,8 @@ export const DRAFTS: DraftDef[] = [
 // ---- 저장(이 브라우저만) ----
 
 const STORE_KEY = 'damoa.drafts.v1'
-type Stored = { on: boolean; picks: Partial<Record<DraftKey, string>> }
+// menu(12/8 박해용 '사용자 입장에서 보이는 내용으로만'): 팀 메뉴(회의 시안·검증·지표)와 시안을 보일지. 기본은 꺼짐이라 팀원도 사용자 화면을 본다
+type Stored = { on: boolean; menu: boolean; picks: Partial<Record<DraftKey, string>> }
 let current: Stored = read()
 const listeners = new Set<() => void>()
 
@@ -111,9 +112,13 @@ function read(): Stored {
   try {
     const raw = window.localStorage.getItem(STORE_KEY)
     const parsed = raw ? (JSON.parse(raw) as Partial<Stored>) : null
-    return { on: Boolean(parsed?.on), picks: parsed?.picks && typeof parsed.picks === 'object' ? parsed.picks : {} }
+    return {
+      on: Boolean(parsed?.on),
+      menu: parsed?.menu === true,
+      picks: parsed?.picks && typeof parsed.picks === 'object' ? parsed.picks : {},
+    }
   } catch {
-    return { on: false, picks: {} }
+    return { on: false, menu: false, picks: {} }
   }
 }
 
@@ -136,6 +141,10 @@ export function setDraftsOn(on: boolean): void {
   write({ ...current, on })
 }
 
+export function setTeamMenu(menu: boolean): void {
+  write({ ...current, menu })
+}
+
 export function pickDraft(key: DraftKey, value: string): void {
   write({ ...current, picks: { ...current.picks, [key]: value } })
 }
@@ -152,17 +161,31 @@ export function useIsTeam(): boolean {
   return me.data ? meCohort(me.data) === 'team' : false
 }
 
+// 팀원이거나 관리자(ADMIN_EMAILS)면 설정에서 팀 메뉴를 켤 수 있다
+export function useCanTeamMenu(): boolean {
+  const me = useQuery({ queryKey: ['me'], queryFn: getMe, retry: false, staleTime: Infinity })
+  const team = useIsTeam()
+  return team || me.data?.is_admin === true
+}
+
+// 팀 메뉴를 보일지: 켤 수 있는 사람이 설정에서 켰을 때만
+export function useTeamMenu(): boolean {
+  const stored = useStored()
+  return useCanTeamMenu() && stored.menu
+}
+
 export function useDraftsOn(): boolean {
   const stored = useStored()
   const team = useIsTeam()
-  return team && stored.on
+  const menu = useTeamMenu()
+  return team && menu && stored.on
 }
 
-// 이 화면에서 고른 시안 값. 시안 보기가 꺼져 있거나 팀원이 아니면 늘 'now'(지금 화면)
+// 이 화면에서 고른 시안 값. 시안 보기·팀 메뉴가 꺼져 있거나 팀원이 아니면 늘 'now'(지금 화면)
 export function useDraft(key: DraftKey): string {
   const stored = useStored()
-  const team = useIsTeam()
-  if (!team || !stored.on) return 'now'
+  const on = useDraftsOn()
+  if (!on) return 'now'
   const value = stored.picks[key] ?? 'now'
   const def = DRAFTS.find((d) => d.key === key)
   return def?.options.some((o) => o.value === value) ? value : 'now'

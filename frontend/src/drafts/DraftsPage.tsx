@@ -2,7 +2,7 @@
 // 로고 시안은 이 화면에서 세 안을 나란히 본다(LogoDrafts, 다른 파일).
 import { Link } from 'react-router-dom'
 import { useAiTools } from '../ai/enabled.ts'
-import { DRAFTS, pickDraft, setDraftsOn, useDraftsOn, useIsTeam, useDraft, type DraftDef } from './drafts.ts'
+import { DRAFTS, pickDraft, setDraftsOn, useDraftsOn, useIsTeam, useDraft, useTeamMenu, type DraftDef } from './drafts.ts'
 import LogoDrafts from './LogoDrafts.tsx'
 
 function DraftRow({ def }: { def: DraftDef }) {
@@ -42,9 +42,11 @@ function DraftRow({ def }: { def: DraftDef }) {
 
 function DraftsPage() {
   const team = useIsTeam()
+  const menu = useTeamMenu()
   const on = useDraftsOn()
   const ai = useAiTools() // AI 학습 도구를 끄면(11/26 기본) 도구 결과 보기 시안을 빼고 보인다
   if (!team) return <p className="muted">회의 시안은 팀원만 볼 수 있습니다.</p>
+  if (!menu) return <p className="muted">설정에서 '팀 메뉴 보기'를 켜면 회의 시안을 볼 수 있습니다.</p>
   return (
     <div className="page drafts-page">
       <h1>회의 시안</h1>
