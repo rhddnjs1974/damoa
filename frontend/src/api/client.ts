@@ -785,7 +785,28 @@ export function blobPath(userId: string, name: string): string {
   return `u/${userId}/${id}/${name}`
 }
 
-async function putBlob(pathname: string, file: File, multipart: boolean): Promise<{ pathname: string }> {
+// 12/8 파일럿 '올리는 중 0/n에서 멈춤': 저장소로 보내는 요청 하나가 응답 없이 멈추면 화면이 끝없이 기다렸다
+// (운영 기록: 업로드 허가 7개를 받은 뒤 등록 요청이 오지 않음). 진행이 STALL_MS 동안 없으면 끊고 다시 누르게 안내한다
+const STALL_MS = 60_000 // 정한 값. 느린 와이파이에서도 1분 동안 한 바이트도 안 가면 멈춘 것으로 본다
+
+export type BlobProgress = (p: { index: number; name: string; fraction: number }) => void
+
+async function putBlob(
+  pathname: string,
+  file: File,
+  multipart: boolean,
+  onProgress?: (fraction: number) => void,
+): Promise<{ pathname: string }> {
+  const abort = new AbortController()
+  let stalled = false
+  let timer = 0
+  const watch = () => {
+    window.clearTimeout(timer)
+    timer = window.setTimeout(() => {
+      stalled = true
+      abort.abort()
+    }, STALL_MS)
+  }
   try {
     const { put } = await import('@vercel/blob/client')
     // 업로드 토큰은 라이브러리의 upload() 대신 여기서 직접 받는다(11/20 재검토 5번). upload()는 토큰 요청이
@@ -801,13 +822,26 @@ async function putBlob(pathname: string, file: File, multipart: boolean): Promis
       }),
     )
     // 토큰을 넣은 put()은 upload()와 같은 함수(createPutMethod)이고 토큰을 얻는 단계만 없다
+    watch()
     return await put(pathname, file, {
       access: 'private',
       token: clientToken,
       multipart,
       contentType: file.type || undefined,
+      abortSignal: abort.signal,
+      onUploadProgress: (e) => {
+        watch()
+        onProgress?.(e.total > 0 ? e.loaded / e.total : 0)
+      },
     })
   } catch (error) {
+    if (stalled)
+      throw new ApiError(
+        0,
+        `'${file.name}'을(를) 올리는 중 1분 동안 진행이 없어 멈췄습니다. 인터넷 연결을 확인하고 다시 눌러 주세요. 다 올라간 파일은 다시 올리지 않습니다`,
+        '/api/blob-upload',
+        { cause: error },
+      )
     // 토큰 단계의 서버 거절과 연결 실패는 fetchJson이 이미 한국어 ApiError로 바꿔 두었으므로 그대로 올린다
     if (isAbort(error) || error instanceof ApiError) throw error
     // 라이브러리는 연결 문제를 fetch의 TypeError 그대로 던진다(onLine은 와이파이가 흔들려도 true로 남는 일이 많음)
@@ -825,6 +859,8 @@ async function putBlob(pathname: string, file: File, multipart: boolean): Promis
         ? OFFLINE_MESSAGE
         : `'${file.name}'을(를) 파일 저장소에 올리지 못했습니다. 잠시 뒤에 다시 시도해 주세요`
     throw new ApiError(0, message, '/api/blob-upload', { cause: error })
+  } finally {
+    window.clearTimeout(timer)
   }
 }
 
@@ -842,15 +878,20 @@ export async function uploadViaBlob(
   files: { file: File; path: string; placement?: Placement }[],
   userId: string,
   target?: string | UploadTarget,
+  onProgress?: BlobProgress, // 파일마다 저장소로 보낸 비율(묶음 안 순번). 등록 전에도 화면 숫자가 움직이게(12/8)
 ): Promise<{ results: UploadResult[] }> {
   await checkStorageRoom(files.map(({ file }) => file.size)) // 1인 저장 상한(11/19 결정 11)
   // 묶음(최대 30개)을 다 올린 뒤에 한 번에 등록한다. 도중에 한 파일이 실패하면(토큰 429·413, 연결 끊김) 그 오류를
   // 그대로 올리고 등록은 부르지 않는다. 이 묶음에서 앞서 올라간 실물은 등록되지 않은 채 남지만 용량에 잡히지 않고,
   // 서버의 고아 실물 정리(sweep_orphan_blobs)가 지운다(11/20 재검토 5번)
   const items = []
-  for (const { file, path, placement } of files) {
+  for (const [index, { file, path, placement }] of files.entries()) {
     const safe = file.name.replace(/[^\w.\-가-힣]/g, '_').slice(-120) || 'file'
-    const blob = await putBlob(blobPath(userId, safe), file, file.size > 8 * 1024 * 1024)
+    onProgress?.({ index, name: file.name, fraction: 0 })
+    const blob = await putBlob(blobPath(userId, safe), file, file.size > 8 * 1024 * 1024, (fraction) =>
+      onProgress?.({ index, name: file.name, fraction }),
+    )
+    onProgress?.({ index, name: file.name, fraction: 1 })
     items.push({
       pathname: blob.pathname,
       filename: file.name,

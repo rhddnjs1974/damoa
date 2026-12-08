@@ -60,7 +60,8 @@ type Phase =
   | { step: 'preparing'; done: number; total: number }
   | { step: 'asking'; done: number; total: number }
   | { step: 'review' }
-  | { step: 'uploading'; done: number; total: number }
+  // current: 지금 저장소로 보내는 파일과 비율(12/8 파일럿 '0/n에서 멈춤': 묶음이 끝나야 숫자가 움직이던 것)
+  | { step: 'uploading'; done: number; total: number; current?: string; pct?: number; registering?: boolean }
 
 class Cancelled extends Error {}
 
@@ -423,8 +424,23 @@ function LocalFolderPage({ me }: { me: Me }) {
     setPhase({ step: 'uploading', done: 0, total: items.length })
     try {
       for (const part of chunks(items, blobMode ? cfg.max_request_bytes : Infinity)) {
-        if (blobMode) await uploadViaBlob(part, me.id)
-        else await uploadFiles(part)
+        const before = done
+        if (blobMode) {
+          await uploadViaBlob(part, me.id, undefined, ({ index, name, fraction }) => {
+            const sent = index + (fraction >= 1 ? 1 : 0)
+            setPhase({
+              step: 'uploading',
+              done: before + sent,
+              total: items.length,
+              current: sent < part.length ? name : undefined,
+              pct: Math.round(fraction * 100),
+              registering: sent >= part.length,
+            })
+          })
+        } else {
+          setPhase({ step: 'uploading', done, total: items.length, current: part[0]?.file.name, registering: true })
+          await uploadFiles(part)
+        }
         const paths = new Set(part.map((p) => p.path))
         setRows((rs) => rs.map((r) => (paths.has(r.path) ? { ...r, done: true, checked: false } : r)))
         done += part.length
@@ -624,6 +640,15 @@ function LocalFolderPage({ me }: { me: Me }) {
             <button type="button" className="primary" disabled={busy || chosen.length === 0 || badWeek.length > 0} onClick={() => void apply()}>
               {phase.step === 'uploading' ? `올리는 중… ${phase.done}/${phase.total}개` : `선택한 ${chosen.length}개 올리기`}
             </button>
+            {phase.step === 'uploading' && (
+              <span className="muted" aria-live="polite">
+                {phase.registering
+                  ? '올린 파일을 과목에 넣는 중입니다'
+                  : phase.current
+                    ? `${phase.current} ${phase.pct ?? 0}%`
+                    : '준비하는 중'}
+              </span>
+            )}
             {badWeek.length > 0 && <span className="status status-error">주차를 고칠 파일이 {badWeek.length}개 있습니다.</span>}
             {uploaded !== null && (
               <span className="status">

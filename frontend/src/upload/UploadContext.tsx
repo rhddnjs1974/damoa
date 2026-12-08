@@ -116,7 +116,13 @@ export function UploadProvider({ children, userId }: { children: ReactNode; user
       let done = 0
       try {
         for (const part of parts) {
-          const data = blobMode ? await uploadViaBlob(part, userId, target) : await uploadFiles(part, target)
+          const before = done
+          // 12/8 파일 하나를 저장소로 보낼 때마다 숫자를 올린다(전에는 묶음이 다 끝나야 움직여 0/n에서 멈춘 것처럼 보였다)
+          const data = blobMode
+            ? await uploadViaBlob(part, userId, target, ({ index, fraction }) =>
+                setProgress({ done: before + index + (fraction >= 1 ? 1 : 0), total: files.length }),
+              )
+            : await uploadFiles(part, target)
           const got = data.results.map((result, i) => ({ result, path: part[i]?.path ?? '', job }))
           setBatches((prev) => [got, ...prev])
           done += part.length
