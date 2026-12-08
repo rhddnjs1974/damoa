@@ -1,7 +1,8 @@
 """eClass 강의 자료(강의안) 직접 가져오기. 12/6 최재원 결정(학교 라이선스 확인, docs/eclass-materials.md).
 
 - 받는 것: 과목 주차 항목의 외부 도구(LearningX) 안에 있는 PDF와 파일(PPT·한글 등). 영상은 받지 않는다(저장 한도).
-- 언제: 동기화가 끝난 뒤 이번 학기 과목(app/api/sync.py), 과목 화면의 'eClass 강의안 가져오기'(지난 학기 과목도).
+- 언제: 동기화가 끝난 뒤 이번 학기 과목(app/api/sync.py, 아직 받은 것이 적은 과목부터), 과목 화면을 열 때 저절로(지난 학기
+  과목도, 12/8 최재원 '강의안을 왜 아직도 올리는 형태인가'). 사용자가 강의안을 직접 올리거나 붙이는 길은 없다.
 - 저장: files 행 하나(origin LMS_MATERIAL, source = 연동 종류, external_id "lx:<원본 번호>"). 과목·학기·주차(eClass 주차)와
   그 주차 항목(module_item_id)을 붙인다. 실물은 내가 올린 파일과 같은 곳(배포 서버 Blob, 내 PC 저장 폴더)에 두고 1인 저장
   상한에 든다. 본문을 뽑아 분류·검색·통합 노트가 쓴다.
@@ -24,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import sqlalchemy as sa
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.domain.models import (
@@ -104,6 +106,19 @@ def has_lecture_tools(session: Session, course: Course) -> bool:
     return bool(lecture_tools(session, course))
 
 
+def fewest_first(session: Session, user: User, courses: list[Course]) -> list[Course]:
+    """받은 강의 자료가 적은 과목부터(같으면 이름순). 한 번에 받는 수에 상한이 있어, 이름 앞쪽 과목만 받고 뒤쪽 과목은
+    늘 비어 있던 일을 막는다(12/8 컴퓨터그래픽스 과목에 강의 자료가 하나도 없어 노트도 시작되지 않음)."""
+    if not courses:
+        return []
+    counts: dict[uuid.UUID | None, int] = {cid: int(n) for cid, n in session.execute(
+        sa.select(File.course_id, sa.func.count()).where(File.user_id == user.id, File.origin == FileOrigin.LMS_MATERIAL,
+                                                         File.course_id.in_([c.id for c in courses]))
+        .group_by(File.course_id)
+    ).all()}
+    return sorted(courses, key=lambda c: (counts.get(c.id, 0), c.name or ""))
+
+
 def _known_keys(session: Session, user: User) -> set[str]:
     have = set(session.scalars(
         sa.select(File.external_id).where(File.user_id == user.id, File.origin == FileOrigin.LMS_MATERIAL,
@@ -174,6 +189,10 @@ def import_materials(
             tools = lecture_tools(session, course)
             if not tools or not course.external_id:
                 continue
+            if report.courses > 0 and time.monotonic() > deadline:
+                # 한 과목 이상 본 뒤 시간이 다 되면 남은 과목은 목록도 받지 않는다(다음 동기화나 과목 화면에서 이어 받음)
+                report.remaining += 1
+                continue
             first = tools[0]
             try:
                 if lx is None:
@@ -209,7 +228,15 @@ def import_materials(
                     continue
                 if _import_one(session, user, course, source, lx, m, by_item.get(m.item_id), storage_dir, upload,
                                storage_limit, known, report):
-                    session.commit()
+                    try:
+                        session.commit()
+                    except IntegrityError:
+                        # 동기화와 과목 화면이 같은 자료를 함께 받은 경우. 먼저 넣은 쪽을 두고 이 행은 버린다
+                        session.rollback()
+                        known.add(key_of(m.content_id or ""))
+                        if report.file_ids:
+                            report.file_ids.pop()
+                            report.imported -= 1
     finally:
         if lx is not None:
             lx.close()

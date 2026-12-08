@@ -251,6 +251,27 @@ def test_cap_leaves_the_rest_for_next_time(session: Session, user: User, tmp_pat
     assert len(materials_of(session, user)) == 5
 
 
+def test_courses_with_fewest_materials_come_first(session: Session, user: User, tmp_path: Path) -> None:
+    # 12/8 이름 앞쪽 과목만 받고 뒤쪽 과목(컴퓨터그래픽스)은 늘 비어 있던 일: 받은 것이 적은 과목부터 받는다
+    full = make_course(session, user, external_id="1", name="가 과목")
+    empty = make_course(session, user, external_id="2", name="하 과목")
+    run(session, user, LxAdapter([FakeLx({"1": [mat("a1", name="a1.pdf")]}, {"a1": b"a1"})]), [full], tmp_path)
+    assert [c.name for c in lm.fewest_first(session, user, [full, empty])] == ["하 과목", "가 과목"]
+    assert lm.fewest_first(session, user, []) == []
+
+
+def test_after_time_is_up_later_courses_are_not_listed(session: Session, user: User, tmp_path: Path,
+                                                       monkeypatch: pytest.MonkeyPatch) -> None:
+    first = make_course(session, user, external_id="1", name="가 과목")
+    second = make_course(session, user, external_id="2", name="나 과목")
+    lx = FakeLx({"1": [mat("a1", name="a1.pdf")], "2": [mat("b1", name="b1.pdf")]}, {"a1": b"a1", "b1": b"b1"})
+    clock = iter([0.0, 0.0, 100.0, 100.0, 100.0])
+    monkeypatch.setattr(lm.time, "monotonic", lambda: next(clock, 100.0))
+    report = run(session, user, LxAdapter([lx]), [first, second], tmp_path, seconds=10.0)
+    assert (report.courses, report.imported, report.remaining) == (1, 1, 1)
+    assert [f.external_id for f in materials_of(session, user)] == ["lx:a1"]
+
+
 def test_time_budget_zero_imports_nothing_but_counts_remaining(session: Session, user: User, tmp_path: Path) -> None:
     course = make_course(session, user)
     lx = FakeLx({"1": [mat("c1"), mat("c2")]}, {"c1": b"1", "c2": b"2"})

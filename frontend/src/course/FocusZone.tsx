@@ -76,7 +76,7 @@ export default function FocusZone({ courseId, week }: { courseId: string; week: 
       )}
       {empty && (
         <p className="muted zone-empty">
-          이 주차에는 아직 없습니다. 강의 녹음을 놓으면 교수님이 강조한 곳을, 강의 자료와 필기를 함께 넣으면 두 곳에 함께 나온 개념을, 손글씨 필기 사진을 놓으면
+          이 주차에는 아직 없습니다. 강의 녹음을 놓으면 교수님이 강조한 곳을, 필기를 더하면 eClass 강의 자료와 함께 나온 개념을, 손글씨 필기 사진을 놓으면
           형광펜·별표 같은 강조를 여기에 모읍니다.
         </p>
       )}

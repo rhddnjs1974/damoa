@@ -186,7 +186,7 @@ test('?week=가 없거나 비었으면 이번 주를 연다(0주차가 있는 �
   }
 })
 
-test('강의안 항목 카드에 놓으면 항목만 받아 강의안으로 붙이고, 놓은 뒤 바깥 열 강조가 남지 않는다', async ({ page }) => {
+test('강의안 항목 카드에 놓으면 항목만 받아 내 필기로 붙이고(12/8부터 강의안은 eClass에서만), 놓은 뒤 바깥 열 강조가 남지 않는다', async ({ page }) => {
   await signIn(page)
   const c = await pickCourse(page)
   test.skip(!c?.itemTitle, '시험 계정에 eClass 항목이 있는 과목이 없음')
@@ -203,7 +203,7 @@ test('강의안 항목 카드에 놓으면 항목만 받아 강의안으로 붙�
   await col.dispatchEvent('dragover', { dataTransfer: dt })
   await expect(col).toHaveClass(/drop-on/)
   await item.dispatchEvent('dragover', { dataTransfer: dt })
-  await expect(page.locator('.drop-overlay')).toContainText(`'${c!.itemTitle}'의 강의안으로 붙입니다`)
+  await expect(page.locator('.drop-overlay')).toContainText(`'${c!.itemTitle}'의 내 필기로 붙입니다`)
   const uploaded = waitUpload(page)
   await item.dispatchEvent('drop', { dataTransfer: dt })
   await expect(col).not.toHaveClass(/drop-on/)
@@ -211,7 +211,7 @@ test('강의안 항목 카드에 놓으면 항목만 받아 강의안으로 붙�
   await uploaded
   const attached = item.getByRole('list', { name: `${c!.itemTitle}에 붙인 파일` })
   await expect(attached).toContainText(name)
-  await expect(attached.locator('li').filter({ hasText: name })).toContainText('강의안')
+  await expect(attached.locator('li').filter({ hasText: name })).toContainText('내 필기')
 })
 
 test('이번에 올린 파일을 다른 주차 항목에 붙이면 판단 창에서도 판단한 파일로 넘어간다', async ({ page }) => {

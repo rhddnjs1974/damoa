@@ -65,7 +65,7 @@ import { groupSimilar } from '../course/similarGroups.ts'
 import '../course/Zones.css'
 import CourseNotes from '../notes/CourseNotes.tsx' // 12/4 통합 노트(프로젝트 과목 노트 탭)
 import ExamPrep from '../notes/ExamPrep.tsx' // 12/7 과목 첫 화면 '시험 대비'·'주차별 보기'(12/4 김민성 시안)
-import LectureImportBar from '../course/LectureImportBar.tsx' // 12/6 eClass 강의 자료 가져오기
+import LectureImportBar from '../course/LectureImportBar.tsx' // 12/6 eClass 강의 자료 가져오기(12/8부터 열 때 저절로)
 
 const STATE_LABEL: Record<string, string> = {
   SUBMITTED: '제출 완료',
@@ -553,8 +553,8 @@ function Attendance({ item }: { item: CourseItem }) {
   )
 }
 
-// eClass 강의안 항목 한 줄(11/19, 팀원 피드백 6-3). 12/2 '종류 세 구역': 항목 줄은 '강의 자료' 구역에 있고, 항목 줄에 파일을 놓으면
-// 그 항목의 강의안 원본으로 붙는다(eClass에서 내려받아 올린 교수님 강의안). 내 필기는 '내 필기 붙이기'로 붙이고, 그 필기는
+// eClass 강의안 항목 한 줄(11/19, 팀원 피드백 6-3). 강의안 원본은 eClass에서 저절로 받아 이 항목 아래 붙는다(12/8부터 사용자가
+// 강의안을 붙이거나 강의안으로 놓는 길은 없다). 항목 줄에 파일을 놓거나 '내 필기 붙이기'로 고르면 내 필기로 붙고, 그 필기는
 // '과제물과 필기물' 구역에 항목 이름과 함께 보인다(mode='lecture'). 주차 없는 섹션은 한 곳에 모두 보인다(mode='all')
 function ItemRow({
   c,
@@ -574,8 +574,8 @@ function ItemRow({
   const queryClient = useQueryClient()
   const { record } = useUpload()
   const ai = useAiTools()
-  // 고르기 칸: 내 필기 붙이기 / 강의안 붙이기
-  const [open, setOpen] = useState<'note' | 'lecture' | null>(null)
+  // 고르기 칸: 내 필기 붙이기. 12/8 최재원: 강의안은 eClass에서 저절로 받으므로 '강의안 붙이기'와 강의안으로 놓기를 없앤다
+  const [open, setOpen] = useState<'note' | null>(null)
   const itemId = item.id
   const refresh = () => {
     refreshAfterDecision(queryClient)
@@ -610,11 +610,11 @@ function ItemRow({
         }),
       ),
   })
-  // 12/2: 항목 줄에 놓으면 그 항목의 강의안 원본으로 붙는다(전에는 내 필기)
-  const { over, zone } = useDropZone(targetFor(true), `놓으면 '${item.title}'의 강의안으로 붙입니다`)
+  // 항목 줄에 놓으면 그 항목의 내 필기로 붙는다(12/2~12/8에는 강의안 원본으로 붙었다)
+  const { over, zone } = useDropZone(targetFor(false), `놓으면 '${item.title}'의 내 필기로 붙입니다`)
   const attachedIds = new Set(item.notes.map((n) => n.id))
   const shown = mode === 'lecture' ? item.notes.filter(isLecture) : item.notes
-  const opener = (kind: 'note' | 'lecture', text: string) => (
+  const opener = (kind: 'note', text: string) => (
     <>
       {' '}
       <button
@@ -629,7 +629,7 @@ function ItemRow({
       </button>
     </>
   )
-  // 12/2 칸반: 다른 카드를 이 항목 카드에 끌어 놓으면 그 항목의 강의안으로 붙인다
+  // 12/2 칸반: 다른 카드를 이 항목 카드에 끌어 놓으면 그 항목의 내 필기로 붙인다(12/8부터, 전에는 강의안)
   const [cardOver, setCardOver] = useState(false)
   const cardDrop = itemId
     ? {
@@ -649,7 +649,7 @@ function ItemRow({
           e.preventDefault()
           e.stopPropagation()
           setCardOver(false)
-          attach.mutate({ fileId: (JSON.parse(raw) as { id: string }).id, asLecture: true })
+          attach.mutate({ fileId: (JSON.parse(raw) as { id: string }).id, asLecture: false })
         },
       }
     : {}
@@ -670,12 +670,7 @@ function ItemRow({
               </a>
             </>
           )}
-          {itemId && open === null && (
-            <>
-              {opener('lecture', '강의안 붙이기')}
-              {opener('note', '내 필기 붙이기')}
-            </>
-          )}
+          {itemId && open === null && opener('note', '내 필기 붙이기')}
         </span>
       </div>
       {shown.length > 0 && (
@@ -701,12 +696,12 @@ function ItemRow({
       {detach.error && <p className="status status-error">{detach.error.message}</p>}
       {itemId && open !== null && (
         <AttachPicker
-          label={`${item.title}에 ${open === 'lecture' ? '강의안' : '내 필기'} 붙이기`}
+          label={`${item.title}에 내 필기 붙이기`}
           candidates={myCourseFiles(c).filter((f) => !attachedIds.has(f.id))}
-          onAttach={(id) => attach.mutate({ fileId: id, asLecture: open === 'lecture' })}
+          onAttach={(id) => attach.mutate({ fileId: id, asLecture: false })}
           pending={attach.isPending}
           error={attach.error}
-          uploadTarget={targetFor(open === 'lecture')}
+          uploadTarget={targetFor(false)}
           onClose={() => setOpen(null)}
         />
       )}
@@ -815,7 +810,7 @@ function WeekBlock({
         {w.is_current && <span className="badge">이번 주</span>}
         {w.exam && <span className="badge badge-warn">{w.exam}</span>}
         <span className="ep-spacer" />
-        <PickButton target={{ courseId: c.id, week: w.week_no }} label="이 주차에 올리기" />
+        <PickButton target={{ courseId: c.id, week: w.week_no }} label="이 주차에 내 자료 올리기" />
       </div>
       {w.items.length > 0 && (
         <ul className="board-items ew-items" aria-label={`${w.week_no}주차 eClass 항목`}>
@@ -825,7 +820,7 @@ function WeekBlock({
         </ul>
       )}
       <WeekFiles c={c} files={files} onOpen={onOpen} selectedId={selectedId} />
-      {empty && <p className="muted ew-empty">eClass 항목과 올린 자료가 없습니다. 파일을 이 칸에 놓으면 {w.week_no}주차로 들어갑니다.</p>}
+      {empty && <p className="muted ew-empty">eClass 항목과 내 자료가 없습니다. 내 필기나 녹음을 이 칸에 놓으면 {w.week_no}주차로 들어갑니다.</p>}
       {ai && (
         <div className="cw-tools" role="group" aria-label={`${w.week_no}주차 자료로 만들기`}>
           <span className="muted">이 주차 자료로 만들기</span>

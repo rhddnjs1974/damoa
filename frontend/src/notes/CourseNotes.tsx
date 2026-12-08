@@ -1062,8 +1062,8 @@ export default function CourseNotes({ courseId, embed }: { courseId: string; emb
         <div className="nt-empty">
           {note.files === 0 ? (
             <p>
-              글이 있는 자료가 아직 없습니다. 자료 탭에서 강의안, 필기, 녹음 전사본을 올리면 버튼을 누르지 않아도 단원별 노트로
-              정리됩니다.
+              글이 있는 자료가 아직 없습니다. eClass 강의 자료를 받으면(과목을 열 때 저절로 받습니다) 버튼을 누르지 않아도 단원별
+              노트로 정리됩니다. 내 필기나 녹음을 더하면 함께 정리합니다.
             </p>
           ) : writing ? (
             <p>

@@ -188,7 +188,7 @@ function MakeFlow({
           {files.length > 12 && <span className="ep-chip">외 {files.length - 12}개</span>}
         </div>
       ) : (
-        <p className="notice">이 범위에 글이 있는 자료가 아직 없습니다. 자료 탭에서 올리거나 eClass 강의 자료를 가져오면 정리할 수 있습니다.</p>
+        <p className="notice">이 범위에 글이 있는 자료가 아직 없습니다. eClass 강의 자료를 받거나 내 필기를 더하면 정리할 수 있습니다.</p>
       )}
       <div className="ep-actions">
         <button type="button" className="primary" disabled={files.length === 0 || isRunning(courseId)} onClick={go}>

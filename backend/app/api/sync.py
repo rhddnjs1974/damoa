@@ -168,6 +168,7 @@ def run_sync_in_background(
     """응답을 보낸 뒤 실행된다. 결과는 sync_runs에 남으므로 여기서는 돌려주지 않는다.
 
     동기화가 끝나면(실패가 아니면) 이번 학기 과목의 eClass 강의 자료 중 새것을 lecture_seconds 안에서 받는다(12/6).
+    받은 것이 적은 과목부터 받는다(12/8). 지난 학기 과목은 과목 화면을 열 때 받는다.
     결과는 run.details['lecture_materials']. 강의 자료가 안 받아져도 동기화 결과는 그대로 둔다.
     """
     with adapter, session_factory() as session:
@@ -206,7 +207,8 @@ def _import_lectures(session: Session, user: User, adapter: LmsAdapter, run_id: 
     session.commit()
     try:
         report = lecture_materials.import_materials(
-            session, user, adapter, list(courses), Path(settings.STORAGE_DIR), int(settings.STORAGE_LIMIT_BYTES),
+            session, user, adapter, lecture_materials.fewest_first(session, user, list(courses)), Path(settings.STORAGE_DIR),
+            int(settings.STORAGE_LIMIT_BYTES),
             seconds=seconds, upload=blob_store.server_uploader(),
         )
         result: dict[str, Any] = report.as_dict()
