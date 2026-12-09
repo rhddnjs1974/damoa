@@ -491,3 +491,12 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
 - 스테이징 damoa-staging-37uba0j1p, 운영 damoa-qxg8nyd4i(damoa-bice.vercel.app). 바로 전 운영 배포는 damoa-icp9nunu2.
 - 로그인 없이 확인: 두 서버 `/api/health` db ok, `/api/auth/me` 401, 화면 번들 `index-C8nlkM_8.js`(같음)에 '내 계정 메뉴'·'안녕하세요'가 있고
   스타일에 새 색(`#14161b`, `#3a57d6`)이 있음. 고친 자동 시험(계정 메뉴를 먼저 여는 두 곳)은 아직 돌리지 않았다.
+
+## 12/9 밤 스테이징·운영 배포(슬라이드별 보기 두 칸, 프로젝트 탭 정리)
+
+- 최재원 승인. 커밋 27b0c67(박해용 의견): 슬라이드별 보기를 넓은 화면(1100px 이상)에서 왼쪽 슬라이드·오른쪽 해설 두 칸으로 나누고
+  오른쪽 칸 안에서만 스크롤, 좁은 화면은 슬라이드를 위쪽 막대 밑에 붙임. 프로젝트 화면에서 통합 노트·출제 암시 탭을 빼고 자료·포트폴리오만.
+  서버 코드와 마이그레이션은 바뀌지 않았다.
+- 스테이징 damoa-staging-m5u07fjlr, 운영 damoa-atms6u1lo(damoa-bice.vercel.app). 바로 전 운영 배포는 damoa-qxg8nyd4i.
+- 로그인 없이 확인: 두 서버 `/api/health` db ok, `/api/auth/me` 401, 화면 번들 `index-8hhEOWkn.js`·`index-CdWUOGU-.css`(같음)에
+  `ss-stagecol`·`pj-views`가 있음. 운영 계정으로 실제 화면은 보지 않았다(Claude는 운영에 로그인하지 않음).
