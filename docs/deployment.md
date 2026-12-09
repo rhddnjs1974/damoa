@@ -508,3 +508,14 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
   local_missing)을 로그에 남긴다. 서버가 eClass에서 받아 넣는 저장소 경로 이름은 브라우저 올리기와 같은 글자로 줄인다. 마이그레이션 없음.
 - 스테이징 damoa-staging-7jvfaabpb, 운영 damoa-fpcvm9i2n(damoa-bice.vercel.app). 바로 전 운영 배포는 damoa-atms6u1lo.
 - 로그인 없이 확인: 두 서버 `/api/health` db ok, 로그인 없는 `/content` 401. 원인 확정과 실제 다시 받기는 운영에서 강의안을 열어 본 뒤 로그로 확인할 것.
+
+## 12/10 새벽 운영 저장소 임시 교체와 홈 2주 일정표(스테이징·운영)
+
+- 운영 Blob 저장소(damoa-files)가 Hobby 한도(Blob Data Storage 995.86MB / 1GB)로 12/9 22:20:01~12/10 22:20:01(한국 시간) 막힘
+  (팀 API featureBlocks.blob.blockedFrom·blockedUntil, 저장소 status limits-exceeded-suspended). 파일 783개는 남아 있음.
+- 커밋 771ec1b: eClass에서 다시 받은 강의안을 저장하지 못해도 그대로 돌려줌. 커밋 16c5a75: DAMOA_BLOB_TOKEN이 있으면 그 저장소를 씀
+  (프로젝트에 연결된 BLOB_READ_WRITE_TOKEN은 그대로). 최재원이 팀원 계정 저장소의 토큰을 운영 Production에만 DAMOA_BLOB_TOKEN(Secret)으로 넣음.
+  배포: 스테이징 damoa-staging-ijygssa5w, 운영 damoa-1381v2dz2. 원래 저장소로 돌아가려면 DAMOA_BLOB_TOKEN을 지우고 다시 배포한다.
+  원래 저장소는 거의 1GB라 풀려도 곧 다시 막힐 수 있다.
+- 커밋 3d58f37(12/10 팀 요청): 홈 2주 일정표를 달력 머리 줄이 지나갈 때가 아니라 달력 마지막 줄만 남을 때 붙인다(LEAD 110px, 실측 한 줄 108px).
+  아래가 짧은 홈(시연 계정 1440×900)에서는 나오지 않는다. 배포: 스테이징 damoa-staging-j4r6eidmj, 운영 damoa-1nnxyb6t5. 운영 묶음 index-CU9yXYDe.js에 새 조건 확인.
