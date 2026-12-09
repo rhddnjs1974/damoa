@@ -1,5 +1,5 @@
 // 홈에서 스크롤해도 위에 남는 2주 일정표(12/2, 김민성 시안 ②, docs/plan-2026-12-02.md).
-// 홈을 내려 달력 머리 줄이 위쪽 막대 밑으로 지나가면, 고른 주(처음에는 오늘이 든 주)부터 2주(일~토 두 줄)를 위쪽 막대 아래에 붙인다.
+// 홈을 내려 달력이 끝나 갈 때(12/10 팀 요청: 달력 끝날 때쯤부터), 고른 주(처음에는 오늘이 든 주)부터 2주(일~토 두 줄)를 위쪽 막대 아래에 붙인다.
 // 날짜 칸·일정 칩·파일 놓기는 홈 달력의 것을 그대로 받아 쓴다(Cell = DayDrop, Chip = ItemChip). 일정 데이터도 홈 달력과 같은 응답.
 // 760px 이하 휴대폰 폭에서는 붙이지 않는다(위에 붙는 높이만큼 화면이 줄어서).
 // 시험이 달력 칸을 '.cal-day[data-date]'로 찾으므로 여기 칸은 다른 이름(.wk2-day)을 쓰고, 붙어 있을 때만 그린다.
@@ -15,9 +15,12 @@ const SHOW = 2 // 칸마다 보이는 일정 수. 나머지는 '+N'
 
 type CellProps = { date: string; className: string; onSelect: (day: string) => void; children?: ReactNode }
 
-// 달력 머리 줄(달 이름과 ‹ › 오늘 단추, .cal-toolbar)이 위쪽 막대 밑으로 지나갔는지. 붙일 높이(위쪽 막대 아래 끝)도 함께 잰다.
-// 달력 전체가 빠질 때까지 기다리지 않는 까닭: 홈은 달력 아래 과목 줄이 짧아, 화면 높이 800px에서는 끝까지 내려도 달력 아래쪽이 남는다.
-// 머리 줄이 가려지면 달력을 조작할 수 없으므로 그때부터 붙인다(시안도 달력 위쪽이 지나가면 붙임)
+// 달력이 끝나 가는지(마지막 줄만 남았는지). 붙일 높이(위쪽 막대 아래 끝)도 함께 잰다.
+// 12/2에는 머리 줄(.cal-toolbar)이 지나가면 바로 붙였는데, 12/10 팀 요청으로 달력이 끝날 때쯤으로 늦췄다.
+// 끝까지 내려도 달력 아래쪽이 보이는 짧은 홈에서는 붙이지 않는다(달력이 아직 보이므로. 12/10 시연 계정 1440×900에서 맨 아래까지 내려도
+// 달력 아래 끝이 위쪽 막대 밑 440px에 남음)
+const LEAD = 110 // 달력 아래 끝이 위쪽 막대에서 이만큼 안으로 들어오면(마지막 줄만 남으면) 붙인다. 12/10 실측 달력 한 줄 108px
+
 function useStuck(watch: RefObject<HTMLElement | null>): { on: boolean; top: number } {
   const [state, setState] = useState({ on: false, top: 0 })
   useEffect(() => {
@@ -26,13 +29,13 @@ function useStuck(watch: RefObject<HTMLElement | null>): { on: boolean; top: num
     const check = () => {
       frame = 0
       const box = watch.current
-      const head = box?.querySelector('.cal-toolbar') ?? box
-      if (!head || !wide.matches) {
+      const cal = box?.querySelector('.cal') ?? box
+      if (!cal || !wide.matches) {
         setState((s) => (s.on ? { on: false, top: s.top } : s))
         return
       }
       const top = Math.round(document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0)
-      const on = head.getBoundingClientRect().bottom < top
+      const on = cal.getBoundingClientRect().bottom < top + LEAD
       setState((s) => (s.on === on && s.top === top ? s : { on, top }))
     }
     const schedule = () => {
@@ -71,7 +74,7 @@ function StickyWeeks({
   items: Map<string, Item[]>
   loading: boolean
   error: string | null
-  watch: RefObject<HTMLElement | null> // 홈 달력 묶음(.home-top). 안의 달력 머리 줄이 화면 위로 빠지면 붙는다
+  watch: RefObject<HTMLElement | null> // 홈 달력 묶음(.home-top). 안의 달력이 끝나 가면 붙는다
   onMove: (weeks: number | null) => void // 한 주씩 앞뒤로, null이면 오늘이 든 주
   onSelect: (day: string) => void
   Chip: ComponentType<{ item: Item }>
