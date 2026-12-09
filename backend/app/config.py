@@ -74,6 +74,9 @@ class Settings(BaseSettings):
     # 11/26 파일 처리 단계(docs/enrich.md): 필기 인식·출제 암시·빈칸 추측에 쓰는 모델. 11/26 최재원 결정: 실제 파일로 Opus 5.5,
     # Sonnet 5.5, Haiku 5.5를 비교한 뒤 정한다(scripts/compare_enrich_models.py). 그때까지 이 값 하나로 바꾼다
     ENRICH_LLM_MODEL: str = "claude-opus-5-5"
+    # 12/9 슬라이드 묶음 해설(가장 많이 드는 단계)만 다른 모델로 쓸 때. 비우면 ENRICH_LLM_MODEL. 지도·계획·교수님 강조는 그대로
+    # ENRICH_LLM_MODEL. cg04 59쪽 실측 비교는 docs/slides.md
+    SLIDES_WRITE_LLM_MODEL: str | None = None
     # 사용자당 하루 처리 호출 수(필기 인식은 쪽 묶음 하나가 한 번, 정한 값). 한 달 예산은 AI_MONTHLY_BUDGET_USD를 같이 쓴다
     ENRICH_DAILY: int = 40
     ENRICH_MAX_PAGES: int = 40  # 필기 인식으로 읽는 PDF 앞쪽 상한(정한 값)

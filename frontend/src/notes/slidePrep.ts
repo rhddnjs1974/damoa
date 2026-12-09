@@ -3,7 +3,7 @@
 // 계획이 나눈 묶음마다 쪽 해설(슬라이드 그림과 함께). 넘길 때마다 쓰지 않는다. 보는 쪽이 든 묶음부터 쓰고, 두 묶음씩 함께 부른다.
 // 화면을 떠나도 앱이 열려 있으면 이어서 돈다(강의안마다 하나, 같은 탭에서 두 번 돌지 않음).
 import type { QueryClient } from '@tanstack/react-query'
-import { buildCourseMap, getDeckGuide, planDeck, writeSlides, type DeckGuide, type SlidePage } from '../api/slides.ts'
+import { buildCourseMap, emphasizeDeck, getDeckGuide, planDeck, writeSlides, type DeckGuide, type SlidePage } from '../api/slides.ts'
 import { withDoc } from './pdfdoc.ts'
 
 const WORKERS = 2 // 함께 부르는 묶음 수
@@ -147,6 +147,13 @@ class DeckPrep {
     const plan = g.plan
     if (!plan) throw new Error('강의 흐름을 정리하지 못했습니다')
     this.set({ phase: 'write' })
+    // 내 녹음의 교수님 강조는 해설을 쓰는 동안 함께 짝짓는다(실패해도 해설은 그대로)
+    const emphasis = plan.needs_emphasis
+      ? emphasizeDeck(this.fileId).then(
+          (e) => this.qc.setQueryData<DeckGuide>(guideKey(this.fileId), (old) => (old ? { ...old, plan: e.plan } : e)),
+          () => undefined,
+        )
+      : Promise.resolve()
     const texts = await pageTexts(this.fileId)
     const tries = new Map<number, number>()
     const taken = new Set<number>()
@@ -181,6 +188,7 @@ class DeckPrep {
       }
     }
     await Promise.all(Array.from({ length: WORKERS }, worker))
+    await emphasis
     this.set({ phase: 'done' })
   }
 }

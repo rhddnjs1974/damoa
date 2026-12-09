@@ -172,3 +172,25 @@ def test_llm_integration_package_does_not_touch_db() -> None:
                 names = [node.module]
             for name in names:
                 assert not name.startswith(("sqlalchemy", "app.db", "app.domain")), f"{path.name}: {name}"
+
+
+def test_cache_tokens_are_priced_and_logged(session: Session, user: User) -> None:
+    from app.integrations.llm.base import LlmAttempt
+
+    # 12/9 슬라이드 해설 캐시: 입력 10,000 가운데 캐시에 씀 4,000, 캐시에서 읽음 5,000
+    attempts = (LlmAttempt("claude-opus-5-5", 10_000, 1_000, cache_write_tokens=4_000, cache_read_tokens=5_000),)
+    client = FakeLlmClient(provider="anthropic", model="claude-opus-5-5", input_tokens=10_000, output_tokens=1_000,
+                           attempts=attempts)
+    call_llm(session, client, feature="note.slide", user_id=user.id, prompt="p", cache_prefix="같은 앞부분")
+    [row] = logs(session)
+    # 1,000×$4 + 4,000×$4×1.25 + 5,000×$0.20 + 1,000×$20 (100만 토큰당) = 0.004 + 0.020 + 0.001 + 0.020
+    assert row.cost_usd == Decimal("0.045000")
+    assert (row.input_tokens, row.cache_write_tokens, row.cache_read_tokens) == (10_000, 4_000, 5_000)
+    assert client.calls[0]["cache_prefix"] == "같은 앞부분"
+
+
+def test_cache_read_without_known_price_is_null() -> None:
+    assert estimate_cost(TEST_PRICES, "fake", "fake-model", 100, 0, 0, 50) is None  # 캐시 읽기 단가를 모름
+    assert compute_cost(TEST_PRICE, 100, 0, 100, 0) == Decimal("0.000125")  # 캐시 쓰기는 입력 단가 × 1.25
+    with pytest.raises(ValueError):
+        compute_cost(TEST_PRICE, 10, 0, 8, 8)  # 캐시 토큰이 입력 전체보다 많음

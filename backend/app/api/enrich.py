@@ -37,11 +37,23 @@ def get_enrich_client() -> LlmClient | None:
         return ScriptedFakeLlmClient()
     if provider != "anthropic" or not settings.ANTHROPIC_API_KEY:
         return None
+    return _anthropic(settings.ENRICH_LLM_MODEL)
+
+
+def _anthropic(model: str) -> LlmClient:
     from app.integrations.llm.anthropic_client import AnthropicLlmClient
 
-    model = settings.ENRICH_LLM_MODEL
     # 서버 쪽 대체(fallbacks)가 없는 모델(Haiku)은 그 칸을 보내지 않는다(anthropic_client 설명)
     return AnthropicLlmClient(settings.ANTHROPIC_API_KEY, model, fallback=not model.startswith("claude-haiku"))
+
+
+def get_slide_write_client(client: LlmClient | None = Depends(get_enrich_client)) -> LlmClient | None:
+    """슬라이드 묶음 해설용. SLIDES_WRITE_LLM_MODEL이 비었거나 AI가 꺼졌으면 get_enrich_client와 같다
+    (시험이 get_enrich_client를 바꿔 끼우면 이것도 따라간다)."""
+    model = (settings.SLIDES_WRITE_LLM_MODEL or "").strip()
+    if client is None or not model or settings.LLM_PROVIDER.strip().lower() != "anthropic":
+        return client
+    return _anthropic(model)
 
 
 def _limits(session: Session, user: User) -> svc.EnrichLimits:

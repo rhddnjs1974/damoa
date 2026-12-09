@@ -102,3 +102,22 @@ def test_overall_deadline_stops_a_slow_stream_and_marks_usage_unknown() -> None:
     with pytest.raises(LlmError) as exc:
         AnthropicLlmClient("key", "claude-opus-5-5", client=sdk, deadline_seconds=0.01).complete("p")
     assert exc.value.usage_known is False
+
+
+def test_cache_prefix_goes_first_with_cache_mark_and_cache_tokens_are_read() -> None:
+    from app.integrations.llm.base import LlmAttachment
+
+    msg = _msg()
+    msg.usage = SimpleNamespace(input_tokens=300, output_tokens=20, cache_creation_input_tokens=0,
+                                cache_read_input_tokens=9_000, iterations=None)
+    sdk = _Sdk(msg)
+    client = AnthropicLlmClient("key", "claude-opus-5-5", client=sdk)
+    image = LlmAttachment(kind="image", media_type="image/jpeg", data=b"\xff\xd8x")
+    result = client.complete("이 묶음 쪽 글", attachments=[image], cache_prefix="계획 전체")
+    blocks = sdk.kwargs["messages"][0]["content"]
+    assert [b["type"] for b in blocks] == ["text", "image", "text"]
+    assert blocks[0] == {"type": "text", "text": "계획 전체", "cache_control": {"type": "ephemeral"}}
+    assert blocks[2]["text"] == "이 묶음 쪽 글"
+    # 제공사 input_tokens는 캐시 밖 입력만이라 캐시 읽은 것을 더해 입력 전체로 센다
+    assert (result.input_tokens, result.cache_read_tokens, result.cache_write_tokens) == (9_300, 9_000, 0)
+    assert result.attempts[0].cache_read_tokens == 9_000

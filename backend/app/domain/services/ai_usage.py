@@ -50,6 +50,7 @@ def call_llm(
     prices: PriceTable | None = None,
     commit: bool = True,
     attachments: Sequence[LlmAttachment] = (),
+    cache_prefix: str | None = None,
 ) -> LlmResult:
     """LLM을 한 번 부르고, 성공·실패와 상관없이 ai_usage_logs에 한 행을 남긴다.
 
@@ -68,7 +69,11 @@ def call_llm(
 
     started = time.perf_counter()
     try:
-        if attachments:
+        if cache_prefix:  # 12/9 슬라이드 해설: 여러 호출이 같은 앞부분(계획)을 캐시에서 읽는다
+            result = client.complete(prompt, system=system, max_output_tokens=max_output_tokens,
+                                     json_schema=json_schema, effort=effort, attachments=attachments,
+                                     cache_prefix=cache_prefix)
+        elif attachments:
             result = client.complete(prompt, system=system, max_output_tokens=max_output_tokens,
                                      json_schema=json_schema, effort=effort, attachments=attachments)
         else:  # 첨부가 없는 기존 기능은 예전과 같은 인자로 부른다(첨부를 모르는 클라이언트도 그대로 쓰게)
@@ -114,6 +119,8 @@ def call_llm(
         request_id=result.request_id,
         commit=commit,
         attempts=result.attempts,
+        cache_write_tokens=result.cache_write_tokens,
+        cache_read_tokens=result.cache_read_tokens,
     )
     return result
 
@@ -146,15 +153,21 @@ def _save(
     commit: bool,
     attempts: tuple[LlmAttempt, ...] = (),
     usage_known: bool = True,
+    cache_write_tokens: int = 0,
+    cache_read_tokens: int = 0,
 ) -> AiUsageLog:
+    if attempts:  # 시도별 캐시 토큰의 합(실패한 호출은 결과가 없어 시도에만 있다)
+        cache_write_tokens = sum(a.cache_write_tokens for a in attempts)
+        cache_read_tokens = sum(a.cache_read_tokens for a in attempts)
     if not usage_known:
         cost: Decimal | None = None  # 제공사가 센 토큰을 모름(0으로 적으면 M4가 실제보다 적게 보임)
     elif attempts:
         # 거절 뒤 다른 모델이 이어 받았으면 시도마다 그 모델 단가로(하나라도 단가를 모르면 NULL)
-        parts = [estimate_cost(table, provider, a.model, a.input_tokens, a.output_tokens) for a in attempts]
+        parts = [estimate_cost(table, provider, a.model, a.input_tokens, a.output_tokens, a.cache_write_tokens,
+                               a.cache_read_tokens) for a in attempts]
         cost = None if any(p is None for p in parts) else sum(parts, Decimal("0"))  # type: ignore[arg-type]
     else:
-        cost = estimate_cost(table, provider, model, input_tokens, output_tokens)
+        cost = estimate_cost(table, provider, model, input_tokens, output_tokens, cache_write_tokens, cache_read_tokens)
     if cost is None and usage_known:
         logger.warning(
             "LLM 단가 미확인(provider=%s, model=%s): cost_usd를 NULL로 기록합니다. "
@@ -169,6 +182,8 @@ def _save(
         model=str(model)[:128],
         input_tokens=input_tokens,
         output_tokens=output_tokens,
+        cache_write_tokens=cache_write_tokens,
+        cache_read_tokens=cache_read_tokens,
         cost_usd=cost,
         latency_ms=latency_ms,
         success=success,

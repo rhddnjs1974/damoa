@@ -5,6 +5,7 @@ POST /api/courses/{course_id}/slides/map     과목 지도 쓰기(이미 있으�
 GET  /api/files/{file_id}/slides             이 강의안 계획(흐름·절·쓰는 묶음)과 쓴 쪽 해설
 POST /api/files/{file_id}/slides/plan        모든 쪽 글(그림 위주 쪽은 작은 그림)을 보내 계획 쓰기(이미 있으면 그대로)
 POST /api/files/{file_id}/slides/write       묶음 하나의 쪽 글·그림을 보내 해설 쓰기(계획이 없으면 409)
+POST /api/files/{file_id}/slides/emphasis    그 주 내 녹음의 교수님 강조를 쪽에 짝짓기(계획이 없으면 409)
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.api.course_notes import _course, _limits, _raise
 from app.api.deps import get_current_user, get_session
-from app.api.enrich import get_enrich_client
+from app.api.enrich import get_enrich_client, get_slide_write_client
 from app.domain.models import Course, File, SlideExplanation, User
 from app.domain.services import course_notes as notes
 from app.domain.services import slides as svc
@@ -76,6 +77,8 @@ class PlanOut(BaseModel):
     overview: str
     sections: list[SectionOut]
     chunks: list[list[int]]
+    emphasis: dict[str, str] = {}  # 쪽 번호 → 내 녹음에서 교수님이 강조한 것
+    needs_emphasis: bool = False  # 내 녹음이 있는데 아직 강조를 짝짓지 않았다(/emphasis)
 
 
 class DeckGuideOut(BaseModel):
@@ -103,7 +106,9 @@ def _ex(rows: list[SlideExplanation]) -> list[ExplanationOut]:
 
 
 def _guide(session: Session, user: User, course: Course, file: File) -> DeckGuideOut:
-    plan = svc.plan_out(svc.get_plan(session, file), svc.get_map(session, user, course), file)
+    row = svc.get_plan(session, file)
+    plan = svc.plan_out(row, svc.get_map(session, user, course), file,
+                        svc.needs_emphasis(session, user, course, file, row))
     return DeckGuideOut(plan=PlanOut(**plan) if plan else None, explanations=_ex(svc.current(svc.explanations(session, file))))
 
 
@@ -169,10 +174,21 @@ def deck_plan(file_id: uuid.UUID, body: PlanIn, session: Session = Depends(get_s
 @router.post("/files/{file_id}/slides/write", response_model=DeckGuideOut)
 def deck_write(file_id: uuid.UUID, body: WriteIn, session: Session = Depends(get_session),
                user: User = Depends(get_current_user),
-               client: LlmClient | None = Depends(get_enrich_client)) -> DeckGuideOut:
+               client: LlmClient | None = Depends(get_slide_write_client)) -> DeckGuideOut:
     file, course = _deck(session, user, file_id)
     try:
         svc.write(session, user, course, file, _pages(body), _need(client), _limits(session, user))
+    except notes.NoteError as exc:
+        raise _raise(exc) from None
+    return _guide(session, user, course, file)
+
+
+@router.post("/files/{file_id}/slides/emphasis", response_model=DeckGuideOut)
+def deck_emphasis(file_id: uuid.UUID, session: Session = Depends(get_session), user: User = Depends(get_current_user),
+                  client: LlmClient | None = Depends(get_enrich_client)) -> DeckGuideOut:
+    file, course = _deck(session, user, file_id)
+    try:
+        svc.build_emphasis(session, user, course, file, _need(client), _limits(session, user))
     except notes.NoteError as exc:
         raise _raise(exc) from None
     return _guide(session, user, course, file)

@@ -33,9 +33,11 @@ class FakeLlmClient:
         json_schema: dict[str, Any] | None = None,
         effort: str | None = None,
         attachments: Sequence[Any] = (),
+        cache_prefix: str | None = None,
     ) -> LlmResult:
         self.calls.append({"prompt": prompt, "system": system, "max_output_tokens": max_output_tokens,
-                           "json_schema": json_schema, "effort": effort, "attachments": list(attachments)})
+                           "json_schema": json_schema, "effort": effort, "attachments": list(attachments),
+                           "cache_prefix": cache_prefix})
         if self.error is not None:
             raise self.error
         input_tokens = self.input_tokens
@@ -154,8 +156,11 @@ class ScriptedFakeLlmClient:
 
     def complete(self, prompt: str, *, system: str | None = None, max_output_tokens: int | None = None,
                  json_schema: dict[str, Any] | None = None, effort: str | None = None,
-                 attachments: Sequence[Any] = ()) -> LlmResult:
+                 attachments: Sequence[Any] = (), cache_prefix: str | None = None) -> LlmResult:
         import json
+
+        if cache_prefix:  # 캐시로 보내는 앞부분도 한 글로 읽는다
+            prompt = cache_prefix + "\n" + prompt
 
         props = set((json_schema or {}).get("properties", {}))
         note_items = ((json_schema or {}).get("properties", {}).get("sections") or {}).get("items") or {}
@@ -181,8 +186,9 @@ class ScriptedFakeLlmClient:
                      "sections": [{"title": "(시험용 예시) 첫 묶음", "start": 1, "end": last, "goal": "흐름 이해"}],
                      "pages": [{"page": n, "role": "title" if n == 1 else "concept",
                                 "depth": "brief" if n == 1 else ("deep" if n % 3 == 0 else "normal"),
-                                "points": [] if n == 1 else [f"{n}쪽 핵심"], "connect": "",
-                                "emphasis": "교수님이 시험에 낸다고 함" if n == 2 else ""} for n in nums]}
+                                "points": [] if n == 1 else [f"{n}쪽 핵심"], "connect": ""} for n in nums]}
+        elif "[그 주 녹음]" in prompt and props == {"pages"}:  # 4단계: 내 녹음의 교수님 강조를 쪽에 짝짓기
+            reply = {"pages": [{"page": 2, "emphasis": "(시험용 예시) 교수님이 이 내용을 시험에 낸다고 했습니다."}]}
         elif props == {"pages"}:  # 3단계: 계획을 따라 묶음으로 쪽 해설
             import re
 

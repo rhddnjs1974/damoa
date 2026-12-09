@@ -23,7 +23,16 @@ export type Explanation = { page: number; summary: string; text: string; terms: 
 
 export type Section = { title: string; start: number; end: number; goal: string }
 
-export type DeckPlan = { page_count: number; title: string; overview: string; sections: Section[]; chunks: number[][] }
+// emphasis: 쪽 번호 → 내 녹음에서 교수님이 강조한 것. needs_emphasis: 내 녹음이 있는데 아직 짝짓지 않음(/emphasis)
+export type DeckPlan = {
+  page_count: number
+  title: string
+  overview: string
+  sections: Section[]
+  chunks: number[][]
+  emphasis: Record<string, string>
+  needs_emphasis: boolean
+}
 
 export type DeckGuide = { plan: DeckPlan | null; explanations: Explanation[] }
 
@@ -55,4 +64,8 @@ export function planDeck(fileId: string, pages: SlidePage[]): Promise<DeckGuide>
 
 export function writeSlides(fileId: string, pages: SlidePage[]): Promise<DeckGuide> {
   return post(`/api/files/${fileId}/slides/write`, { pages })
+}
+
+export function emphasizeDeck(fileId: string): Promise<DeckGuide> {
+  return post(`/api/files/${fileId}/slides/emphasis`)
 }

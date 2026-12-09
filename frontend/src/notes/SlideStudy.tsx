@@ -192,7 +192,7 @@ function Waiting({ status, page }: { status: PrepStatus; page: number }) {
   )
 }
 
-function ExplanationView({ ex, section }: { ex: Explanation; section: Section | null }) {
+function ExplanationView({ ex, section, emphasis }: { ex: Explanation; section: Section | null; emphasis: string }) {
   return (
     <>
       {section && (
@@ -206,6 +206,12 @@ function ExplanationView({ ex, section }: { ex: Explanation; section: Section | 
       {ex.text ? (
         <>
           {ex.summary && <p className="ss-summary">{ex.summary}</p>}
+          {emphasis && (
+            <div className="ss-prof">
+              <h4>교수님 강조</h4>
+              <p>{emphasis}</p>
+            </div>
+          )}
           <SlideMd text={ex.text} />
           {ex.terms.length > 0 && (
             <div className="ss-terms">
@@ -311,7 +317,9 @@ export default function SlideStudy({
   const plan = guide?.plan ?? null
   const exMap = useMemo(() => new Map<number, Explanation>((guide?.explanations ?? []).map((e) => [e.page, e])), [guide])
   const complete = plan !== null && exMap.size >= plan.page_count
-  const { status, retry } = usePrep(courseId, deck.file_id, data.can_write && guide !== undefined && !complete, data.map_ready, page)
+  // 해설을 다 갖췄어도(같은 강의안을 들은 사람에게서 옮겨 왔을 때 등) 내 녹음의 교수님 강조는 따로 짝지어야 한다
+  const run = data.can_write && guide !== undefined && (!complete || plan?.needs_emphasis === true)
+  const { status, retry } = usePrep(courseId, deck.file_id, run, data.map_ready, page)
   const ex = exMap.get(page)
   const section = plan?.sections.find((s) => s.start <= page && page <= s.end) ?? null
   const preparing = data.can_write && !complete && status.phase !== 'error' && status.phase !== 'done'
@@ -430,7 +438,7 @@ export default function SlideStudy({
       <div className="ss-panels">
         <section className="ss-panel ss-main" aria-label="해설">
           {ex ? (
-            <ExplanationView ex={ex} section={section} />
+            <ExplanationView ex={ex} section={section} emphasis={plan?.emphasis?.[String(page)] ?? ''} />
           ) : status.phase === 'error' ? (
             <div className="ss-wait">
               <p>{status.error}</p>

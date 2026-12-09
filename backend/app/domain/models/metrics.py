@@ -158,6 +158,9 @@ class AiUsageLog(IdMixin, CreatedAtMixin, Base):
     model: Mapped[str] = mapped_column(sa.String(128))
     input_tokens: Mapped[int] = mapped_column(sa.Integer, default=0)
     output_tokens: Mapped[int] = mapped_column(sa.Integer, default=0)
+    # input_tokens 가운데 제공사 캐시에 쓴 것·캐시에서 읽은 것(12/9 슬라이드 해설부터. 그 전 행은 0)
+    cache_write_tokens: Mapped[int] = mapped_column(sa.Integer, default=0, server_default="0")
+    cache_read_tokens: Mapped[int] = mapped_column(sa.Integer, default=0, server_default="0")
     # NULL = 단가를 모르는 모델(0으로 채우면 M4 비용이 실제보다 적게 보인다). app/domain/services/ai_usage.py
     cost_usd: Mapped[Decimal | None] = mapped_column(sa.Numeric(12, 6))
     latency_ms: Mapped[int | None] = mapped_column(sa.Integer)

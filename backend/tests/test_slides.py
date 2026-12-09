@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 
+import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
@@ -70,6 +71,8 @@ def test_map_then_plan_then_write(api: TestClient, session: Session, user: User,
     prompt = str(llm.calls[1]["prompt"])
     assert "[과목 전체 흐름]" in prompt and "뒤에서 이어지는 것" in prompt and "[3쪽] The longest stage" in prompt
     assert "첨부한 이미지는 순서대로 2쪽" in prompt and len(llm.calls[1]["attachments"]) == 1
+    # 12/9 계획은 강의안 내용만으로 쓴다(수강생끼리 나눠 쓰므로 내 녹음·필기를 넣지 않음)
+    assert "녹음" not in prompt and "필기" not in prompt and "emphasis" not in str(llm.calls[1]["json_schema"])
     plan = got["plan"]
     assert plan["page_count"] == 3 and plan["title"] == "파이프라인"
     assert [s["title"] for s in plan["sections"]] == ["파이프라인 단계"]  # 시작이 끝보다 뒤인 절은 버림
@@ -81,9 +84,12 @@ def test_map_then_plan_then_write(api: TestClient, session: Session, user: User,
 
     # 3. 묶음 쓰기: 계획 전체와 쓸 쪽, 그 쪽 깊이·절을 보낸다
     got = api.post(f"/api/files/{lec.id}/slides/write", json={"pages": PAGES}).json()
-    prompt = str(llm.calls[2]["prompt"])
-    assert "[쪽마다 계획]" in prompt and "2쪽 (concept, 깊게): 다섯 단계 / 이을 말: 1쪽에 이어 / 교수님 강조: 시험에 꼭 냄" in prompt
-    assert "[2쪽] 깊이: deep / 절: 파이프라인 단계" in prompt
+    prompt, head = str(llm.calls[2]["prompt"]), str(llm.calls[2]["cache_prefix"])
+    # 묶음마다 같은 앞부분(과목 흐름·계획·쓰는 법)은 캐시로, 이 묶음 쪽 글은 뒤에
+    assert "[쪽마다 계획]" in head and "2쪽 (concept, 깊게): 다섯 단계 / 이을 말: 1쪽에 이어" in head
+    assert "[과목 전체 흐름]" in head and "[쓸 쪽]" not in head and "교수님 강조" not in head
+    assert "[2쪽] 깊이: deep / 절: 파이프라인 단계" in prompt and "[쪽마다 계획]" not in prompt
+    assert llm.calls[1]["cache_prefix"] is None
     assert len(llm.calls[2]["attachments"]) == 0  # 한 쪽이라도 그림이 없으면 그림 없이(순서가 어긋나지 않게)
     ex = {e["page"]: e for e in got["explanations"]}
     assert set(ex) == {2, 3}  # AI가 빠뜨린 1쪽은 비워 두고 다음에 다시 쓴다
@@ -126,3 +132,113 @@ def test_non_pdf_or_others_file_is_404_and_no_ai_is_503(api: TestClient, materia
     assert api.post(f"/api/files/{materials['lec'].id}/slides/plan", json={"pages": PAGES}).status_code == 503
     assert api.get(f"/api/files/{materials['hand'].id}/slides").status_code == 404
     assert api.get(f"/api/files/{materials['lec'].id}/slides").json() == {"plan": None, "explanations": []}
+
+
+def _classmate(session: Session, course: Course, materials: dict[str, File]) -> tuple[User, Course, dict[str, File]]:
+    """같은 eClass 강의안(내용이 같은 파일)을 가진 다른 수강생. 그 사람 녹음은 없다."""
+    from tests.test_course_notes import _file, _term
+
+    other = User(display_name="다른학생", email="other@damoa.test", password_hash="x")
+    session.add(other)
+    session.flush()
+    from app.domain.models import Season
+
+    term = _term(session, other, "t-other", "2026년 2학기", 2026, Season.FALL, 20263)
+    c = Course(user_id=other.id, term_id=term.id, source=course.source, external_id="ca", name=course.name,
+               course_code=course.course_code, lms_state="available")
+    session.add(c)
+    session.commit()
+    texts = {"lec": "파이프라인은 명령어를 다섯 단계로 나눠 겹쳐 실행한다.", "later": "캐시는 지역성을 쓴다. 적중률 = 적중 / 접근"}
+    files = {k: _file(session, other, c, materials[k].filename, week=materials[k].week_no, text=t, day=1)
+             for k, t in texts.items()}
+    for k, f in files.items():
+        f.sha256 = materials[k].sha256
+    session.commit()
+    return other, c, files
+
+
+def test_classmates_share_map_plan_and_explanations(session: Session, user: User, course: Course,
+                                                    materials: dict[str, File]) -> None:
+    materials["lec"].sha256, materials["later"].sha256 = "a" * 64, "b" * 64
+    session.commit()
+    limits = svc.notes.NoteLimits(daily=100, monthly_budget_usd=100.0)
+    pages = [svc.PageIn(**p) for p in PAGES]
+    llm = Replies(MAP, PLAN, WRITE)
+    svc.build_map(session, user, course, llm, limits)
+    mine = svc.build_plan(session, user, course, materials["lec"], pages, llm, limits)
+    svc.write(session, user, course, materials["lec"], pages, llm, limits)
+    assert len(llm.calls) == 3 and mine.share_key and mine.data["origin"]
+    mine.data = {**mine.data, "emphasis": {"2": "내 녹음에서 나온 강조"}, "emphasis_key": "k"}
+    session.commit()
+
+    other, c, files = _classmate(session, course, materials)
+    llm2 = Replies(WRITE)
+    m = svc.build_map(session, other, c, llm2, limits)
+    # 지도는 그 사람 파일 id로 바꿔 옮긴다
+    assert m.data["decks"][str(files["later"].id)]["builds_on"] == [str(files["lec"].id)]
+    theirs = svc.build_plan(session, other, c, files["lec"], pages, llm2, limits)
+    assert llm2.calls == []  # 지도·계획은 AI를 부르지 않는다
+    assert theirs.data["origin"] == mine.data["origin"] and theirs.data["chunks"] == mine.data["chunks"]
+    assert "emphasis" not in theirs.data and "emphasis_key" not in theirs.data  # 남의 녹음 강조는 옮기지 않는다
+    got = {e.page: e for e in svc.current(svc.explanations(session, files["lec"]))}
+    assert set(got) == {2, 3} and got[2].user_id == other.id and got[2].text.startswith("파이프라인은")
+    # 아직 아무도 쓰지 않은 1쪽만 AI로 쓴다
+    svc.write(session, other, c, files["lec"], pages, llm2, limits)
+    assert len(llm2.calls) == 1 and "[1쪽] 깊이" in str(llm2.calls[0]["prompt"]) and "[2쪽]" not in str(llm2.calls[0]["prompt"])
+
+
+def test_no_sharing_without_file_contents_or_with_other_decks(session: Session, user: User, course: Course,
+                                                              materials: dict[str, File]) -> None:
+    limits = svc.notes.NoteLimits(daily=100, monthly_budget_usd=100.0)
+    llm = Replies(MAP, PLAN, WRITE)
+    svc.build_map(session, user, course, llm, limits)
+    plan = svc.build_plan(session, user, course, materials["lec"], [svc.PageIn(**p) for p in PAGES], llm, limits)
+    assert plan.share_key is None  # 파일 내용 지문이 없으면 나누지 않는다
+    materials["lec"].sha256, materials["later"].sha256 = "a" * 64, "b" * 64
+    items = svc._deck_items(session, user, course)
+    key = svc.map_share_key(course, items)
+    # 강의안이 하나라도 다르면(내가 올린 강의안이 더 있으면) 다른 묶음이다
+    assert svc.map_share_key(course, items[:1]) != key and key is not None
+
+
+def test_emphasis_comes_from_my_recordings(api: TestClient, session: Session, user: User, course: Course,
+                                           materials: dict[str, File]) -> None:
+    from app.domain.models import LectureHighlight
+    from tests.test_course_notes import _file
+
+    rec = _file(session, user, course, "3주 녹음 전사본.txt", week=3, day=4, enrich_kind="transcript", enrich_status="done",
+                text="[00:20] 파이프라인 다섯 단계는 시험에 꼭 냅니다")
+    session.add(LectureHighlight(user_id=user.id, file_id=rec.id, position=0, start_sec=20.0, importance="high",
+                                 quote="파이프라인 다섯 단계는 시험에 꼭 냅니다", corrected=None, reason="시험에 꼭",
+                                 concept="파이프라인", cues=["시험에"], method="rule"))
+    session.commit()
+    lec = materials["lec"]
+    llm = Replies(MAP, PLAN, {"pages": [{"page": 2, "emphasis": "다섯 단계를 시험에 낸다고 했다."},
+                                        {"page": 40, "emphasis": "없는 쪽"}]})
+    _use(llm)
+    api.post(f"/api/courses/{course.id}/slides/map")
+    got = api.post(f"/api/files/{lec.id}/slides/plan", json={"pages": PAGES}).json()
+    assert got["plan"]["needs_emphasis"] is True and got["plan"]["emphasis"] == {}
+    got = api.post(f"/api/files/{lec.id}/slides/emphasis").json()
+    prompt = str(llm.calls[2]["prompt"])
+    assert "[그 주 녹음]" in prompt and "시험에 꼭 냅니다" in prompt and "필기" not in prompt
+    assert got["plan"]["emphasis"] == {"2": "다섯 단계를 시험에 낸다고 했다."} and got["plan"]["needs_emphasis"] is False
+    api.post(f"/api/files/{lec.id}/slides/emphasis")
+    assert len(llm.calls) == 3  # 녹음이 그대로면 다시 부르지 않는다
+
+
+def test_write_model_setting_only_changes_the_explanation_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.api import enrich as api_enrich
+    from app.config import settings
+
+    base = object()
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "anthropic")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "test-key-not-real")
+    monkeypatch.setattr(settings, "SLIDES_WRITE_LLM_MODEL", None)
+    assert api_enrich.get_slide_write_client(base) is base  # 비우면 지도·계획과 같은 클라이언트
+    assert api_enrich.get_slide_write_client(None) is None  # AI가 꺼졌으면 꺼진 채
+    monkeypatch.setattr(settings, "SLIDES_WRITE_LLM_MODEL", "claude-haiku-5-5")
+    got = api_enrich.get_slide_write_client(base)
+    assert got is not base and got.model == "claude-haiku-5-5"
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "fake")
+    assert api_enrich.get_slide_write_client(base) is base  # 가짜 AI는 바꾸지 않음

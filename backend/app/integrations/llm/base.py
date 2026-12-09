@@ -27,12 +27,18 @@ class LlmAttempt:
     """한 호출 안의 시도 하나(거절 뒤 다른 모델이 이어 받으면 시도가 둘 이상). 비용은 시도마다 그 모델 단가로 센다."""
 
     model: str
-    input_tokens: int
+    input_tokens: int  # 입력 전체(캐시에 쓴 것·캐시에서 읽은 것 포함)
     output_tokens: int
+    cache_write_tokens: int = 0  # 입력 가운데 캐시에 새로 쓴 것(단가 1.25배)
+    cache_read_tokens: int = 0  # 입력 가운데 캐시에서 읽은 것(단가가 훨씬 쌈)
 
     def __post_init__(self) -> None:
         _check_tokens("input_tokens", self.input_tokens)
         _check_tokens("output_tokens", self.output_tokens)
+        _check_tokens("cache_write_tokens", self.cache_write_tokens)
+        _check_tokens("cache_read_tokens", self.cache_read_tokens)
+        if self.cache_write_tokens + self.cache_read_tokens > self.input_tokens:
+            raise ValueError("캐시 토큰은 입력 전체보다 많을 수 없습니다")
 
 
 @dataclass(frozen=True)
@@ -45,10 +51,14 @@ class LlmResult:
     model: str  # 실제로 응답한 모델 이름(요청한 이름과 다를 수 있음)
     request_id: str | None = None  # 제공사 요청 id(청구 내역 대조용)
     attempts: tuple[LlmAttempt, ...] = ()  # 비어 있으면 시도 하나(model·토큰 그대로)
+    cache_write_tokens: int = 0  # input_tokens 가운데 캐시에 새로 쓴 것
+    cache_read_tokens: int = 0  # input_tokens 가운데 캐시에서 읽은 것
 
     def __post_init__(self) -> None:
         _check_tokens("input_tokens", self.input_tokens)
         _check_tokens("output_tokens", self.output_tokens)
+        _check_tokens("cache_write_tokens", self.cache_write_tokens)
+        _check_tokens("cache_read_tokens", self.cache_read_tokens)
 
 
 class LlmError(Exception):
@@ -118,8 +128,10 @@ class LlmClient(Protocol):
         json_schema: dict[str, Any] | None = None,
         effort: str | None = None,
         attachments: Sequence[LlmAttachment] = (),
+        cache_prefix: str | None = None,
     ) -> LlmResult:
-        """attachments: 프롬프트 앞에 붙일 이미지·PDF(11/26 필기 인식). json_schema를 주면 그 꼴의 JSON 글을 돌려준다. effort: low/medium/high(제공사가 지원할 때).
+        """cache_prefix: 여러 호출이 똑같이 앞에 보내는 글(12/9 슬라이드 해설). 첨부·prompt보다 앞에 두고 제공사 캐시에 올린다.
+        attachments: 프롬프트 앞에 붙일 이미지·PDF(11/26 필기 인식). json_schema를 주면 그 꼴의 JSON 글을 돌려준다. effort: low/medium/high(제공사가 지원할 때).
 
         프롬프트를 보내고 응답과 토큰 수를 돌려준다. 실패하면 LlmError(또는 그 하위)를 던진다."""
         ...

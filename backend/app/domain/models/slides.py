@@ -41,6 +41,8 @@ class SlideCourseMap(IdMixin, CreatedAtMixin, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id", ondelete="CASCADE"), index=True)
     course_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("courses.id", ondelete="CASCADE"))
     decks_key: Mapped[str] = mapped_column(sa.String(64))  # 읽은 강의안 목록의 지문(강의안이 늘거나 바뀌면 다시 씀)
+    # 과목 이름과 강의안 파일 내용 묶음의 지문(12/9 수강생끼리 나눠 쓰기). 같으면 다른 사람이 쓴 지도를 옮긴다
+    share_key: Mapped[str | None] = mapped_column(sa.String(64), index=True)
     data: Mapped[dict[str, Any]] = mapped_column(sa.JSON, default=dict)  # {overview, decks: {file_id: {...}}}
     model: Mapped[str | None] = mapped_column(sa.String(64))
     updated_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
@@ -54,5 +56,7 @@ class SlideDeckPlan(IdMixin, CreatedAtMixin, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id", ondelete="CASCADE"), index=True)
     file_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("files.id", ondelete="CASCADE"), unique=True)
     page_count: Mapped[int] = mapped_column(sa.Integer)
+    # 과목 강의안 묶음과 이 강의안 파일 내용의 지문(12/9). 같으면 다른 사람이 쓴 계획·해설을 옮긴다. NULL = 나누지 않음
+    share_key: Mapped[str | None] = mapped_column(sa.String(64), index=True)
     data: Mapped[dict[str, Any]] = mapped_column(sa.JSON, default=dict)  # {overview, sections, pages, chunks}
     model: Mapped[str | None] = mapped_column(sa.String(64))

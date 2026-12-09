@@ -345,6 +345,25 @@
   line-height: 1.55;
   color: var(--text);
 }
+.ss-prof {
+  margin: 0 0 18px;
+  padding: 10px 14px;
+  border-left: 3px solid var(--warn);
+  border-radius: 0 8px 8px 0;
+  background: #fff8e1;
+}
+.ss-prof h4 {
+  margin: 0 0 4px;
+  font-size: var(--fs-1);
+  font-weight: 700;
+  color: #8a5a00;
+}
+.ss-prof p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--text);
+}
 .ss-md {
   font-size: 15.5px;
   line-height: 1.85;

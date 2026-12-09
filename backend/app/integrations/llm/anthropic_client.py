@@ -35,15 +35,24 @@ DEFAULT_MAX_OUTPUT = 16_000
 TOTAL_DEADLINE_SECONDS = 250.0
 
 
-def _usage_tokens(usage: Any) -> tuple[int, int]:
-    return int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
+def _usage_tokens(usage: Any) -> tuple[int, int, int, int]:
+    """(입력 전체, 출력, 캐시에 쓴 입력, 캐시에서 읽은 입력). 제공사의 input_tokens는 캐시 밖 입력만이라 셋을 더한다."""
+    def n(name: str) -> int:
+        return int(getattr(usage, name, 0) or 0)
+
+    write, read = n("cache_creation_input_tokens"), n("cache_read_input_tokens")
+    return n("input_tokens") + write + read, n("output_tokens"), write, read
 
 
-def _content(prompt: str, attachments: Sequence[LlmAttachment]) -> str | list[dict[str, Any]]:
-    """첨부가 없으면 글자 그대로. 있으면 이미지·문서 블록을 앞에 두고 지시문을 뒤에(공식 문서 권장 순서)."""
-    if not attachments:
+def _content(prompt: str, attachments: Sequence[LlmAttachment],
+             cache_prefix: str | None = None) -> str | list[dict[str, Any]]:
+    """첨부가 없으면 글자 그대로. 있으면 이미지·문서 블록을 앞에 두고 지시문을 뒤에(공식 문서 권장 순서).
+    cache_prefix가 있으면 그 글을 맨 앞 블록으로 두고 캐시 표시를 단다(여러 호출이 같은 앞부분을 다시 읽지 않게)."""
+    if not attachments and not cache_prefix:
         return prompt
     blocks: list[dict[str, Any]] = []
+    if cache_prefix:
+        blocks.append({"type": "text", "text": cache_prefix, "cache_control": {"type": "ephemeral"}})
     for a in attachments:
         data = base64.standard_b64encode(a.data).decode("ascii")
         block_type = "document" if a.kind == "pdf" else "image"
@@ -74,6 +83,7 @@ class AnthropicLlmClient:
         json_schema: dict[str, Any] | None = None,
         effort: str | None = None,
         attachments: Sequence[LlmAttachment] = (),
+        cache_prefix: str | None = None,
     ) -> LlmResult:
         output_config: dict[str, Any] = {"effort": effort or "medium"}
         if json_schema is not None:
@@ -81,7 +91,7 @@ class AnthropicLlmClient:
         kwargs: dict[str, Any] = {
             "model": self.model,
             "max_tokens": max_output_tokens or DEFAULT_MAX_OUTPUT,
-            "messages": [{"role": "user", "content": _content(prompt, attachments)}],
+            "messages": [{"role": "user", "content": _content(prompt, attachments, cache_prefix)}],
             "output_config": output_config,
         }
         if self.fallback:
@@ -110,6 +120,8 @@ class AnthropicLlmClient:
         attempts = self._attempts(message)
         input_tokens = sum(a.input_tokens for a in attempts)
         output_tokens = sum(a.output_tokens for a in attempts)
+        cache_write = sum(a.cache_write_tokens for a in attempts)
+        cache_read = sum(a.cache_read_tokens for a in attempts)
         request_id = getattr(message, "_request_id", None) or stream_request_id
         if message.stop_reason == "refusal":
             raise LlmRefusedError("모델이 요청을 거절했습니다", input_tokens=input_tokens,
@@ -120,7 +132,7 @@ class AnthropicLlmClient:
         text = "".join(block.text for block in message.content if getattr(block, "type", "") == "text")
         return LlmResult(
             text=text, input_tokens=input_tokens, output_tokens=output_tokens, model=message.model,
-            request_id=request_id, attempts=attempts,
+            request_id=request_id, attempts=attempts, cache_write_tokens=cache_write, cache_read_tokens=cache_read,
         )
 
     def _attempts(self, message: Any) -> tuple[LlmAttempt, ...]:
@@ -133,9 +145,11 @@ class AnthropicLlmClient:
             if not model:
                 # 대체 모델이 낸 시도는 최종 응답 모델, 그 앞의(거절된) 시도는 요청한 모델
                 model = message.model if getattr(entry, "type", "") == "fallback_message" else self.model
-            i, o = _usage_tokens(entry)
-            out.append(LlmAttempt(model=str(model), input_tokens=i, output_tokens=o))
+            i, o, w, r = _usage_tokens(entry)
+            out.append(LlmAttempt(model=str(model), input_tokens=i, output_tokens=o, cache_write_tokens=w,
+                                  cache_read_tokens=r))
         if not out:
-            i, o = _usage_tokens(usage)
-            out.append(LlmAttempt(model=str(getattr(message, "model", self.model)), input_tokens=i, output_tokens=o))
+            i, o, w, r = _usage_tokens(usage)
+            out.append(LlmAttempt(model=str(getattr(message, "model", self.model)), input_tokens=i, output_tokens=o,
+                                  cache_write_tokens=w, cache_read_tokens=r))
         return tuple(out)
