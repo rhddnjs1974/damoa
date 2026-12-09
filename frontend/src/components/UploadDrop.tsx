@@ -41,7 +41,7 @@ function UploadDrop() {
       >
         <p>
           <Icon name="upload" size={20} className="upload-icon" />
-          <strong>자료 올리기</strong> 내 필기·녹음·과제를 파일이나 폴더째 화면 어디에나 놓으면 과목과 주차를 찾아 넣습니다. 교수님 강의 자료는 eClass에서 저절로 받습니다.
+          <strong>자료 올리기</strong> 내 필기·녹음·과제를 화면 어디에나 놓으면 과목과 주차를 찾아 넣습니다.
         </p>
         <div className="dropzone-buttons">
           <button type="button" onClick={() => fileInput.current?.click()} disabled={busy}>

@@ -54,5 +54,5 @@ export function useDropZone(target: DropTarget, hint: string): { over: boolean; 
 
 // 놓기 안내 문구. week가 없으면 과목만(주차는 서버가 이름·날짜로 찾음)
 export function placeHint(courseName: string, week: number | null | undefined): string {
-  return week != null ? `놓으면 ${courseName} · ${week}주차에 넣습니다` : `놓으면 ${courseName}에 넣습니다(주차는 이름·날짜로 찾습니다)`
+  return week != null ? `놓으면 ${courseName} · ${week}주차에 넣습니다` : `놓으면 ${courseName}에 넣습니다`
 }

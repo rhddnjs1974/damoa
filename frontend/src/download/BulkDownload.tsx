@@ -100,8 +100,8 @@ export function CourseDownload({ course }: { course: CourseDetail }) {
     if (withOld) {
       try {
         oldFiles = old.data ?? (await getCourseOldVersions(course.id))
-      } catch (e) {
-        b.setState({ step: 'error', message: `옛 판 목록을 읽지 못했습니다. ${e instanceof Error ? e.message : ''}` })
+      } catch {
+        b.setState({ step: 'error', message: '이전 버전 목록을 읽지 못했습니다. 다시 시도해 주세요.' })
         return
       }
     }
@@ -113,7 +113,7 @@ export function CourseDownload({ course }: { course: CourseDetail }) {
     <details className="bulk-download">
       <summary>내 자료 한꺼번에 내려받기</summary>
       <p className="muted">
-        브라우저가 파일을 하나씩 받아 압축 파일(.zip) 하나로 묶습니다. 안의 폴더는 과목 이름/주차/파일 이름입니다. 옛 판은 '옛 판도 넣기'를 고를 때만 넣습니다.
+        과목 이름/주차 폴더로 정리한 압축 파일(.zip) 하나로 받습니다.
       </p>
       <div className="bulk-download-actions">
         <button type="button" className="primary" disabled={b.busy} onClick={() => void go('course')}>
@@ -123,7 +123,7 @@ export function CourseDownload({ course }: { course: CourseDetail }) {
           고른 {picked.size}개 내려받기
         </button>
         <label>
-          <input type="checkbox" checked={withOld} disabled={b.busy} onChange={(e) => setWithOld(e.target.checked)} /> 옛 판도 넣기
+          <input type="checkbox" checked={withOld} disabled={b.busy} onChange={(e) => setWithOld(e.target.checked)} /> 이전 버전도 넣기
           {withOld && old.data && ` (${old.data.filter((v) => v.has_content).length}개)`}
         </label>
       </div>
@@ -174,8 +174,8 @@ export function TermDownload({ term }: { term: TimelineTerm }) {
           oldVersions: withOld ? await getCourseOldVersions(c.id) : [],
         })
       }
-    } catch (e) {
-      b.setState({ step: 'error', message: `과목 목록을 읽지 못했습니다. ${e instanceof Error ? e.message : ''}` })
+    } catch {
+      b.setState({ step: 'error', message: '과목 목록을 읽지 못했습니다. 다시 시도해 주세요.' })
       return
     }
     b.start(makePlan(list), safeFileName(term.label, 'zip', '학기'), 'term')
@@ -187,7 +187,7 @@ export function TermDownload({ term }: { term: TimelineTerm }) {
           이 학기 내 자료 모두 내려받기(과목 {courses.length}개)
         </button>
         <label className="muted">
-          <input type="checkbox" checked={withOld} disabled={b.busy} onChange={(e) => setWithOld(e.target.checked)} /> 옛 판도 넣기
+          <input type="checkbox" checked={withOld} disabled={b.busy} onChange={(e) => setWithOld(e.target.checked)} /> 이전 버전도 넣기
         </label>
       </div>
       <BundleStatus b={b} />

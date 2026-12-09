@@ -91,7 +91,7 @@ function weekDates(w: CourseWeek): string | null {
 }
 
 // 옛 판의 종류(11/19): 정리함에서 '버전으로 묶기'한 판과 '덮어쓰기'로 밀려난 판
-const OLD_KIND_LABEL: Record<string, string> = { version: '묶은 판', backup: '덮어쓴 판' }
+const OLD_KIND_LABEL: Record<string, string> = { version: '이전 버전', backup: '덮어쓴 버전' }
 
 function oldKind(f: SimilarFile): string | null {
   return f.supersede_kind ? OLD_KIND_LABEL[f.supersede_kind] ?? null : null
@@ -122,7 +122,7 @@ function Versions({ file }: { file: FileItem }) {
   return (
     <>
       <button type="button" className="link-button" onClick={() => setOpen((v) => !v)}>
-        옛 판 {file.version_count}개
+        이전 버전 {file.version_count}개
       </button>
       {open && (
         <ul className="version-list">
@@ -262,7 +262,7 @@ function NoteCheck({ f, c }: { f: FileItem; c: CourseDetail }) {
     },
   })
   return (
-    <label className="ew-check" title={on ? '노트(요약)에 넣습니다. 끄면 다음 정리 때 이 파일을 뺍니다' : '노트(요약)에 넣지 않습니다'}>
+    <label className="ew-check" title={on ? '노트에 넣음' : '노트에서 뺌'}>
       <input type="checkbox" checked={on} disabled={set.isPending} onChange={() => set.mutate()} aria-label={`${f.filename} 요약에 넣기`} />
       <span className="sr-only">요약에 넣기</span>
       {set.error && <span className="status status-error">{set.error.message}</span>}
@@ -325,7 +325,7 @@ function SimilarOthers({
             </li>
           ))}
           <li className="muted">
-            정리함에서 버전으로 묶으면 옛 판으로 접힙니다. {courseId && <Link to={courseLink(courseId)}>정리함에서 묶기</Link>}
+            {courseId && <Link to={courseLink(courseId)}>정리함에서 버전으로 묶기</Link>}
           </li>
         </ul>
       )}
@@ -545,7 +545,7 @@ function Attendance({ item }: { item: CourseItem }) {
     item.late_at ? `지각 ~${shortDue(item.late_at)}` : null,
   ].filter(Boolean)
   return (
-    <span className="ew-att" title="eClass(LearningX)가 알려 준 내 출석 상태입니다. 동기화할 때 새로 받습니다">
+    <span className="ew-att" title="eClass 출석 상태">
       {status && <span className={`ew-att-pill is-${status}`}>{ATTENDANCE_LABEL[status] ?? status}</span>}
       {!status && <span className="ew-att-pill">상태 모름</span>}
       {parts.length > 0 && <span className="muted"> {parts.join(' · ')}</span>}
@@ -927,7 +927,7 @@ function EclassWeeks({
         </nav>
       )}
       <p className="muted ew-legend">
-        체크한 자료만 노트(요약)에 들어갑니다. 퀴즈처럼 필요 없는 자료는 체크를 끄세요. 자료 {total}개
+        체크한 자료만 노트에 들어갑니다. 자료 {total}개
         {c.weeks.length === 0 ? '' : ` · ${c.weeks.length}주`}
       </p>
       <div className="ew-weeks">
@@ -981,7 +981,7 @@ function TasksView({
         return out
       },
     },
-    `놓으면 ${c.name} 과제물로 넣습니다(주차는 이름·날짜로 찾습니다)`,
+    `놓으면 ${c.name} 과제물로 넣습니다`,
   )
   return (
     <div className="ew-tasks">
@@ -1058,8 +1058,8 @@ function OldVersionsShelf({ courseId }: { courseId: string }) {
   if (!old.data || old.data.length === 0) return null
   return (
     <details className="old-versions">
-      <summary>옛 판 {old.data.length}개</summary>
-      <p className="muted">유사 파일 정리함에서 버전으로 묶거나 덮어써서 목록에서 빠진 파일입니다. 지우지 않았습니다.</p>
+      <summary>이전 버전 {old.data.length}개</summary>
+      <p className="muted">새 버전에 밀려 목록에서 접어 둔 파일입니다.</p>
       <ul className="version-list">
         {old.data.map((v) => (
           <li key={v.id}>
@@ -1095,8 +1095,8 @@ function ArtifactsTab({ courseId, courseName, items }: { courseId: string; cours
     setZipError('')
     try {
       downloadData(courseZip(items.data ?? []), safeFileName(`${courseName} 산출물`, 'zip'), MIME.zip)
-    } catch (e) {
-      setZipError(`ZIP을 만들지 못했습니다. ${e instanceof Error ? e.message : ''}`)
+    } catch {
+      setZipError('압축 파일을 만들지 못했습니다. 다시 시도해 주세요')
     }
   }
   return (
@@ -1110,7 +1110,7 @@ function ArtifactsTab({ courseId, courseName, items }: { courseId: string; cours
           <button type="button" onClick={downloadAll}>
             이 과목 산출물 모두 내려받기(ZIP)
           </button>{' '}
-          <span className="muted">산출물 {items.data?.length}개를 하나씩 Markdown(.md)으로 묶습니다. Word·한글·인쇄는 산출물 화면에서 하나씩 내려받습니다.</span>
+          <span className="muted">산출물 {items.data?.length}개를 한 번에 받습니다.</span>
           {zipError && <span className="status status-error"> {zipError}</span>}
         </p>
       )}
@@ -1154,7 +1154,7 @@ function CreditControl({ c }: { c: CourseDetail }) {
         </button>
       </span>
       <span className="muted">
-        {c.credit_by === 'user' ? '직접 고침' : '다모아 판단'}
+        {c.credit_by === 'user' ? '직접 고침' : '자동 분류'}
         {c.credit_by === 'user' && (
           <>
             {' '}
@@ -1248,7 +1248,7 @@ function CourseView({ courseId }: { courseId: string }) {
   const close = useCallback(() => setSelected(null), [])
 
   if (course.isPending) return <p className="page placeholder">불러오는 중…</p>
-  if (course.error || !c) return <p className="page status status-error">과목을 불러오지 못했습니다. {course.error?.message}</p>
+  if (course.error || !c) return <p className="page status status-error">과목을 불러오지 못했습니다. 새로 고쳐 주세요.</p>
   if (c.kind === 'PROJECT') {
     // 프로젝트 과목의 파일도 다른 프로젝트·모음에 넣을 수 있다(이름표가 보이게 연결 정보를 넘김)
     return (
@@ -1276,7 +1276,7 @@ function CourseView({ courseId }: { courseId: string }) {
   const shownTool: Tool | null = tool === 'none' ? null : (tool ?? fallback)
   const tools: { key: Tool; label: string }[] = [
     { key: 'download', label: '한꺼번에 내려받기' },
-    { key: 'export', label: 'AI에 넣을 글로 내보내기' },
+    { key: 'export', label: '글 모아 받기' },
     ...(!c.restricted ? [{ key: 'related' as const, label: '연관 과목' }] : []),
     { key: 'focus' as const, label: '출제 암시' },
     ...(ai ? [{ key: 'artifacts' as const, label: `AI 산출물 ${artifacts.data?.length ?? 0}` }] : []),
@@ -1311,7 +1311,7 @@ function CourseView({ courseId }: { courseId: string }) {
             </div>
             {c.lecture_source && <LectureImportBar courseId={c.id} />}
             {c.restricted && (
-              <p className="notice">eClass가 기간이 지난 이 과목의 이름과 과제를 더 이상 주지 않습니다. 과목 번호만 알 수 있습니다.</p>
+              <p className="notice">지난 학기 과목이라 eClass에서 이름과 과제를 볼 수 없습니다.</p>
             )}
             {!c.restricted && !c.details_synced && (
               <p className="notice">
@@ -1391,8 +1391,7 @@ function ProjectFilesShelf({ c, onOpen, selectedId }: { c: CourseDetail; onOpen:
         <MyFiles files={c.unweeked_files} onOpen={onOpen} selectedId={selectedId} />
       ) : (c.linked_files ?? []).length > 0 ? null : (
         <p className="muted">
-          아직 자료가 없습니다. 파일이나 폴더를 여기에 놓거나 '파일 올리기'로 넣으세요. 홈에 놓아도 이름·폴더·내용으로 이
-          프로젝트를 찾아 넣습니다.
+          아직 자료가 없습니다. 파일이나 폴더를 여기에 놓거나 '파일 올리기'로 넣으세요.
         </p>
       )}
     </section>
@@ -1450,7 +1449,7 @@ function ProjectCourseView({
   const p = project.data
   const tabs: { key: ProjectTab; label: string }[] = [
     { key: 'files', label: `자료 ${c.unweeked_files.length}` },
-    { key: 'portfolio', label: '포트폴리오 칸' },
+    { key: 'portfolio', label: '포트폴리오' },
     { key: 'note', label: '통합 노트' },
     { key: 'highlights', label: '출제 암시' }, // 11/26 스테이징 확인에서 찾음: 프로젝트에 놓은 녹음 전사본의 카드도 보이게
   ]

@@ -760,3 +760,7 @@
   color: var(--warn);
   font-size: var(--fs-1);
 }
+
+.ep-add-open {
+  width: 100%;
+}

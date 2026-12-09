@@ -16,7 +16,7 @@ export default function CourseHighlights({ courseId }: { courseId: string }) {
   if (cards.length === 0) {
     return (
       <p className="placeholder">
-        아직 없습니다. 강의 녹음 파일(mp3·m4a 등)을 이 과목이나 프로젝트에 놓으면 이 컴퓨터에서 글자로 받아 적고, 교수님이 강조한 곳을 카드로 모읍니다.
+        아직 없습니다. 강의 녹음 파일을 놓으면 교수님이 강조한 곳을 모읍니다.
         녹음 원본은 서버에 올리지 않습니다.
       </p>
     )

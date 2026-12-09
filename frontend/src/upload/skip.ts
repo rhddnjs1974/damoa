@@ -10,13 +10,13 @@ import rules from './skip-rules.json' with { type: 'json' }
 export type SkipReason = 'dir' | 'system' | 'hidden' | 'lock' | 'backup' | 'build' | 'temp'
 
 export const SKIP_LABEL: Record<SkipReason, string> = {
-  dir: '개발 도구·빌드 폴더',
+  dir: '작업용 폴더',
   system: '시스템 파일',
   hidden: '숨김 파일',
-  lock: '잠금 파일(열려 있는 동안 생김)',
+  lock: '잠금 파일',
   backup: '자동 백업 파일',
-  build: '빌드 결과물',
-  temp: '임시·편집기 파일',
+  build: '자동 생성 파일',
+  temp: '임시 파일',
 }
 
 const DIRS = new Set(rules.dirs)

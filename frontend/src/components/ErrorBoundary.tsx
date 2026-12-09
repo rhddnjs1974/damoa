@@ -53,7 +53,7 @@ export class ErrorBoundary extends Component<Props, State> {
           <h1>{stale ? '새 버전이 올라왔습니다' : '이 화면을 보여 주지 못했습니다'}</h1>
           <p>
             {stale
-              ? '화면 파일이 바뀌어 이전 파일을 찾지 못했습니다. 새로고침하면 새 버전으로 열립니다.'
+              ? '새 버전이 있습니다. 새로 고쳐 주세요.'
               : '화면을 그리다 문제가 생겼습니다. 저장한 자료는 그대로 있습니다. 다시 시도하거나 다른 화면으로 이동해 주세요.'}
           </p>
           <div className="page-error-actions">

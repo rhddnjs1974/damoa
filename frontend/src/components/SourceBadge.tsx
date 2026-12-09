@@ -3,11 +3,11 @@
 export type SourceKind = 'eclass' | 'damoa' | 'user' | 'made' | 'catalog'
 
 const LABEL: Record<SourceKind, { text: string; title: string }> = {
-  eclass: { text: 'eClass', title: 'eClass(Canvas API)에서 가져온 정보' },
-  damoa: { text: '다모아', title: '다모아가 정리·계산한 것' },
-  user: { text: '직접 올림', title: '내가 다모아에 올린 자료' },
-  made: { text: '직접 만듦', title: '내가 다모아에서 만든 프로젝트·모음(eClass에서 온 과목이 아님)' }, // 11/29
-  catalog: { text: '교육과정', title: '팀이 학과 교육과정표를 보고 직접 입력한 근거' },
+  eclass: { text: 'eClass', title: 'eClass에서 가져옴' },
+  damoa: { text: '다모아', title: '다모아가 정리함' },
+  user: { text: '직접 올림', title: '내가 올린 자료' },
+  made: { text: '직접 만듦', title: '내가 만든 프로젝트' }, // 11/29
+  catalog: { text: '교육과정', title: '학과 교육과정 기준' },
 }
 
 function SourceBadge({ kind }: { kind: SourceKind }) {

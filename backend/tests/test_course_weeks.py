@@ -394,7 +394,7 @@ def test_attach_to_assignment_refuses_other_users_and_old_versions(
     assert next(x for x in _detail(api, dm)["assignments"] if x["id"] == str(a.id))["attached"] == []
     assert session.scalar(sa.select(sa.func.count()).select_from(AssignmentFile)) == 1
     res = api.post(f"/api/assignments/{a.id}/files", json={"file_id": ids[0]})
-    assert res.status_code == 400 and "옛 판" in res.json()["detail"]["message"]
+    assert res.status_code == 400 and "이전 버전" in res.json()["detail"]["message"]
 
 
 def test_deleting_item_or_assignment_keeps_the_file(

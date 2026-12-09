@@ -102,6 +102,7 @@ EXPECTED_TABLES |= {"collection_files"}  # 12/2 추가: 과목 파일을 모음�
 EXPECTED_TABLES |= {"course_notes", "note_sections", "note_blocks"}  # 12/4 추가: 과목 통합 노트
 EXPECTED_TABLES |= {"course_exams", "course_cards"}  # 12/7 추가: 시험 대비 화면(시험 목록, 내가 더한 칸)
 EXPECTED_TABLES |= {"slide_explanations"}  # 12/8 슬라이드별 AI 설명
+EXPECTED_TABLES |= {"slide_course_maps", "slide_deck_plans"}  # 12/9 슬라이드 해설: 과목 지도, 강의안 계획
 
 
 # ---------- 합성 데이터 도우미 ----------

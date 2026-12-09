@@ -35,7 +35,7 @@ function PastTerm({ term }: { term: TimelineTerm }) {
                 과제 <b>{c.assignment_count}</b>
               </span>
             )}
-            <span className="muted">{c.file_count > 0 ? `내 자료 ${c.file_count}개` : c.restricted ? 'eClass가 더 주지 않는 과목' : ''}</span>
+            <span className="muted">{c.file_count > 0 ? `내 자료 ${c.file_count}개` : c.restricted ? '지난 학기 과목' : ''}</span>
           </li>
         ))}
         {rest > 0 && (

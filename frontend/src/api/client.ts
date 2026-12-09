@@ -22,7 +22,7 @@ function statusMessage(status: number): string {
   if (status === 429) return '요청이 너무 많습니다. 잠시 뒤 다시 시도해 주세요'
   if (status === 502 || status === 503 || status === 504) return '서버가 잠시 응답하지 않습니다. 잠시 뒤 다시 시도해 주세요'
   if (status >= 500) return '서버에서 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요'
-  return `요청을 처리하지 못했습니다(상태 ${status})`
+  return '요청을 처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요'
 }
 
 // FastAPI 오류 응답 { detail: { message } } 또는 { detail: "..." }에서 사람이 읽을 문구를 꺼낸다

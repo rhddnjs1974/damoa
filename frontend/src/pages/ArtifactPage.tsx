@@ -694,8 +694,8 @@ function ArtifactView({ a }: { a: ArtifactItem }) {
       </div>
       <p className="muted art-meta">
         {TOOL_LABEL[tool]} · {a.course_name}
-        {a.week_no ? ` · ${a.week_no}주차` : ''} · {new Date(a.created_at).toLocaleString('ko-KR')} · AI가 만듦(
-        {a.content.model ?? 'Claude'}){a.content.edited && ' · 직접 고침'} <span className="src src-damoa">AI</span>
+        {a.week_no ? ` · ${a.week_no}주차` : ''} · {new Date(a.created_at).toLocaleString('ko-KR')} · 자동 정리
+        {a.content.edited && ' · 직접 고침'}
       </p>
       {a.content.sources && a.content.sources.length > 0 && (
         <details className="art-sources no-print">
@@ -706,20 +706,15 @@ function ArtifactView({ a }: { a: ArtifactItem }) {
           </ul>
         </details>
       )}
-      {note && <p className="notice">AI 메모: {note}</p>}
+      {note && <p className="notice">메모: {note}</p>}
       {grounding && grounding.rate !== null && (
         <details className="ground-summary no-print">
           <summary>
-            근거율 {Math.round(grounding.rate * 100)}% · 항목 {grounding.checked}개 중 {grounding.found}개를 넣은 자료에서 찾음
+            자료에서 확인한 항목 {grounding.found}/{grounding.checked}개
             {quality.original ? ' (처음 만든 결과 기준)' : ''}
             {flagCount > 0 && ` · 틀림 표시 ${flagCount}개`}
           </summary>
-          <p className="muted">
-            AI를 다시 부르지 않고 규칙으로 맞춰 본 결과입니다. 항목의 핵심 글(용어, 정답, 노드 이름 등)이 넣은 자료 본문에 있는지를
-            띄어쓰기·대소문자·문장부호·조사를 무시하고 찾았습니다. 영문·숫자는 낱말이 똑같아야 하고, 짧은 말은 한 글자 낱말까지
-            핵심어가 모두 있어야, 긴 글(뜻, 단계 등)은 핵심어의 절반 이상이 있어야 찾음입니다. 찾음이 내용이 맞다는 뜻은 아니고, 못 찾음은 자료의 말을 바꿔 썼거나 자료에 없는
-            내용일 수 있습니다. 틀린 항목은 '틀림'을 눌러 주세요.
-          </p>
+          <p className="muted">항목의 핵심 글이 넣은 자료에 있는지 맞춰 본 결과입니다. 틀린 항목은 '틀림'을 눌러 주세요.</p>
         </details>
       )}
       {!grounding && flagCount > 0 && <p className="muted no-print">틀림 표시 {flagCount}개</p>}

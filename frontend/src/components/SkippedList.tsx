@@ -18,8 +18,7 @@ function SkippedList({ items }: { items: SkippedItem[] }) {
         건너뛴 파일 {files}개{folders > 0 && ` · 건너뛴 폴더 ${folders}개`}
       </summary>
       <p className="muted">
-        작업 도구가 만든 중간 파일과 시스템·숨김 파일은 과목 자료가 아니라서 후보에 넣지 않았습니다. 이 PC의 파일은 지우지 않았습니다. 건너뛴
-        폴더는 안을 읽지 않았습니다. 꼭 넣어야 하면 이름이나 확장자를 바꿔서 다시 골라 주세요.
+        과목 자료가 아닌 파일은 건너뛰었습니다. 이 PC의 파일은 그대로입니다.
       </p>
       {groups.map((g) => (
         <section key={g.reason} aria-label={SKIP_LABEL[g.reason]}>

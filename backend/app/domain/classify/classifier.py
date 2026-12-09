@@ -254,7 +254,7 @@ def _score_filename(stem: str, c: CourseCandidate, label: str = "파일 이름")
     if alias_hits:
         s.value += ALIAS
         s.alias_hit = True
-        s.reasons.append(f"{label}의 '{alias_hits[0].upper()}'가 이 과목 eClass 항목 이름 앞부분과 같음")
+        s.reasons.append(f"{label}의 '{alias_hits[0].upper()}'가 이 과목 자료 이름과 같음")
     best_item, best_sim = None, 0.0
     if len(fn) < MIN_NAME_CHARS:
         return s
@@ -267,7 +267,7 @@ def _score_filename(stem: str, c: CourseCandidate, label: str = "파일 이름")
     if best_item is not None and best_sim >= ITEM_MATCH_MIN:
         s.value += ITEM_WEIGHT * best_sim
         s.item = best_item
-        s.reasons.append(f"{label}이 eClass 항목 '{best_item.title}'와 비슷함({best_sim:.2f})")
+        s.reasons.append(f"{label}이 eClass 항목 '{best_item.title}'와 비슷함")
     best_asg, best_asg_sim = None, 0.0
     for asg in c.assignments:
         if _is_generic_title(asg.title):
@@ -278,7 +278,7 @@ def _score_filename(stem: str, c: CourseCandidate, label: str = "파일 이름")
     if best_asg is not None and best_asg_sim >= ITEM_MATCH_MIN:
         s.value += ASSIGNMENT_WEIGHT * best_asg_sim
         s.assignment = best_asg
-        s.reasons.append(f"{label}이 과제 '{best_asg.title}'와 비슷함({best_asg_sim:.2f})")
+        s.reasons.append(f"{label}이 과제 '{best_asg.title}'와 비슷함")
     return s
 
 
@@ -409,7 +409,7 @@ def classify(
             if cos >= CONTENT_MIN:
                 scores[c.id].value += min(CONTENT_MAX, cos * CONTENT_SCALE)
                 # 공통어 설명은 비싸서(본문 단어 훑기) 최종 1위 과목에만 붙인다(아래)
-                scores[c.id].reasons.append(f"본문이 이 과목 자료와 비슷함({cos:.2f})")
+                scores[c.id].reasons.append("본문이 이 과목 자료와 비슷함")
                 scores[c.id].content_cos = cos
 
     # 5) 날짜: 다른 근거가 있는 과목에만 더하거나 깎는다. 수업 과목의 학기 비교는 수업 과목끼리만(프로젝트는 아래)
@@ -452,7 +452,7 @@ def classify(
         week = _week_from_names(stem, folders)[0]
         reasons = ["확실한 근거를 찾지 못해 분류하지 않았습니다"]
         if top_score > 0:
-            reasons.append(f"가장 가까운 과목: {top.name}({top_score:.2f})")
+            reasons.append(f"가장 가까운 과목: {top.name}")
         return Suggestion(None, None, week, 0.0, round(top_score, 3), reasons, None, ranking)
     if top_score - second < MIN_MARGIN:
         # 동점에 가까우면 아무 데나 넣지 않는다(잘못 넣은 파일은 엉뚱한 과목에 숨는다)
@@ -464,10 +464,10 @@ def classify(
     confidence = round(min(1.0, top_score) * (0.6 + 0.4 * margin), 2)
     win = scores[top.id]
     if win.content_cos is not None and tfidf is not None:
-        plain = f"본문이 이 과목 자료와 비슷함({win.content_cos:.2f})"
+        plain = "본문이 이 과목 자료와 비슷함"
         shared = ", ".join(tfidf.top_terms(text, str(top.id)))
         if shared:
-            win.reasons = [f"본문이 이 과목 자료와 비슷함({win.content_cos:.2f}, 공통어: {shared})" if r == plain else r for r in win.reasons]
+            win.reasons = [f"본문이 이 과목 자료와 비슷함(같이 나온 낱말: {shared})" if r == plain else r for r in win.reasons]
     week, week_reason = _pick_week(stem, top, scores[top.id], file_date, folders)
     return Suggestion(
         course_id=top.id,

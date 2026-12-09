@@ -78,7 +78,7 @@ function QuickCreate({ scope }: { scope: ProjectScope | null }) {
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           maxLength={255}
-          placeholder="새 프로젝트 제목(예: 캡스톤 다모아)"
+          placeholder="새 프로젝트 제목(예: 졸업 작품)"
           required
         />
       </label>
@@ -315,7 +315,7 @@ function Timeline({ projects, onMove }: { projects: ProjectSummary[]; onMove: (i
                     <span className={`pjd-status pjd-status-${p.status}`}>{STATUS_LABEL[p.status]}</span>
                     <span className="muted">
                       {p.scope_label} · {dateRange(p.start_date, p.end_date)}
-                      {!p.end_date && (p.status === 'IN_PROGRESS' || p.status === 'PLANNED') ? ' (끝난 날 없음, 오늘까지 그림)' : ''}
+                      {!p.end_date && (p.status === 'IN_PROGRESS' || p.status === 'PLANNED') ? ' (진행 중)' : ''}
                     </span>
                     <StatusSelect p={p} onMove={(s) => onMove(p.id, s)} />
                   </div>
@@ -333,7 +333,7 @@ function Timeline({ projects, onMove }: { projects: ProjectSummary[]; onMove: (i
       {undated.length > 0 && (
         <section className="pjb-undated" aria-label="기간 없음">
           <h2 className="pjd-column-head">기간 없음 {undated.length}</h2>
-          <p className="muted">프로젝트 화면의 '포트폴리오 칸'에서 시작한 날을 적으면 타임라인에 놓입니다.</p>
+          <p className="muted">프로젝트 화면의 '포트폴리오'에서 시작한 날을 적으면 타임라인에 놓입니다.</p>
           <ul className="pjd-tl-list">
             {undated.map((p) => (
               <li key={p.id} className="pjd-tl-row">
@@ -382,8 +382,7 @@ function ProjectsPage() {
         프로젝트 <SourceBadge kind="user" />
       </h1>
       <p className="muted">
-        팀플·개인 프로젝트·대외활동·공모전과 개인 공부·자격증·동아리·취업 준비를 과목처럼 모읍니다. 파일을 올리면 자동 분류가 프로젝트도
-        후보로 봅니다. '포트폴리오에 넣기'를 체크한 것만 <Link to="/portfolio">포트폴리오</Link>와 공개 프로필에 나옵니다.
+        팀플·개인 프로젝트·대외활동·공모전과 개인 공부·자격증·동아리·취업 준비를 과목처럼 모읍니다. '포트폴리오에 넣기'를 체크한 것만 <Link to="/portfolio">포트폴리오</Link>와 공개 프로필에 나옵니다.
       </p>
       <QuickCreate key={scope ?? 'all'} scope={scope} />
       <div className="pjb-bar">

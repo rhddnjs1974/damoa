@@ -290,7 +290,7 @@ def test_monthly_budget_is_shared(client: TestClient, session: Session, world: d
                            created_at=datetime.now(UTC)))
     session.commit()
     res = client.post(f"/api/files/{world['file'].id}/ai-suggest")
-    assert res.status_code == 429 and "시연 몫" in res.json()["detail"]["message"] and ai.calls == []
+    assert res.status_code == 429 and "사용량을 다 썼습니다" in res.json()["detail"]["message"] and ai.calls == []
 
 
 def test_disabled_and_failure(client: TestClient, session: Session, world: dict[str, Any], ai: FakeLlmClient) -> None:

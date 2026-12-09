@@ -16,7 +16,7 @@ export default function KindPicker({ file }: { file: FileItem }) {
   })
   const kind = file.material_kind ?? 'OTHER'
   const auto = file.material_kind_auto ?? true
-  const title = auto ? `자동으로 정함: ${file.material_kind_reason ?? ''}` : '직접 고름'
+  const title = auto ? '자동 분류됨' : '직접 고름'
   return (
     <span className="kind-picker" title={title}>
       <select

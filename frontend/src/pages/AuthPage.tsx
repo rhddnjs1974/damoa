@@ -121,7 +121,7 @@ function AuthPage() {
           {mode === 'signup' && (
             <>
               <label>
-                가입 코드 <span className="hint">다모아 팀에게 받은 코드(팀원과 파일럿 참가자 모두)</span>
+                가입 코드
                 <input type="text" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" required />
               </label>
               <label className="check">

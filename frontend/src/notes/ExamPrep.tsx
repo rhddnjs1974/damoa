@@ -130,7 +130,7 @@ function Chooser({ onFlow }: { onFlow: (f: Flow) => void }) {
           <span className="ep-choice-icon" aria-hidden>
             +
           </span>
-          <strong>사이트에서 요약 노트 만들기</strong>
+          <strong>요약 노트 만들기</strong>
           <span className="muted">시험 범위 자료를 모아 다모아가 정리</span>
         </button>
         <button type="button" className="ep-choice" onClick={() => onFlow('summary')}>
@@ -174,8 +174,7 @@ function MakeFlow({
     <div className="ep-flow">
       <p className="ep-flow-q">이 범위로 만들까요?</p>
       <p className="muted">
-        {range ? `시험 범위 ${rangeText(range[0], range[1])}` : '학기 전체'} 안의 강의 자료, 내 필기, 녹음 출제 암시를 읽어 단원별로 정리합니다.
-        다모아는 과목마다 학기 노트 하나를 정리하고, 여기서는 시험 범위에 드는 단원만 보여 줍니다. 범위는 위에서 바로 고칠 수 있습니다.
+        {range ? `시험 범위 ${rangeText(range[0], range[1])}` : '학기 전체'} 단원을 모아 봅니다.
       </p>
       {files.length > 0 ? (
         <div className="ep-chips" aria-label="범위 안 자료">
@@ -225,8 +224,7 @@ function SummaryFlow({ courseId, onDone }: { courseId: string; onDone: () => voi
     <div className="ep-flow">
       <p className="ep-flow-q">요약 추가</p>
       <p className="muted">
-        Notion, Google Docs, GoodNotes에서 정리한 요약을 PDF, Word, 그림 파일로 내보내 올려 주세요. 다모아가 글을 읽어 키워드를 뽑고, 같은 낱말이 나온
-        이전 과목 자료를 이어 줍니다. 올린 파일은 자료 종류 &lsquo;내 요약&rsquo;으로 이 과목에 들어갑니다.
+        다른 앱에서 정리한 요약을 PDF, Word, 그림 파일로 올리면 키워드를 뽑아 이전 과목 자료와 이어 줍니다.
       </p>
       <div className="ep-actions">
         <button type="button" className="primary" disabled={busy} onClick={() => input.current?.click()}>
@@ -237,14 +235,14 @@ function SummaryFlow({ courseId, onDone }: { courseId: string; onDone: () => voi
         </button>
         <input ref={input} type="file" multiple hidden accept=".pdf,.docx,.doc,.md,.txt,.png,.jpg,.jpeg,.hwp,.hwpx,.pptx" onChange={onPick} />
       </div>
-      {sent > 0 && <p className="status status-ok">{sent}개를 올리는 중입니다. 글을 다 읽으면 아래 &lsquo;다모아가 읽은 키워드&rsquo;에 보입니다.</p>}
+      {sent > 0 && <p className="status status-ok">{sent}개를 올리는 중입니다.</p>}
     </div>
   )
 }
 
 function templateBlocks(courseName: string, title: string, sections: NoteSection[], range: [number, number] | null): Block[] {
   const blocks: Block[] = [{ t: 'title', text: `${courseName} ${title} 요약` }]
-  blocks.push({ t: 'p', text: `${range ? `시험 범위 ${rangeText(range[0], range[1])}` : '학기 전체'} · 다모아 요약 틀. 정리한 뒤 다모아 '요약 추가'로 올리면 키워드를 이전 과목과 이어 줍니다.`, muted: true })
+  blocks.push({ t: 'p', text: `${range ? `시험 범위 ${rangeText(range[0], range[1])}` : '학기 전체'} · 요약 틀`, muted: true })
   if (sections.length === 0 && range) {
     for (let w = range[0]; w <= range[1]; w++) {
       blocks.push({ t: 'h2', text: `${w}주차` })
@@ -336,7 +334,7 @@ function DownloadFlow({
               <li key={g}>✓ {g}</li>
             ))}
           </ul>
-          <p className="muted">GoodNotes, Notion 같은 앱에서 정리한 뒤 &lsquo;요약 추가&rsquo;로 올리면 이 칸에 들어가고, 키워드도 이전 과목과 이어집니다.</p>
+          <p className="muted">&lsquo;요약 추가&rsquo;로 올린 요약이 여기에 모입니다.</p>
           <button type="button" className="primary" onClick={onSummary}>
             요약 추가로 이어가기
           </button>
@@ -365,12 +363,12 @@ function Summaries({ courseId, onWord, showLinks }: { courseId: string; onWord: 
             내 요약 · {s.filename}
           </Link>
           {!s.has_text ? (
-            <p className="muted">글을 읽는 중이거나 글을 읽을 수 없는 파일입니다.</p>
+            <p className="muted">아직 내용을 볼 수 없습니다.</p>
           ) : s.keywords.length === 0 ? (
             <p className="muted">읽은 키워드가 없습니다.</p>
           ) : (
             <div className="ep-kw">
-              <span className="ep-kw-head">다모아가 읽은 키워드</span>
+              <span className="ep-kw-head">키워드</span>
               {s.keywords.map((k) =>
                 k.links.length > 0 ? (
                   <button
@@ -399,7 +397,7 @@ function Summaries({ courseId, onWord, showLinks }: { courseId: string; onWord: 
 
 function csvTemplate(kind: CardKind): void {
   const pair = CARD_KIND[kind].pair ?? ['앞', '뒤']
-  const sample: Record<string, string> = { vocab: 'NeRF,색·밀도를 내는 신경망', formula: '벨만 방정식,"Q(s,a) = r + γ max Q(s\',a\')"', flashcard: '앞면,뒷면', quiz: '문제,답' }
+  const sample: Record<string, string> = { vocab: '용어,뜻', formula: '이름,수식', flashcard: '앞면,뒷면', quiz: '문제,답' }
   const body = `﻿${pair.join(',')}\n${sample[kind] ?? '앞,뒤'}\n`
   downloadData(body, safeFileName(`다모아 ${CARD_KIND[kind].label} 틀`, 'csv', '틀'), MIME.csv)
 }
@@ -611,6 +609,7 @@ function SideColumn({
 }) {
   const [adding, setAdding] = useState<{ kind: CardKind; how: 'make' | 'import' } | null>(null)
   const [kind, setKind] = useState<CardKind>('formula')
+  const [addOpen, setAddOpen] = useState(false) // 12/9 시연 다듬기: 칸 더하기는 누를 때만 펼친다
   const terms = sections.flatMap((s) => s.terms.slice(0, MAX_ITEMS))
   const formulas = sections.flatMap((s) => s.formulas.slice(0, MAX_ITEMS))
   const linkPill = (name: string) => {
@@ -627,7 +626,7 @@ function SideColumn({
       <section className="ep-card ep-side" aria-label="단어장·시험 범위">
         <div className="ep-side-head">
           <strong>단어장 · {rangeLabel}</strong>
-          {terms.length > 0 && <span className="ep-pill">다모아에서 작성</span>}
+          {terms.length > 0 && <span className="ep-pill">자동 정리</span>}
         </div>
         {terms.length === 0 ? (
           <>
@@ -672,10 +671,11 @@ function SideColumn({
         {adding?.kind === 'vocab' && adding.how === 'import' && <ImportForm courseId={courseId} kind="vocab" onDone={() => setAdding(null)} />}
       </section>
 
+      {formulas.length > 0 && (
       <section className="ep-card ep-side" aria-label="수식 모음">
         <div className="ep-side-head">
           <strong>수식 모음</strong>
-          {formulas.length > 0 && <span className="ep-pill">다모아에서 작성</span>}
+          {formulas.length > 0 && <span className="ep-pill">자동 정리</span>}
         </div>
         {formulas.length === 0 ? (
           <p className="muted">범위 안 자료에 수식이 나오면 여기에 모입니다.</p>
@@ -692,7 +692,9 @@ function SideColumn({
           </dl>
         )}
       </section>
+      )}
 
+      {lectures.length > 0 && (
       <section className="ep-card ep-side" aria-label="강의 자료">
         <div className="ep-side-head">
           <strong>강의 자료</strong>
@@ -714,15 +716,23 @@ function SideColumn({
           </ul>
         )}
       </section>
+      )}
 
       {cards.map((c) => (
         <UserCard key={c.id} courseId={courseId} card={c} />
       ))}
 
+      {!addOpen ? (
+        <button type="button" className="btn btn-secondary ep-add-open" onClick={() => setAddOpen(true)}>
+          + 칸 더하기
+        </button>
+      ) : (
       <section className="ep-card ep-side ep-add" aria-label="칸 더 추가하기">
         <div className="ep-side-head">
-          <strong>칸 더 추가하기</strong>
-          <span className="muted">이 과목에만</span>
+          <strong>칸 더하기</strong>
+          <button type="button" className="link-button" onClick={() => setAddOpen(false)}>
+            접기
+          </button>
         </div>
         <div className="ep-seg ep-kinds" role="radiogroup" aria-label="칸 종류">
           {ADD_KINDS.map((k) => (
@@ -745,6 +755,7 @@ function SideColumn({
         {adding && adding.kind !== 'vocab' && adding.how === 'import' && <ImportForm courseId={courseId} kind={adding.kind} onDone={() => setAdding(null)} />}
         {adding && adding.how === 'make' && <CardEditor courseId={courseId} kind={adding.kind} onDone={() => setAdding(null)} />}
       </section>
+      )}
     </div>
   )
 }
@@ -826,7 +837,6 @@ export default function ExamPrep({ course }: { course: CourseDetail }) {
   return (
     <div className="ep">
       <div className="ep-top">
-        <span className="muted">주차를 누르면 그 주차 노트만 봅니다</span>
         <span className="ep-spacer" />
         <label className="ep-toggle" title="켜면 과제물도 노트에 넣습니다. 파일마다 자료 탭에서 따로 고를 수 있습니다">
           <input
@@ -885,7 +895,7 @@ export default function ExamPrep({ course }: { course: CourseDetail }) {
               )}
             </strong>
             {wInfo?.is_current && <span className="ep-pill">이번 주</span>}
-            {sections.length > 0 && <span className="ep-pill">다모아에서 작성</span>}
+            {sections.length > 0 && <span className="ep-pill">자동 정리</span>}
             <span className="ep-spacer" />
             {flow ? (
               <button type="button" className="ep-mini" onClick={() => setFlow(null)}>

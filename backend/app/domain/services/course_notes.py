@@ -675,7 +675,7 @@ def is_busy(note: CourseNote) -> bool:
 def start(session: Session, user: User, course: Course, note: CourseNote, *, can_call: bool) -> CourseNote:
     """처음 쓰기·전체 다시 정리를 시작한다. 근거를 모아 계획을 세우고, 첫 묶음은 step이 쓴다."""
     if not can_call:
-        raise NoteError("AI가 꺼져 있어 노트를 쓸 수 없습니다", 503)
+        raise NoteError("지금은 노트를 정리할 수 없습니다", 503)
     if note.status == "writing" and note.plan:
         return note  # 이미 쓰는 중이면 이어 쓴다
     evidence, seen = collect_evidence(session, user, course)
@@ -694,7 +694,7 @@ def start(session: Session, user: User, course: Course, note: CourseNote, *, can
 def start_add(session: Session, user: User, course: Course, note: CourseNote, *, can_call: bool) -> CourseNote | None:
     """자료 더하기를 시작한다. 새로 들어왔거나 글이 바뀐 파일이 없으면 None(부를 일 없음)."""
     if not can_call:
-        raise NoteError("AI가 꺼져 있어 노트를 쓸 수 없습니다", 503)
+        raise NoteError("지금은 노트를 정리할 수 없습니다", 503)
     if note.status == "writing" and note.plan:
         return note
     has_sections = session.scalar(sa.select(sa.func.count()).select_from(NoteSection).where(NoteSection.note_id == note.id))

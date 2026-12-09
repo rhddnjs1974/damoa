@@ -128,7 +128,7 @@ class SyncScope(StrEnum):
 
 
 AUTH_FAILED_PREFIX = "LMS 인증 실패"
-AUTH_FAILED_MESSAGE = f"{AUTH_FAILED_PREFIX}(토큰·쿠키 없음, 오류 또는 만료). 다시 연결이 필요합니다"
+AUTH_FAILED_MESSAGE = f"{AUTH_FAILED_PREFIX}: eClass 연결이 끊겼습니다. 설정에서 다시 연결해 주세요"
 
 
 LIST_FAILED_MESSAGE = "과목 목록을 가져오지 못했습니다"

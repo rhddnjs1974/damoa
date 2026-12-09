@@ -523,7 +523,7 @@ def blob_upload_token(
     """
     user, _ = lms
     if not blob_enabled():
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "이 서버는 Blob 올리기를 쓰지 않습니다"})
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "지금은 파일을 올릴 수 없습니다. 새로 고친 뒤 다시 올려 주세요"})
     if body.type != "blob.generate-client-token":
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "지원하지 않는 요청입니다"})
     pathname = body.payload.pathname
@@ -544,7 +544,7 @@ def blob_upload_token(
         if not _unique_blob_path(user, pathname):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail={"message": "화면이 옛 판입니다. 새로 고친 뒤 다시 올려 주세요"},
+                detail={"message": "새 버전이 있습니다. 새로 고친 뒤 다시 올려 주세요"},
             )
         room = limit - used - pending
         declared = _declared_size(body.payload.clientPayload)
@@ -583,7 +583,7 @@ def register_blob_files(
     """
     user, _ = lms
     if not blob_enabled():
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "이 서버는 Blob 올리기를 쓰지 않습니다"})
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "지금은 파일을 올릴 수 없습니다. 새로 고친 뒤 다시 올려 주세요"})
     if not body.items:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "올린 파일이 없습니다"})
     for item in body.items:
@@ -663,7 +663,7 @@ def upload_files(
         # 화면이 설정을 받기 전에 이리로 보내 500이 난 것을 찾음). 파일은 Blob 경로(/api/files/register)로만 받는다
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail={"message": "배포 서버는 파일을 이 경로로 받지 않습니다. 화면을 새로고침한 뒤 다시 올려 주세요"},
+            detail={"message": "지금은 파일을 올릴 수 없습니다. 새로 고친 뒤 다시 올려 주세요"},
         )
     if not files:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "올린 파일이 없습니다"})
@@ -691,12 +691,12 @@ def upload_files(
         try:
             place = PlacementIn.model_validate_json(raw).to_domain() if raw else None
         except ValueError:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "승인한 자리의 꼴이 맞지 않습니다"}) from None
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "올릴 위치가 올바르지 않습니다"}) from None
         raw_assigned = assigns[index] if index < len(assigns) else ""
         try:
             fixed = AssignedIn.model_validate_json(raw_assigned).to_domain() if raw_assigned else None
         except ValueError:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "정한 자리의 꼴이 맞지 않습니다"}) from None
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "올릴 위치가 올바르지 않습니다"}) from None
         inputs.append(UploadInput(upload.filename or "", upload.content_type, data, when, path or None, place, fixed))
     _room_or_413(session, user, sum(len(item.data) for item in inputs), limit)
 
@@ -877,7 +877,7 @@ def file_content(
     user, _ = lms
     file = _own_file(session, user, file_id)
     if not file.storage_key:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "실물이 없는 파일입니다"})
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "파일을 찾을 수 없습니다"})
     note_file_opened(session, user.id, file.id)  # 파일럿 탐색 실험: 찾던 파일이면 성공(services/search_tasks.py)
     etag = _content_etag(file)
     cache_headers = {"Cache-Control": CONTENT_CACHE, "ETag": etag}

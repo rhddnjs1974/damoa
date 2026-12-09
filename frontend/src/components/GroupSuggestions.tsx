@@ -87,7 +87,7 @@ function GroupSuggestions() {
             <h2 id="group-suggest-title" className="group-suggest-title">
               분류 안 된 파일을 묶어 정리할까요?
             </h2>
-            <span className="muted">관련 있어 보이는 파일 묶음 {groups.length}개 · 고르기 전에는 아무것도 바뀌지 않습니다</span>
+            <span className="muted">관련 있어 보이는 파일 묶음 {groups.length}개</span>
           </div>
           <ul className="group-suggest-list">
             {shown.map((g) => (

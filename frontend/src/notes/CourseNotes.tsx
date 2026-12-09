@@ -158,11 +158,11 @@ function Badges({ block }: { block: NoteBlock }) {
           </span>
         ) : b.kind === 'note_only' ? (
           <span key={i} className="nt-tag nt-tag-note">
-            {b.weeks.length > 0 ? `${b.weeks.join('·')}주 ` : ''}필기로 더해짐 · 강의 자료에 없음
+            {b.weeks.length > 0 ? `${b.weeks.join('·')}주 ` : ''}내 필기에서 더함
           </span>
         ) : (
           <span key={i} className="nt-tag nt-tag-none">
-            근거 없음 · 자료에서 확인하지 못한 문장
+            출처 없음
           </span>
         ),
       )}
@@ -320,7 +320,7 @@ function Block({
               disabled={remove.isPending}
               onClick={(e) => {
                 e.stopPropagation()
-                if (window.confirm('이 문단을 지울까요? AI가 쓴 문단은 새 자료가 들어와 단원을 다시 쓰면 새로 생길 수 있습니다.'))
+                if (window.confirm('이 문단을 지울까요?'))
                   remove.mutate()
               }}
             >
@@ -385,7 +385,7 @@ function AddBlock({
       </div>
       <p className="muted">
         {origin === 'pasted'
-          ? `ChatGPT·Claude 같은 바깥 AI에서 받은 답을 붙여 넣으면 '${section?.title ?? ''}' 단원 끝에 '외부 AI 답'으로 들어갑니다.`
+          ? `붙여 넣은 글은 '${section?.title ?? ''}' 단원 끝에 들어갑니다.`
           : `'${section?.title ?? ''}' 단원 끝에 내가 쓴 문단으로 들어갑니다.`}
       </p>
       <textarea
@@ -548,8 +548,7 @@ function ChatPanel({
       </p>
       {chat.turns.length === 0 && (
         <p className="muted nt-meta">
-          예: &ldquo;예시 하나 넣어 줘&rdquo;, &ldquo;더 짧게&rdquo;, &ldquo;이 부분이 왜 그런지 설명해 줘&rdquo;. AI는 이 문단의
-          출처 자료만 보고 답합니다. 고친 안은 &lsquo;문단에 반영&rsquo;을 눌러야 노트에 들어갑니다.
+          예: &ldquo;예시 하나 넣어 줘&rdquo;, &ldquo;더 짧게&rdquo;, &ldquo;이 부분이 왜 그런지 설명해 줘&rdquo;
         </p>
       )}
       <div className="nt-chat-log" aria-live="polite">
@@ -575,7 +574,7 @@ function ChatPanel({
           {apply.error && <p className="status status-error">{apply.error.message}</p>}
         </div>
       )}
-      {chat.applied && <p className="status status-ok">문단에 반영했습니다. 다시 정리해도 이 문단은 남습니다.</p>}
+      {chat.applied && <p className="status status-ok">문단에 반영했습니다.</p>}
       <div className="nt-chat-input">
         <textarea
           value={msg}
@@ -656,11 +655,11 @@ function Panel({
               <p className="muted">이 문단은 출처가 없습니다{block.origin === 'user' ? '(내가 쓴 문단)' : ''}.</p>
             )
           ) : (
-            <p className="muted">문단을 누르면 그 문단이 어느 자료(몇 주, 몇 쪽, 녹음 몇 분)에서 왔는지 여기 보입니다.</p>
+            <p className="muted">문단을 누르면 출처가 여기 보입니다.</p>
           ))}
         {tab === 'chat' &&
           (!canWrite ? (
-            <p className="muted">AI가 꺼져 있어 대화할 수 없습니다.</p>
+            <p className="muted">지금은 쓸 수 없습니다.</p>
           ) : chat ? (
             <ChatPanel chat={chat} block={block?.id === chat.blockId ? block : undefined} onChange={setChat} invalidate={invalidate} />
           ) : (
@@ -694,7 +693,7 @@ function Panel({
           ))}
         {tab === 'more' &&
           (formulas.length === 0 ? (
-            <p className="muted">더 볼 것이 없습니다. 자료에 수식이 나오면 여기에 수식 모음이 생깁니다.</p>
+            <p className="muted">수식이 없습니다.</p>
           ) : (
             <ul className="nt-formulas" aria-label={`수식 ${formulas.length}`}>
               <li className="nt-more-head">수식 {formulas.length}</li>
@@ -879,7 +878,7 @@ export default function CourseNotes({ courseId, embed }: { courseId: string; emb
   )
 
   if (q.isPending) return <p className="placeholder">통합 노트를 불러오는 중…</p>
-  if (q.error || !q.data || !note) return <p className="status status-error">통합 노트를 불러오지 못했습니다. {q.error?.message}</p>
+  if (q.error || !q.data || !note) return <p className="status status-error">노트를 불러오지 못했습니다. 새로 고쳐 주세요.</p>
   const canWrite = q.data.can_write
   const writing = note.status === 'writing'
   const blocks = note.sections.flatMap((s) => s.blocks)
@@ -967,7 +966,7 @@ export default function CourseNotes({ courseId, embed }: { courseId: string; emb
             className="link-button"
             disabled={rewrite.isPending}
             onClick={() => {
-              if (window.confirm('노트 전체를 처음부터 다시 정리할까요? 내가 고친 문단과 붙여 넣은 문단은 남습니다. 자료가 많으면 1분 넘게 걸립니다.'))
+              if (window.confirm('노트 전체를 처음부터 다시 정리할까요? 내가 고친 문단과 붙여 넣은 문단은 남습니다.'))
                 rewrite.mutate()
             }}
           >
@@ -1011,7 +1010,7 @@ export default function CourseNotes({ courseId, embed }: { courseId: string; emb
       {(runError || rewrite.error) && <p className="status status-error">{runError ?? rewrite.error?.message}</p>}
       {!writing && note.status === 'failed' && note.error && (
         <p className="status status-error">
-          지난번 정리가 끝나지 않았습니다. {note.error}{' '}
+          지난번 정리가 끝나지 않았습니다.{' '}
           {canWrite && (
             <button type="button" className="link-button" onClick={() => run(true)}>
               다시 시도
@@ -1019,7 +1018,7 @@ export default function CourseNotes({ courseId, embed }: { courseId: string; emb
           )}
         </p>
       )}
-      {!canWrite && <p className="notice">AI가 꺼져 있어 노트를 정리할 수 없습니다. 이미 쓴 노트는 읽고 고칠 수 있습니다.</p>}
+      {!canWrite && <p className="notice">지금은 노트를 새로 정리할 수 없습니다. 이미 정리한 노트는 읽고 고칠 수 있습니다.</p>}
       {note.past && !note.written_at && canWrite && note.files > 0 && !writing && (
         <p className="notice">
           지난 학기 과목이라 자동으로 정리하지 않습니다.{' '}
@@ -1062,13 +1061,11 @@ export default function CourseNotes({ courseId, embed }: { courseId: string; emb
         <div className="nt-empty">
           {note.files === 0 ? (
             <p>
-              글이 있는 자료가 아직 없습니다. eClass 강의 자료를 받으면(과목을 열 때 저절로 받습니다) 버튼을 누르지 않아도 단원별
-              노트로 정리됩니다. 내 필기나 녹음을 더하면 함께 정리합니다.
+              아직 정리할 자료가 없습니다. 강의 자료가 들어오면 단원별 노트로 정리됩니다.
             </p>
           ) : writing ? (
             <p>
-              자료 {note.files}개(강의 자료, 필기, 녹음 출제 암시)를 읽어 단원별로 정리하고 있습니다. 문단마다 어느 자료에서
-              왔는지 붙입니다. 자료 양에 따라 1분 넘게 걸릴 수 있고, 다른 화면으로 가도 계속 정리합니다.
+              자료 {note.files}개를 단원별로 정리하고 있습니다. 다른 화면으로 가도 계속 정리합니다.
             </p>
           ) : note.written_at ? (
             <p>노트에 넣을 내용을 찾지 못했습니다. 자료를 더 올리면 다시 정리합니다.</p>
@@ -1109,7 +1106,7 @@ export default function CourseNotes({ courseId, embed }: { courseId: string; emb
                 <p className="muted">이 범위({view !== 'all' && ranges?.[view] ? weeksText(ranges[view]![0], ranges[view]![1]) : ''})에 든 단원이 없습니다.</p>
               ))}
             {week !== null && shownSections.length > 0 && (
-              <p className="muted nt-week-note">{week}주 자료에서 나온 문단만 보입니다. 단원 전체는 위에서 &lsquo;{view === 'all' ? '모든 주차' : `${RANGE_LABEL[view]} 전체`}&rsquo;를 누르면 보입니다.</p>
+              <p className="muted nt-week-note">{week}주 문단만 보는 중입니다.</p>
             )}
             {shownSections.map((s) => (
               <section key={s.id} id={`note-sec-${s.id}`} className={`nt-section${target === s.id ? ' nt-target' : ''}`}>
@@ -1134,8 +1131,7 @@ export default function CourseNotes({ courseId, embed }: { courseId: string; emb
               </section>
             ))}
             <p className="muted nt-meta">
-              AI가 과목 자료를 단원별로 묶어 쓴 노트라 빠지거나 틀린 곳이 있을 수 있습니다. 문단을 누르면 출처가 보이고, 출처를
-              누르면 원래 자료가 열립니다. 문단 {week === null ? blocks.length : `${shownSections.reduce((n, s) => n + s.blocks.length, 0)}개 / 전체 ${blocks.length}`}개.
+              문단을 누르면 출처가 보입니다. 문단 {week === null ? blocks.length : `${shownSections.reduce((n, s) => n + s.blocks.length, 0)}개 / 전체 ${blocks.length}`}개.
             </p>
           </div>
           {!narrow && panel}

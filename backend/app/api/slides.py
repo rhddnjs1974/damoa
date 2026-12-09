@@ -1,8 +1,10 @@
-"""슬라이드별 보기 API(12/8 최재원 '이해 과목은 슬라이드를 한 장씩 넘기며 밑에 필기·녹음·AI 요약').
+"""슬라이드별 해설 API. 과목 지도 → 강의안 계획 → 묶음마다 쪽 해설(app/domain/services/slides.py).
 
-GET  /api/courses/{course_id}/slides            강의안 PDF 목록과 슬라이드 밑에 붙일 내 필기·녹음 문단
-GET  /api/files/{file_id}/slides                이 강의안의 쪽별 AI 설명(쓴 것만)
-POST /api/files/{file_id}/slides/explain        보는 쪽 근처의 쪽 글을 보내면 아직 없는 쪽의 설명을 쓴다
+GET  /api/courses/{course_id}/slides         강의안 PDF 목록, 곁들일 내 필기·녹음, 과목 지도가 지금 강의안 목록으로 쓰였는지
+POST /api/courses/{course_id}/slides/map     과목 지도 쓰기(이미 있으면 그대로)
+GET  /api/files/{file_id}/slides             이 강의안 계획(흐름·절·쓰는 묶음)과 쓴 쪽 해설
+POST /api/files/{file_id}/slides/plan        모든 쪽 글(그림 위주 쪽은 작은 그림)을 보내 계획 쓰기(이미 있으면 그대로)
+POST /api/files/{file_id}/slides/write       묶음 하나의 쪽 글·그림을 보내 해설 쓰기(계획이 없으면 409)
 """
 
 from __future__ import annotations
@@ -44,6 +46,7 @@ class CompanionOut(BaseModel):
 
 class SlidesOut(BaseModel):
     can_write: bool
+    map_ready: bool  # 과목 지도가 지금 강의안 목록으로 쓰였는지(아니면 계획 전에 /map)
     decks: list[DeckOut]
     companions: list[CompanionOut]
 
@@ -56,26 +59,62 @@ class TermOut(BaseModel):
 class ExplanationOut(BaseModel):
     page: int
     summary: str
-    text: str  # 마크다운(### 소제목, - 목록, **굵게**, `코드`)
+    text: str  # 마크다운(### 소제목, - 목록, 1. 목록, **굵게**, `코드`)
     terms: list[TermOut]
+
+
+class SectionOut(BaseModel):
+    title: str
+    start: int
+    end: int
+    goal: str = ""
+
+
+class PlanOut(BaseModel):
+    page_count: int
+    title: str
+    overview: str
+    sections: list[SectionOut]
+    chunks: list[list[int]]
+
+
+class DeckGuideOut(BaseModel):
+    plan: PlanOut | None
+    explanations: list[ExplanationOut]
 
 
 class PageIn(BaseModel):
     page: int = Field(ge=1, le=2000)
     text: str = Field(max_length=20_000)
-    hints: list[str] = Field(default_factory=list, max_length=10)
     image: str | None = Field(default=None, max_length=900_000)  # 슬라이드 그림 JPEG(base64)
-    before: str = Field(default="", max_length=2_000)
-    after: str = Field(default="", max_length=2_000)
 
 
-class ExplainIn(BaseModel):
-    pages: list[PageIn] = Field(max_length=5)
+class PlanIn(BaseModel):
+    pages: list[PageIn] = Field(max_length=2000)
+
+
+class WriteIn(BaseModel):
+    pages: list[PageIn] = Field(max_length=svc.CHUNK_PAGES)
 
 
 def _ex(rows: list[SlideExplanation]) -> list[ExplanationOut]:
     return [ExplanationOut(page=r.page, summary=r.summary or "", text=r.text, terms=[TermOut(**t) for t in (r.terms or [])])
             for r in rows]
+
+
+def _guide(session: Session, user: User, course: Course, file: File) -> DeckGuideOut:
+    plan = svc.plan_out(svc.get_plan(session, file), svc.get_map(session, user, course), file)
+    return DeckGuideOut(plan=PlanOut(**plan) if plan else None, explanations=_ex(svc.current(svc.explanations(session, file))))
+
+
+def _need(client: LlmClient | None) -> LlmClient:
+    if client is None:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail={"message": "지금은 해설을 쓸 수 없습니다"})
+    return client
+
+
+def _pages(body: PlanIn | WriteIn) -> list[svc.PageIn]:
+    return [svc.PageIn(page=p.page, text=p.text, image=p.image) for p in body.pages]
 
 
 def _deck(session: Session, user: User, file_id: uuid.UUID) -> tuple[File, Course]:
@@ -92,29 +131,48 @@ def _deck(session: Session, user: User, file_id: uuid.UUID) -> tuple[File, Cours
 def course_slides(course_id: uuid.UUID, session: Session = Depends(get_session), user: User = Depends(get_current_user),
                   client: LlmClient | None = Depends(get_enrich_client)) -> SlidesOut:
     course = _course(session, user, course_id)
-    return SlidesOut(can_write=client is not None,
+    return SlidesOut(can_write=client is not None, map_ready=svc.map_ready(session, user, course),
                      decks=[DeckOut(**d) for d in svc.decks(session, user, course)],
                      companions=[CompanionOut(**c) for c in svc.companions(session, user, course)])
 
 
-@router.get("/files/{file_id}/slides", response_model=list[ExplanationOut])
-def deck_explanations(file_id: uuid.UUID, session: Session = Depends(get_session),
-                      user: User = Depends(get_current_user)) -> list[ExplanationOut]:
-    file, _ = _deck(session, user, file_id)
-    return _ex(svc.current(svc.explanations(session, file)))
-
-
-@router.post("/files/{file_id}/slides/explain", response_model=list[ExplanationOut])
-def explain_slides(file_id: uuid.UUID, body: ExplainIn, session: Session = Depends(get_session),
-                   user: User = Depends(get_current_user),
-                   client: LlmClient | None = Depends(get_enrich_client)) -> list[ExplanationOut]:
-    file, course = _deck(session, user, file_id)
-    if client is None:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail={"message": "AI 설명을 쓸 수 없는 서버입니다"})
-    pages = [svc.PageIn(page=p.page, text=p.text, hints=p.hints, image=p.image, before=p.before, after=p.after)
-             for p in body.pages]
+@router.post("/courses/{course_id}/slides/map", response_model=dict[str, bool])
+def course_map(course_id: uuid.UUID, session: Session = Depends(get_session), user: User = Depends(get_current_user),
+               client: LlmClient | None = Depends(get_enrich_client)) -> dict[str, bool]:
+    course = _course(session, user, course_id)
     try:
-        rows = svc.explain(session, user, course, file, pages, client, _limits(session, user))
+        svc.build_map(session, user, course, _need(client), _limits(session, user))
     except notes.NoteError as exc:
         raise _raise(exc) from None
-    return _ex(rows)
+    return {"ready": True}
+
+
+@router.get("/files/{file_id}/slides", response_model=DeckGuideOut)
+def deck_guide(file_id: uuid.UUID, session: Session = Depends(get_session),
+               user: User = Depends(get_current_user)) -> DeckGuideOut:
+    file, course = _deck(session, user, file_id)
+    return _guide(session, user, course, file)
+
+
+@router.post("/files/{file_id}/slides/plan", response_model=DeckGuideOut)
+def deck_plan(file_id: uuid.UUID, body: PlanIn, session: Session = Depends(get_session),
+              user: User = Depends(get_current_user),
+              client: LlmClient | None = Depends(get_enrich_client)) -> DeckGuideOut:
+    file, course = _deck(session, user, file_id)
+    try:
+        svc.build_plan(session, user, course, file, _pages(body), _need(client), _limits(session, user))
+    except notes.NoteError as exc:
+        raise _raise(exc) from None
+    return _guide(session, user, course, file)
+
+
+@router.post("/files/{file_id}/slides/write", response_model=DeckGuideOut)
+def deck_write(file_id: uuid.UUID, body: WriteIn, session: Session = Depends(get_session),
+               user: User = Depends(get_current_user),
+               client: LlmClient | None = Depends(get_enrich_client)) -> DeckGuideOut:
+    file, course = _deck(session, user, file_id)
+    try:
+        svc.write(session, user, course, file, _pages(body), _need(client), _limits(session, user))
+    except notes.NoteError as exc:
+        raise _raise(exc) from None
+    return _guide(session, user, course, file)

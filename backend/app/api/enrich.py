@@ -165,7 +165,7 @@ def request_handwriting(file_id: uuid.UUID, session: Session = Depends(get_sessi
                         client: LlmClient | None = Depends(get_enrich_client)) -> ProcessingOut:
     """'손글씨까지 읽기': 처음부터 다시 읽게 표시한다. 실제 인식은 /step을 부른다."""
     if client is None:
-        raise HTTPException(status_code=503, detail={"message": "AI 처리가 꺼져 있습니다"})
+        raise HTTPException(status_code=503, detail={"message": "지금은 쓸 수 없는 기능입니다"})
     file = _own_file(session, user, file_id)
     try:
         ft = svc.request_handwriting(session, file, reader, max_pages=settings.ENRICH_MAX_PAGES,
@@ -182,7 +182,7 @@ async def handwriting_step(file_id: uuid.UUID, image: UploadFile | None = Upload
                            client: LlmClient | None = Depends(get_enrich_client)) -> ProcessingOut:
     """필기 인식 한 걸음. image: 화면이 줄인 사진 사본(JPEG, 사진일 때만)."""
     if client is None:
-        raise HTTPException(status_code=503, detail={"message": "AI 처리가 꺼져 있습니다"})
+        raise HTTPException(status_code=503, detail={"message": "지금은 쓸 수 없는 기능입니다"})
     file = _own_file(session, user, file_id)
     copy = None
     if image is not None:
@@ -213,7 +213,7 @@ def guess_blanks(file_id: uuid.UUID, session: Session = Depends(get_session), us
                  client: LlmClient | None = Depends(get_enrich_client)) -> ProcessingOut:
     """비어 있는 빈칸 AI 추측(본문은 바꾸지 않음, 따로 표시)."""
     if client is None:
-        raise HTTPException(status_code=503, detail={"message": "AI 처리가 꺼져 있습니다"})
+        raise HTTPException(status_code=503, detail={"message": "지금은 쓸 수 없는 기능입니다"})
     file = _own_file(session, user, file_id)
     try:
         svc.guess_blanks(session, user, file, client, limits=_limits(session, user))
@@ -252,7 +252,7 @@ def transcript_step(file_id: uuid.UUID, session: Session = Depends(get_session),
                     client: LlmClient | None = Depends(get_enrich_client)) -> TranscriptOut:
     """전사본 본문 AI 교정 한 걸음(11/28 최재원 결정). 다 고치면 출제 암시 카드를 다시 만든다."""
     if client is None:
-        raise HTTPException(status_code=503, detail={"message": "AI 처리가 꺼져 있습니다"})
+        raise HTTPException(status_code=503, detail={"message": "지금은 쓸 수 없는 기능입니다"})
     file = _own_file(session, user, file_id)
     try:
         ft, cards, note = svc.run_transcript_step(session, user, file, client, limits=_limits(session, user))

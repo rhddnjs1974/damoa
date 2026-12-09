@@ -208,7 +208,7 @@ def ai_generate(body: GenerateIn, session: Session = Depends(get_session), user:
                 client: LlmClient | None = Depends(get_llm_client)) -> ArtifactOut:
     if client is None:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                            detail={"message": "AI가 아직 연결되지 않았습니다(서버에 Claude API 키가 없음)"})
+                            detail={"message": "지금은 쓸 수 없는 기능입니다"})
     if body.week_from and body.week_to and body.week_from > body.week_to:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"message": "주차 범위가 거꾸로입니다"})
     course = _own_course(session, user, body.course_id)

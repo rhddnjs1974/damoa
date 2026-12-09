@@ -143,7 +143,7 @@ export function HandwritingText({ p }: { p: Processing }) {
       )}
       {showTopics ? (
         <>
-          <p className="muted">AI가 같은 주제끼리 다시 묶은 것입니다. 빠지거나 잘못 묶인 곳이 있을 수 있으니 원래 순서와 함께 봐 주세요.</p>
+          <p className="muted">같은 주제끼리 묶어 본 것입니다. 원래 순서와 함께 봐 주세요.</p>
           <div className="en-text" tabIndex={0} aria-label="주제별 정리">
             {topics.map((t, i) => (
               <section key={i} className="en-topic">

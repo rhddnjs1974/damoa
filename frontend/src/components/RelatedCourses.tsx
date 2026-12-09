@@ -73,7 +73,7 @@ function OverlapCard({ r }: { r: OverlapCourse }) {
         {r.is_current && <span className="badge">이번 학기</span>}
       </div>
       <p className="rel-shared">
-        겹치는 개념: {r.shared.join(', ')} <span className="muted">(자료 {r.pair_count}쌍)</span>
+        겹치는 개념: {r.shared.join(', ')}
       </p>
       {r.examples.length > 0 && (
         <ul className="rel-evidence" aria-label="겹치는 자료 예">
@@ -121,8 +121,7 @@ function RelatedCourses({ course }: { course: CourseDetail }) {
           </h2>
           {r.catalog_links === 0 ? (
             <p className="placeholder">
-              학과 교육과정표가 아직 입력되지 않아 연관 과목을 보여 줄 수 없습니다. 팀이 교육과정표를 옮겨 적으면 여기에
-              나옵니다.
+              아직 교육과정 정보가 없습니다.
             </p>
           ) : r.earlier.length === 0 ? (
             <p className="placeholder">
@@ -164,8 +163,7 @@ function RelatedCourses({ course }: { course: CourseDetail }) {
             </div>
           )}
           <p className="muted rel-foot">
-            근거: 선수과목·연관 과목은 팀이 학과 교육과정표를 보고 직접 입력한 관계입니다(과목 이름으로 맞춤).
-            {overlap.length > 0 && ' 내용이 겹치는 과목은 내 강의 자료에서 뽑은 개념을 비교해 찾았습니다(과제물은 뺌).'}
+            학과 교육과정과 강의 자료 내용을 기준으로 찾았습니다.
           </p>
         </section>
       )}

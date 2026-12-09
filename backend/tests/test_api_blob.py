@@ -88,7 +88,7 @@ def test_direct_upload_is_refused_on_vercel(api: TestClient, monkeypatch: pytest
     monkeypatch.setenv("VERCEL", "1")
     res = api.post("/api/files", files=[("files", ("a.txt", b"hello", "text/plain"))])
     assert res.status_code == 409
-    assert "새로고침" in res.json()["detail"]["message"]
+    assert "새로 고친" in res.json()["detail"]["message"]
 
 
 # --- 업로드 토큰(/api/blob-upload) ----------------------------------------------------

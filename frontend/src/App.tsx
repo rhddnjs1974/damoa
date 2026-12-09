@@ -137,22 +137,22 @@ function EclassCard({ me }: { me: Me }) {
       </div>
       <div className="connect-sub">
         {!configured ? (
-          <Link to="/settings">토큰을 넣으면 연결됩니다</Link>
+          <Link to="/settings">eClass 연결하기</Link>
         ) : problem === 'auth' ? (
           <>
-            저장된 토큰으로 연결하지 못했습니다. 만료되었거나 지워졌을 수 있습니다. <Link to="/settings">새 토큰 넣기</Link>
+            eClass 연결이 끊겼습니다. <Link to="/settings">다시 연결하기</Link>
           </>
         ) : problem === 'sync' ? (
-          '마지막 동기화가 eClass 쪽 문제로 실패했습니다. 잠시 뒤 다시 해 주세요'
+          'eClass에서 받지 못했습니다. 잠시 뒤 다시 해 주세요'
         ) : problem === 'internal' ? (
-          '마지막 동기화가 실패했습니다. 잠시 뒤 다시 해 주세요'
+          '동기화하지 못했습니다. 잠시 뒤 다시 해 주세요'
         ) : last ? (
           `${new Date(last).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 동기화됨`
         ) : (
           '아직 동기화 전'
         )}
       </div>
-      {start.error && <div className="connect-sub status-error">{start.error.message}</div>}
+      {start.error && <div className="connect-sub status-error">동기화를 시작하지 못했습니다</div>}
     </div>
   )
 }
@@ -566,7 +566,7 @@ function SignedInApp() {
     return (
       <div className="auth">
         <div className="auth-card">
-          <p className="status status-error">로그인 상태를 확인하지 못했습니다. {me.error.message}</p>
+          <p className="status status-error">로그인 상태를 확인하지 못했습니다.</p>
           <button type="button" onClick={() => me.refetch()}>
             다시 시도
           </button>

@@ -719,3 +719,16 @@ button.nt-chip-ref {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* 12/9 시연 다듬기: 문단 아래 고치기·지우기는 그 문단에 마우스를 올리거나 고르면 보인다(마우스가 있는 화면만) */
+@media (hover: hover) {
+  .nt-block .nt-block-actions {
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+  .nt-block:hover .nt-block-actions,
+  .nt-block:focus-within .nt-block-actions,
+  .nt-block.nt-selected .nt-block-actions {
+    opacity: 1;
+  }
+}

@@ -18,15 +18,6 @@ import { CourseSelect, WeekInput } from './CourseSelect.tsx'
 import { useIsProjectCourse } from './courseKind.ts'
 import Icon from './Icon.tsx'
 
-const METHOD_LABEL: Record<string, string> = {
-  pdf: 'PDF 본문',
-  pptx: 'PPT 본문',
-  docx: 'Word 본문',
-  hwpx: '한글(HWPX) 본문',
-  hwp: '한글(HWP) 본문',
-  text: '글자 파일 본문',
-  none: '본문 없음(파일 이름·날짜만)',
-}
 
 // 이보다 확신이 낮으면 숫자 대신 '확인 필요'로 알린다
 const LOW_CONFIDENCE = 0.5
@@ -175,7 +166,7 @@ function DecisionCard({ item, onDecided }: { item: Item; onDecided: (key: string
       <div className="decision-flags">
         {unclassified && <span className="badge badge-warn">분류 못 함</span>}
         {(low || elsewhere) && <span className="badge badge-warn">확인 필요</span>}
-        {result?.text_method === 'none' && <span className="badge badge-muted">본문을 못 읽어 이름·날짜로만 판단</span>}
+        {result?.text_method === 'none' && <span className="badge badge-muted">파일 이름으로 분류</span>}
       </div>
       {result && <SimilarNote result={result} />}
       {elsewhere && !editing && (
@@ -183,7 +174,6 @@ function DecisionCard({ item, onDecided }: { item: Item; onDecided: (key: string
         <p className="decision-similar">
           <span>
             내용으로는 <b>{elsewhere.course_name}</b> 자료로 보입니다
-            <span className="muted"> (확신 {Math.round(elsewhere.score * 100)}%)</span>
           </span>
           <button
             type="button"
@@ -274,11 +264,6 @@ function DecisionCard({ item, onDecided }: { item: Item; onDecided: (key: string
                 <li key={r}>{r}</li>
               ))}
               {result.suggestion.week_reason && <li>주차: {result.suggestion.week_reason}</li>}
-              <li className="muted">
-                {METHOD_LABEL[result.text_method] ?? result.text_method}
-                {result.text_chars > 0 && ` ${result.text_chars.toLocaleString()}자`}
-                {!manual && result.suggestion.course_id && ` · 확신 ${Math.round(result.suggestion.confidence * 100)}%`}
-              </li>
             </ul>
           </details>
         )}
@@ -525,7 +510,7 @@ function DecisionPanel() {
             </button>
           </span>
         )}
-        <button type="button" className="decision-close" onClick={close} aria-label="판단 창 닫기">
+        <button type="button" className="decision-close" onClick={close} aria-label="닫기">
           <Icon name="close" size={16} />
         </button>
       </div>

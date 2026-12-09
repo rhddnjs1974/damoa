@@ -240,7 +240,7 @@ function Links({ project }: { project: ProjectDetail }) {
         <button type="button" className="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
           링크 저장
         </button>
-        <span className="muted">주소와 이름만 저장합니다(그 페이지를 읽어 오지 않음).</span>
+        
       </div>
       {save.error && <p className="status status-error">{save.error.message}</p>}
     </div>

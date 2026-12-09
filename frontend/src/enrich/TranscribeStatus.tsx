@@ -14,10 +14,10 @@ export default function TranscribeStatus() {
   let value: number | null = null
   if (progress.stage === 'decoding') text = '녹음을 푸는 중'
   else if (progress.stage === 'loading') {
-    text = progress.total > 0 ? `받아 적기 모델을 받는 중(처음 한 번, ${mb(progress.loaded)}/${mb(progress.total)})` : '받아 적기 모델을 준비하는 중'
+    text = progress.total > 0 ? `받아 적기 준비 중(처음 한 번만, ${mb(progress.loaded)}/${mb(progress.total)})` : '받아 적기 준비 중'
     value = progress.total > 0 ? progress.loaded / progress.total : null
   } else {
-    text = `받아 적는 중 ${progress.done}/${progress.total}조각${progress.device === 'webgpu' ? '' : ' (그래픽 가속 없이 도는 중이라 느릴 수 있습니다)'}`
+    text = `받아 적는 중 ${progress.done}/${progress.total}조각${progress.device === 'webgpu' ? '' : ' (조금 느릴 수 있습니다)'}`
     value = progress.total > 0 ? progress.done / progress.total : null
   }
   return (
@@ -31,7 +31,7 @@ export default function TranscribeStatus() {
         <span className="muted">녹음은 이 컴퓨터에서만 처리하고 글자만 올립니다.</span>
         <label>
           정확도{' '}
-          <select value={audioModel} onChange={(e) => setAudioModel(e.target.value as ModelKey)} aria-label="받아 적기 모델">
+          <select value={audioModel} onChange={(e) => setAudioModel(e.target.value as ModelKey)} aria-label="받아 적기 정확도">
             {(Object.keys(MODELS) as ModelKey[]).map((k) => (
               <option key={k} value={k}>
                 {MODELS[k].label}

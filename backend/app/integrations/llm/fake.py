@@ -163,14 +163,36 @@ class ScriptedFakeLlmClient:
             reply = _scripted_note(prompt)
         elif "assign" in props:
             reply = _scripted_route(prompt)
-        elif "pages" in props:  # 12/8 슬라이드별 설명: 쪽마다 슬라이드 글 앞부분으로 만든 예시
+        elif props == {"overview", "decks"}:  # 슬라이드 해설 1단계: 과목 지도
             import re
 
+            found = re.findall(r"^\[(D\d+)\] (.+)$", prompt, re.M)
+            reply = {"overview": "(시험용 예시) 이 과목은 강의안 순서대로 개념을 쌓아 갑니다.", "decks": [
+                {"deck": d, "title": f"(시험용 예시) {label}", "summary": f"(시험용 예시) {label}에서 다루는 내용",
+                 "concepts": ["개념 하나", "개념 둘"], "builds_on": [found[i - 1][0]] if i > 0 else [],
+                 "leads_to": [found[i + 1][0]] if i + 1 < len(found) else []}
+                for i, (d, label) in enumerate(found)]}
+        elif props == {"overview", "sections", "pages"}:  # 2단계: 강의안 계획
+            import re
+
+            nums = [int(n) for n in re.findall(r"^\[(\d+)쪽\] ", prompt.split("[쪽 글]", 1)[-1], re.M)]
+            last = max(nums) if nums else 1
+            reply = {"overview": "(시험용 예시) 이 강의는 앞 강의에 이어 핵심 개념을 차례로 설명합니다.",
+                     "sections": [{"title": "(시험용 예시) 첫 묶음", "start": 1, "end": last, "goal": "흐름 이해"}],
+                     "pages": [{"page": n, "role": "title" if n == 1 else "concept",
+                                "depth": "brief" if n == 1 else ("deep" if n % 3 == 0 else "normal"),
+                                "points": [] if n == 1 else [f"{n}쪽 핵심"], "connect": "",
+                                "emphasis": "교수님이 시험에 낸다고 함" if n == 2 else ""} for n in nums]}
+        elif props == {"pages"}:  # 3단계: 계획을 따라 묶음으로 쪽 해설
+            import re
+
+            part = prompt.split("[쓸 쪽]", 1)[-1]
             reply = {"pages": [
-                {"page": int(n), "summary": f"(시험용 예시) {n}쪽 한 줄 요약",
-                 "text": f"(시험용 예시) {n}쪽은 '{' '.join(body.split())[:90]}' 내용을 다룹니다.\n\n### 시험 포인트\n- **예시** 항목 `code`",
+                {"page": int(n), "summary": "" if depth == "brief" else f"(시험용 예시) {n}쪽 한 줄 요약",
+                 "text": (f"(시험용 예시) {n}쪽은 '{' '.join(body.split())[:90]}' 내용을 다룹니다."
+                          + ("" if depth == "brief" else "\n\n### 시험 포인트\n- **예시** 항목 `code`")),
                  "terms": [{"name": w, "text": "(시험용 예시) 이 슬라이드의 용어"} for w in re.findall(r"[A-Za-z]{6,}", body)[:2]]}
-                for n, body in re.findall(r"\[(\d+)쪽\]\n(.*?)(?=\n\[\d+쪽\]|\Z)", prompt, re.S)
+                for n, depth, body in re.findall(r"^\[(\d+)쪽\] 깊이: (\w+)[^\n]*\n(.*?)(?=\n\[\d+쪽\] 깊이|\Z)", part, re.S | re.M)
             ]}
         elif props == {"reply", "proposal"}:
             raw = prompt.split("문단: ", 1)[-1].splitlines()[0]

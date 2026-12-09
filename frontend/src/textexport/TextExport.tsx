@@ -49,8 +49,8 @@ export default function TextExport({ course }: { course: CourseDetail }) {
       const data = await exportCourseText(course.id, { fileIds, part })
       downloadData(data.markdown, exportFileName(data), MIME.md)
       setState({ step: 'ready', scope, fileIds, data, copied: null })
-    } catch (e) {
-      setState({ step: 'error', message: `글을 내보내지 못했습니다. ${e instanceof Error ? e.message : ''}` })
+    } catch {
+      setState({ step: 'error', message: '글을 내보내지 못했습니다. 다시 시도해 주세요.' })
     }
   }
   const copy = async () => {
@@ -83,11 +83,9 @@ export default function TextExport({ course }: { course: CourseDetail }) {
 
   return (
     <details className="bulk-download text-export">
-      <summary>AI에 넣을 글로 내보내기</summary>
+      <summary>글 모아 받기</summary>
       <p className="muted">
-        올린 파일에서 다모아가 뽑아 둔 글(문서 본문, 손글씨 인식, 녹음 전사본, 출제 암시 카드)을 Markdown(.md) 파일 하나로 내려받습니다.
-        ChatGPT·Claude 같은 AI에 파일로 올리거나 붙여 넣을 수 있습니다. AI를 새로 부르지 않고, 내보낸 글은 다모아에 남지 않습니다. 이메일
-        주소는 지우고 넣습니다.
+        내 자료의 글(문서 본문, 손글씨, 녹음 글, 교수님 강조)을 Markdown(.md) 파일 하나로 받습니다. 이메일 주소는 지우고 넣습니다.
       </p>
       <div className="bulk-download-actions">
         <button type="button" className="primary" disabled={busy} onClick={() => void run('course', 1, undefined)}>

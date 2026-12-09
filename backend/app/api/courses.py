@@ -839,7 +839,7 @@ def import_lecture_materials(
     except LmsAuthError:
         session.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,
-                            detail={"message": "eClass 인증이 만료되었습니다. 설정에서 토큰을 다시 넣어 주세요"}) from None
+                            detail={"message": "eClass 연결이 끊겼습니다. 설정에서 다시 연결해 주세요"}) from None
     return LectureImportOut(imported=report.imported, same=report.same, videos=report.videos, archives=report.archives, remaining=report.remaining,
                             failed=report.failed, no_room=report.no_room, errors=report.errors[:5])
 

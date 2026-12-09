@@ -36,4 +36,4 @@ def decrypt_token(ciphertext: str, secret: str) -> str:
         return _fernet(secret).decrypt(ciphertext.encode("ascii")).decode("utf-8")
     except (InvalidToken, ValueError):
         # 키가 바뀌었거나 값이 깨짐. 원인 문장에 암호문·키를 넣지 않는다
-        raise TokenBoxError("저장된 eClass 토큰을 풀 수 없습니다. 설정에서 토큰을 다시 넣어 주세요") from None
+        raise TokenBoxError("eClass 연결이 끊겼습니다. 설정에서 다시 연결해 주세요") from None

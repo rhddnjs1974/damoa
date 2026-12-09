@@ -4,10 +4,10 @@ import type { TimelineCourse } from '../api/client.ts'
 
 function courseTitle(c: TimelineCourse): string {
   const parts: string[] = []
-  if (c.restricted) parts.push('eClass가 기간이 지나 이름과 내용을 주지 않는 과목')
+  if (c.restricted) parts.push('지난 학기 과목')
   else if (!c.details_synced) parts.push('과제·주차는 아직 안 가져옴')
   else parts.push(`과제 ${c.assignment_count}개 · 낸 과제 ${c.submitted_count}개 · 파일 ${c.file_count}개`)
-  if (c.is_credit === false) parts.push(c.credit_by === 'user' ? '비교과(직접 고침)' : '비교과(다모아 판단)')
+  if (c.is_credit === false) parts.push(c.credit_by === 'user' ? '비교과(직접 고침)' : '비교과')
   return parts.join(' · ')
 }
 

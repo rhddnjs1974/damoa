@@ -263,7 +263,7 @@ function DayDrop({
   children?: ReactNode
 }) {
   const [, m, d] = date.split('-').map(Number)
-  const { over, zone } = useDropZone({ date }, `놓으면 ${m}/${d}이(가) 든 주차로 넣습니다(과목은 파일 내용으로 찾습니다)`)
+  const { over, zone } = useDropZone({ date }, `놓으면 ${m}/${d} 주차에 넣습니다`)
   return (
     <div className={`${className} ${over ? 'drop-on' : ''}`} data-date={date} onClick={() => onSelect(date)} {...zone}>
       {children}
@@ -545,7 +545,7 @@ function Calendar({
       </div>
       {error ? (
         <p className="status status-error cal-state" role="alert">
-          이 {unit} 일정을 불러오지 못했습니다: {error}
+          이 {unit} 일정을 불러오지 못했습니다.
         </p>
       ) : (
         loading && (
@@ -674,7 +674,7 @@ function SidePanel({
           {day === today ? '오늘' : '고른 날'} <small>{dayLabel(day)}</small>
         </h3>
         {dayError ? (
-          <p className="status status-error">이 날 일정을 불러오지 못했습니다: {dayError}</p>
+          <p className="status status-error">이 날 일정을 불러오지 못했습니다.</p>
         ) : dayLoading ? (
           <p className="muted">이 날 일정을 불러오는 중…</p>
         ) : list.length ? (
@@ -984,7 +984,7 @@ function EventForm({
               </div>
               {startDay !== null && f.days.length > 0 && !f.days.includes(startDay) && (
                 <p className="hint ev-days-warn">
-                  시작 날짜({dayLabel(f.date)})의 요일이 반복 요일에 없습니다. 이대로는 그날에 보이지 않아 저장하지 않습니다
+                  시작 날짜({dayLabel(f.date)})의 요일을 반복 요일에 넣어 주세요
                 </p>
               )}
               <label>
@@ -1193,10 +1193,10 @@ function HomePage({ me }: { me: Me }) {
   return (
     <div className="page">
       <DraftSwitch draftKey="home-today" />
-      {!me.lms.configured && (
+      {!me.lms.configured && thisMonth.isSuccess && courses.length === 0 && (
         <section className="card">
           <strong>eClass를 연결하면 내 과목과 과제 마감이 여기에 나옵니다.</strong>{' '}
-          <Link to="/settings">설정에서 토큰 넣기 →</Link>
+          <Link to="/settings">설정에서 eClass 연결하기 →</Link>
         </section>
       )}
       {thisMonth.error && <p className="status status-error">{thisMonth.error.message}</p>}

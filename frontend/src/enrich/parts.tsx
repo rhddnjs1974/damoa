@@ -22,20 +22,19 @@ import {
 import { isImageName, runHandwriting } from './runner.ts'
 
 const IMPORTANCE: Record<Highlight['importance'], string> = { high: '높음', mid: '중간', low: '낮음' }
-const CONF = { high: '높음', mid: '중간', low: '낮음' } as const
 
 function statusText(p: Processing): string | null {
   if (p.kind === 'transcript') {
-    const label = p.media_seconds ? `강의 녹음 전사본(${formatTime(p.media_seconds)})` : '강의 녹음 전사본'
-    if (p.status === 'pending' || p.status === 'running') return `${label}, AI가 오타를 고치는 중(${p.pages_done}/${p.pages_total ?? '?'}조각)`
-    if (p.status === 'failed') return `${label}, 오타 고치기 실패: ${p.error ?? ''}`
+    const label = p.media_seconds ? `강의 녹음 글(${formatTime(p.media_seconds)})` : '강의 녹음 글'
+    if (p.status === 'pending' || p.status === 'running') return `${label}, 글을 다듬는 중(${p.pages_done}/${p.pages_total ?? '?'})`
+    if (p.status === 'failed') return `${label}, 다듬지 못했습니다`
     return label
   }
   if (p.kind !== 'handwriting') return null
-  if (p.status === 'pending') return '손글씨까지 읽을 차례입니다'
+  if (p.status === 'pending') return '손글씨 읽기 대기 중'
   if (p.status === 'running') return `손글씨까지 읽는 중(${p.pages_done}/${p.pages_total ?? '?'}쪽)`
   if (p.status === 'done') return '손글씨까지 읽었습니다'
-  if (p.status === 'failed') return `읽지 못했습니다: ${p.error ?? ''}`
+  if (p.status === 'failed') return '읽지 못했습니다'
   if (p.status === 'skipped') return p.error ?? '이 파일은 읽지 않았습니다'
   return null
 }
@@ -100,7 +99,7 @@ export function ProcessingBar({ fileId, filename, compact }: { fileId: string; f
         )}
         {isTextName(filename) && p.kind !== 'transcript' && (
           <button type="button" disabled={busy} onClick={() => act.mutate('transcript')}>
-            강의 녹음 전사본으로 보기
+            강의 녹음 글로 보기
           </button>
         )}
         {p.kind === 'transcript' && (
@@ -110,7 +109,7 @@ export function ProcessingBar({ fileId, filename, compact }: { fileId: string; f
         )}
         {p.original_text !== null && (
           <button type="button" disabled={busy} onClick={() => act.mutate('revert')}>
-            처리 전으로 되돌리기
+            원래대로 되돌리기
           </button>
         )}
         {compact && (p.kind || p.original_text !== null) && (
@@ -129,11 +128,11 @@ export function BlankGuesses({ p }: { p: Processing }) {
   return (
     <section className="card">
       <h2>AI가 추측한 빈칸</h2>
-      <p className="muted">자료에 적힌 답이 아니라 AI의 추측입니다. 본문에는 넣지 않았습니다.</p>
+      <p className="muted">자료에 적힌 답이 아니라 추측입니다.</p>
       <ul className="plain en-guesses">
         {p.blank_guesses.map((g, i) => (
           <li key={i}>
-            <span className="en-guess">{g.guess}</span>{g.confidence && <span className="muted"> (자신 {CONF[g.confidence]})</span>} <span className="muted">{g.context.replace('【?】', '[ ? ]')}</span>
+            <span className="en-guess">{g.guess}</span><span className="muted">{g.context.replace('【?】', '[ ? ]')}</span>
             {g.basis && <span className="muted"> (근거: {g.basis})</span>}
           </li>
         ))}
@@ -183,7 +182,7 @@ export function HighlightList({
           {c.corrected && c.corrected !== c.quote && <p className="en-corrected">정리: {c.corrected}</p>}
           <p className="muted">{c.reason}</p>
           {onVote && (
-            <div className="en-vote" role="group" aria-label="이 판단이 맞나요?">
+            <div className="en-vote" role="group" aria-label="맞나요?">
               <button type="button" aria-pressed={c.verdict === 'agree'} onClick={() => onVote(c.id, c.verdict === 'agree' ? null : 'agree')}>
                 맞아요
               </button>

@@ -199,8 +199,8 @@ export default function PdfFigures({ sources, text }: { sources: NoteSource[]; t
           <a href={`${fileContentUrl(s.fileId)}#page=${s.page}`} target="_blank" rel="noreferrer" title="PDF 그 쪽 열기">
             <img src={f.url} width={f.w} height={f.h} alt={`${s.filename} ${s.page}쪽 그림`} loading="lazy" />
           </a>
-          <figcaption className="muted" title={s.guessed ? '문단 글과 가장 비슷한 쪽을 골랐습니다' : undefined}>
-            {s.filename} {s.page}쪽{s.guessed ? ' · 글이 가장 비슷한 쪽' : ''}
+          <figcaption className="muted">
+            {s.filename} {s.page}쪽
           </figcaption>
         </figure>
       ))}

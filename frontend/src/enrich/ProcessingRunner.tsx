@@ -67,7 +67,7 @@ export default function ProcessingRunner() {
   if (stopped) {
     return (
       <div className="en-runner" role="status">
-        파일 처리를 멈췄습니다: {stopped}{' '}
+        파일 처리를 멈췄습니다.{' '}
         <button type="button" className="link-button" onClick={() => setStopped(null)}>
           닫기
         </button>
@@ -77,7 +77,7 @@ export default function ProcessingRunner() {
   if (!run) return null
   return (
     <div className="en-runner" role="status" aria-live="polite">
-      {run.kind === 'transcript' ? '전사본 오타를 고치는 중' : '손글씨까지 읽는 중'}: {run.name}
+      {run.kind === 'transcript' ? '녹음 글을 다듬는 중' : '손글씨까지 읽는 중'}: {run.name}
       {run.total && run.total > 1 ? ` (${run.done}/${run.total}${run.kind === 'transcript' ? '조각' : '쪽'})` : ''}
     </div>
   )

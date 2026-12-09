@@ -785,7 +785,7 @@ def upload_evidence(
     """내 PC: 증빙 파일을 이 서버에 바로 올린다. 배포 서버는 /evidence/register(Blob)."""
     if os.environ.get("VERCEL"):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,
-                            detail={"message": "배포 서버는 파일을 이 경로로 받지 않습니다. 화면을 새로고침한 뒤 다시 올려 주세요"})
+                            detail={"message": "지금은 파일을 올릴 수 없습니다. 새로 고친 뒤 다시 올려 주세요"})
     item = _own_item(session, user, item_id)
     data = file.file.read(MAX_EVIDENCE_BYTES + 1)
     return _save_evidence(session, user, item, file.filename or "", file.content_type, data, None, storage_dir)
@@ -803,7 +803,7 @@ def register_evidence(
     user: User = Depends(get_current_user), storage_dir: Any = Depends(get_storage_dir),
 ) -> ProfileItemOut:
     if not blob_enabled():
-        raise _bad("이 서버는 Blob 올리기를 쓰지 않습니다")
+        raise _bad("지금은 파일을 올릴 수 없습니다. 새로 고친 뒤 다시 올려 주세요")
     if not _own_blob_path(user, body.pathname):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"message": "내가 올린 파일이 아닙니다"})
     try:
@@ -893,7 +893,7 @@ def upload_photo(
     """내 PC: 수상 사진을 이 서버에 바로 올린다. 형식을 확인하고 위치 등 촬영 정보를 한 번 더 지운 뒤 저장한다."""
     if os.environ.get("VERCEL"):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,
-                            detail={"message": "배포 서버는 파일을 이 경로로 받지 않습니다. 화면을 새로고침한 뒤 다시 올려 주세요"})
+                            detail={"message": "지금은 파일을 올릴 수 없습니다. 새로 고친 뒤 다시 올려 주세요"})
     data = file.file.read(MAX_PHOTO_BYTES + 1)
     if len(data) > MAX_PHOTO_BYTES:
         raise _too_big_photo()
@@ -920,7 +920,7 @@ def register_photo(
     """배포 서버: 브라우저가 Blob에 올린 사진을 등록한다. 서버가 Blob 실물을 다시 쓰지 못하므로 촬영 정보(EXIF 등)가
     남아 있으면 받지 않는다(화면은 늘 canvas로 다시 그려 올리므로 정상 흐름에서는 남아 있지 않다)."""
     if not blob_enabled():
-        raise _bad("이 서버는 Blob 올리기를 쓰지 않습니다")
+        raise _bad("지금은 파일을 올릴 수 없습니다. 새로 고친 뒤 다시 올려 주세요")
     if not _own_blob_path(user, body.pathname):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"message": "내가 올린 파일이 아닙니다"})
     try:

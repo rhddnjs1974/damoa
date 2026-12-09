@@ -100,7 +100,7 @@ function NewProject({ onClose }: { onClose: () => void }) {
         <form className="form pf-new-form" onSubmit={submit}>
           <label>
             제목
-            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={255} required placeholder="예: 캡스톤 다모아" />
+            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={255} required placeholder="예: 졸업 작품" />
           </label>
           <label>
             연결할 과목(선택)
@@ -397,7 +397,7 @@ function ItemForm({ me, group, label, onDone }: { me: Me; group: ItemGroup; labe
               }}
             />
             <span className="hint">
-              JPG·PNG·WebP. 긴 변 1600px로 줄이고 위치 등 촬영 정보를 지운 뒤 올립니다. 공개 프로필에는 나오지 않습니다.
+              JPG·PNG·WebP. 사진의 위치 정보는 지우고 올립니다. 공개 프로필에는 나오지 않습니다.
             </span>
           </label>
           {photo && <PhotoPreview file={photo} alt="고른 수상 사진 미리 보기" />}

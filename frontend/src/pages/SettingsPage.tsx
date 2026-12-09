@@ -68,8 +68,7 @@ function TokenCard({ me }: { me: Me }) {
         </div>
       )}
       <p className="muted">
-        {schoolName ? `${schoolName} ` : ''}eClass({me.lms.base_url})에서 발급한 액세스 토큰을 넣으면 내 과목·과제·제출물과 교수님이 올린 강의 자료를 가져옵니다. 토큰은 암호화해서
-        저장하고, 화면에 다시 보여 주지 않습니다.
+        {schoolName ? `${schoolName} ` : ''}eClass를 연결하면 내 과목·과제와 강의 자료를 가져옵니다. 액세스 토큰은 암호화해 저장합니다.
       </p>
       <ol className="muted">
         <li>eClass에 로그인 → 왼쪽 "계정" → "설정"</li>
@@ -80,8 +79,7 @@ function TokenCard({ me }: { me: Me }) {
         상태:{' '}
         {me.lms.token_saved && problem === 'auth' ? (
           <strong className="status-error" role="alert">
-            저장된 토큰으로 eClass에 연결하지 못했습니다. 만료되었거나 eClass에서 지워졌을 수 있습니다. 새 토큰을 발급해 아래에
-            넣어 주세요
+            eClass 연결이 끊겼습니다. 새 토큰을 발급해 아래에 넣어 주세요
           </strong>
         ) : me.lms.token_saved ? (
           <strong className="status-ok">
@@ -89,7 +87,7 @@ function TokenCard({ me }: { me: Me }) {
             {me.lms.token_set_at && ` (${new Date(me.lms.token_set_at).toLocaleDateString('ko-KR')})`}
           </strong>
         ) : me.lms.configured ? (
-          <strong>개발용 예비 토큰 사용 중(내 PC에서만)</strong>
+          <strong className="status-ok">연결됨</strong>
         ) : (
           <strong className="status-error">토큰 없음</strong>
         )}
@@ -163,8 +161,8 @@ function SettingsPage({ me }: { me: Me }) {
       <EclassDataCard />
       <DeleteAccountCard />
       {me.is_admin && teamMenu && <AdminResetCard />}
-      <PricePlans where="settings" />
-      <SearchTaskEntry />
+      {teamMenu && <PricePlans where="settings" />}
+      {teamMenu && <SearchTaskEntry />}
       <TeamMenuCard />
     </div>
   )

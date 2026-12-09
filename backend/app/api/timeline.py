@@ -462,7 +462,7 @@ def _lms_error(exc: LmsError) -> HTTPException:
     if isinstance(exc, LmsAuthError):
         return HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail={"message": "eClass 토큰이 없거나 만료됐습니다. 설정에서 토큰을 다시 넣어 주세요"},
+            detail={"message": "eClass 연결이 끊겼습니다. 설정에서 다시 연결해 주세요"},
         )
     if isinstance(exc, AttachmentGone):
         return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": str(exc)})

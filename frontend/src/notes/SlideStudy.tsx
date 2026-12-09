@@ -1,90 +1,27 @@
-// 슬라이드별 보기(12/8 최재원 '이해 과목은 강의안 슬라이드가 그대로 한 장씩 뜨고, 그 밑에 필기 + 녹음 + AI 요약이 정리되어
-// 들어가면 평소 AI로 공부하던 형태와 같다. 한 슬라이드씩 오른쪽으로 넘기면서').
+// 슬라이드별 보기(12/8 최재원 '이해 과목은 강의안 슬라이드가 그대로 한 장씩 뜨고, 그 밑에 필기 + 녹음 + AI 요약').
 // - 슬라이드: 강의안 PDF 쪽을 브라우저(pdf.js)에서 그린다. ←/→ 키, 양옆 화살표, 아래 막대로 넘긴다. 끝 쪽에서 넘기면 다음 강의안.
-// - AI 설명(12/9 판 2, 최재원 'AI 설명이 너무 부실하다. 실제 클로드로 공부할 때처럼'): 보는 쪽의 슬라이드 그림(JPEG)·쪽 글·
-//   앞뒤 쪽 글·붙은 녹음을 보내 과외 선생님처럼 풀어 쓴 설명을 받는다. 보는 쪽 하나를 먼저 부르고, 다 쓰면 다음 두 쪽을 미리 쓴다.
-//   한 번 쓴 쪽은 서버에 저장해 다시 쓰지 않는다.
-// - 내 필기·녹음: 같은 주차의 필기·녹음 문단을 쪽 글과 낱말이 가장 많이 겹치는 쪽에 붙인다(비용 없음, 서버 저장 없음).
-//   어느 쪽인지 뚜렷하지 않은 것은 아래 '이 주차의 다른 필기·녹음'에 모은다.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+// - 해설(12/9 최재원 '첫 슬라이드부터 마지막까지 파악하고 어떻게 설명할지 정한 뒤 슬라이드별로'): 강의안을 열면
+//   slidePrep.ts가 과목 지도 → 강의안 계획 → 묶음 해설 순서로 미리 다 쓴다. 넘길 때 쓰지 않고 써 둔 것을 보여 준다.
+//   위에 이 강의 흐름(개요·절)을 두고, 절을 누르면 그 쪽으로 간다.
+// - 내 필기·녹음: 같은 주차 필기·녹음 문단을 쪽 글과 낱말이 가장 많이 겹치는 쪽에 붙인다(비용 없음).
+//   어느 쪽인지 뚜렷하지 않은 것은 아래 '다른 필기·녹음'에 모은다.
+// 화면 문구에는 만드는 방법(AI·모델·판단 근거)을 쓰지 않는다(12/9 최재원 '실제 사용자 눈앞에 있어서는 안 될 말').
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
-import {
-  explainPages,
-  getExplanations,
-  type Companion,
-  type CourseSlides,
-  type Deck,
-  type Explanation,
-  type PageToExplain,
-} from '../api/slides.ts'
+import { getDeckGuide, type Companion, type CourseSlides, type Deck, type Explanation, type Section } from '../api/slides.ts'
 import { withDoc } from './pdfdoc.ts'
 import SlideMd from './SlideMd.tsx'
+import { deckPrep, guideKey, pageTexts, type PrepStatus } from './slidePrep.ts'
 import './slides.css'
 
-const AHEAD = 2 // 보는 쪽 설명이 있으면 다음 이만큼을 미리 쓴다(서버 MAX_PAGES 3 안)
-const SEND_CHARS = 2500 // 쪽 글을 보내는 글자 수(서버 PAGE_CHARS와 같음)
-const CONTEXT_CHARS = 400 // 앞뒤 쪽 글을 보내는 글자 수(서버 CONTEXT_CHARS와 같음)
-const IMAGE_WIDTH = 1280 // AI에게 보내는 슬라이드 그림 너비(px)
-const IMAGE_BYTES = 580_000 // 서버 상한 600,000바이트 안. 넘으면 화질을 낮추고, 그래도 넘으면 그림 없이 보낸다
 const MATCH_MIN = 0.45 // 문단 낱말(강의안에 나오는 것) 무게 가운데 그 쪽에 있는 몫이 이보다 낮으면 붙이지 않는다(정한 값)
 const MATCH_GAP = 0.12 // 가장 비슷한 쪽과 그다음 쪽의 차이가 이보다 작으면 붙이지 않는다(정한 값)
 const MIN_TOKENS = 2
 
-const textCache = new Map<string, Promise<string[]>>()
-
-function pageTexts(fileId: string): Promise<string[]> {
-  const hit = textCache.get(fileId)
-  if (hit) return hit
-  const p = withDoc(fileId, async (doc) => {
-    const out: string[] = []
-    for (let i = 1; i <= doc.numPages; i++) {
-      const page = await doc.getPage(i)
-      const content = await page.getTextContent()
-      out.push(
-        content.items
-          .map((it) => ('str' in it ? it.str : ''))
-          .join(' ')
-          .replace(/\s+/g, ' ')
-          .trim(),
-      )
-      page.cleanup()
-    }
-    return out
-  })
-  textCache.set(fileId, p)
-  p.catch(() => textCache.delete(fileId))
-  return p
-}
-
-// AI에게 보낼 슬라이드 그림: 흰 바탕 JPEG, base64(data: 앞머리 없이). 못 그리면 null(글만 보냄)
-function slideImage(fileId: string, page: number): Promise<string | null> {
-  return withDoc(fileId, async (doc) => {
-    const pg = await doc.getPage(page)
-    const base = pg.getViewport({ scale: 1 })
-    const viewport = pg.getViewport({ scale: Math.min(3, IMAGE_WIDTH / base.width) })
-    const c = document.createElement('canvas')
-    c.width = Math.floor(viewport.width)
-    c.height = Math.floor(viewport.height)
-    const ctx = c.getContext('2d')
-    if (!ctx) return null
-    ctx.fillStyle = '#fff'
-    ctx.fillRect(0, 0, c.width, c.height)
-    await pg.render({ canvas: c, viewport }).promise
-    pg.cleanup()
-    for (const q of [0.82, 0.65, 0.5]) {
-      const url = c.toDataURL('image/jpeg', q)
-      const b64 = url.slice(url.indexOf(',') + 1)
-      if ((b64.length * 3) / 4 <= IMAGE_BYTES) return b64
-    }
-    return null
-  }).catch(() => null)
-}
-
 type Placed = { byPage: Map<number, Companion[]>; rest: Companion[] }
 
-// 낱말 단위: 영어는 세 글자 이상 낱말(흔한 낱말 뺌), 한국어는 두 글자 조각. 영어 두 글자 조각은 모든 쪽에 흔해 쪽을 가르지 못했다
-// (12/8 실측: cg04 59쪽에서 필기 세 문단 모두 가장 비슷한 쪽과 다음 쪽 차이가 0.01 안팎)
+// 낱말 단위: 영어는 세 글자 이상 낱말(흔한 낱말 뺌), 한국어는 두 글자 조각(12/8 cg04 실측으로 고름, docs/slides.md)
 const STOP = new Set(
   'the and for with that this are from can you your have not but all any its use used using into was were will one two'.split(' '),
 )
@@ -99,9 +36,7 @@ function tokens(text: string): Set<string> {
   return out
 }
 
-// 필기·녹음 문단마다, 강의안에 나오는 낱말 가운데 그 쪽에 있는 몫(강의안 안에서 드문 낱말일수록 무게가 큼)이 가장 큰 쪽에 붙인다.
-// 같은 cg04에서 'vertex·pipeline·fragment' 필기는 15쪽(파이프라인), 'GLUT·callback' 녹음은 18쪽(GLUT 기초)에 붙고,
-// 'OpenGL'만 겹치는 문단은 여러 쪽이 같아 붙이지 않았다
+// 필기·녹음 문단마다, 강의안에 나오는 낱말 가운데 그 쪽에 있는 몫(강의안 안에서 드문 낱말일수록 무게가 큼)이 가장 큰 쪽에 붙인다
 function place(texts: string[], list: Companion[]): Placed {
   const pages = texts.map(tokens)
   const df = new Map<string, number>()
@@ -134,7 +69,8 @@ function place(texts: string[], list: Companion[]): Placed {
 }
 
 function deckLabel(d: Deck): string {
-  return d.week_no !== null ? `${d.week_no}주차 · ${d.filename}` : d.filename
+  const name = d.filename.replace(/\.pdf$/i, '')
+  return d.week_no !== null ? `${d.week_no}주차 · ${name}` : name
 }
 
 // 처음 열 강의안: 이번 주 강의안, 없으면 이번 주 전 마지막 강의안, 그것도 없으면 첫 강의안
@@ -181,7 +117,7 @@ function useSlide(fileId: string, page: number, box: React.RefObject<HTMLDivElem
       setDone(`${fileId}:${page}`)
     }).catch((err: unknown) => {
       if (!alive || (err instanceof Error && err.name === 'RenderingCancelledException')) return
-      setFailed({ key: `${fileId}:${page}`, message: '강의안 PDF를 불러오지 못했습니다. 자료 탭에서 파일을 열어 확인해 주세요.' })
+      setFailed({ key: `${fileId}:${page}`, message: '강의안을 열지 못했습니다. 자료 탭에서 파일을 확인해 주세요.' })
     })
     return () => {
       alive = false
@@ -191,39 +127,118 @@ function useSlide(fileId: string, page: number, box: React.RefObject<HTMLDivElem
   return { canvas, num, ratio, error: failed?.key === key ? failed.message : null, ready: done === key }
 }
 
-function Card({ title, sub, children }: { title: string; sub?: string; children: ReactNode }) {
+const IDLE: PrepStatus = { phase: 'idle', written: 0, total: 0, error: null }
+const noop = () => () => undefined
+
+function usePrep(courseId: string, fileId: string, run: boolean, mapReady: boolean, focus: number) {
+  const qc = useQueryClient()
+  const prep = run ? deckPrep(courseId, fileId, qc) : null
+  const status = useSyncExternalStore(prep?.subscribe ?? noop, () => prep?.status ?? IDLE)
+  useEffect(() => {
+    if (prep) prep.focus = focus
+  }, [prep, focus])
+  useEffect(() => {
+    prep?.start(mapReady)
+    // mapReady는 처음 시작할 때만 본다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prep])
+  return { status, retry: () => prep?.start(mapReady) }
+}
+
+function Panel({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
   return (
-    <section className="ss-card">
-      <header>
-        <h3>{title}</h3>
-        {sub && <span className="ss-sub">{sub}</span>}
-      </header>
+    <section className="ss-panel">
+      <h3>
+        {title}
+        {count !== undefined && count > 0 && <span className="ss-count-badge">{count}</span>}
+      </h3>
       {children}
     </section>
   )
 }
 
+const clean = (t: string) => t.replace(/⟦(?:손글씨|강조|빈칸)?:?\s?|⟧/g, '').replace(/^\s*\[(?:\d{1,2}:)?\d{1,2}:\d{2}\]\s*/, '')
+
 function CompanionLine({ c }: { c: Companion }) {
   return (
     <li className={`ss-line ss-${c.kind}`}>
-      {c.kind === 'highlight' && <span className="ss-tag ss-tag-hot">교수님 강조{c.importance === 'high' ? ' · 높음' : ''}</span>}
-      {c.time && <span className="ss-time">{c.time}</span>}
-      <span className={c.emphasis ? 'ss-text ss-emph' : 'ss-text'}>{c.text.replace(/⟦(?:손글씨|강조|빈칸)?:?\s?|⟧/g, '').replace(/^\s*\[(?:\d{1,2}:)?\d{1,2}:\d{2}\]\s*/, '')}</span>
-      <span className="ss-from">{c.filename}</span>
+      {(c.kind === 'highlight' || c.time) && (
+        <div className="ss-line-meta">
+          {c.kind === 'highlight' && <span className="ss-tag">교수님 강조</span>}
+          {c.time && <span className="ss-time">{c.time}</span>}
+        </div>
+      )}
+      <p className={c.emphasis ? 'ss-emph' : undefined}>{clean(c.text)}</p>
     </li>
   )
 }
 
+function Waiting({ status, page }: { status: PrepStatus; page: number }) {
+  const first = status.phase === 'idle' || status.phase === 'map' || status.phase === 'plan' || status.total === 0
+  return (
+    <div className="ss-wait" aria-live="polite">
+      <div className="ss-wait-bar">
+        <span
+          className={first ? 'ss-indeterminate' : undefined}
+          style={first ? undefined : { width: `${Math.max(6, (status.written / status.total) * 100)}%` }}
+        />
+      </div>
+      <p>
+        {first
+          ? '강의 전체 흐름을 읽고 해설을 준비하고 있습니다.'
+          : `${page}쪽 해설을 쓰는 중입니다. 전체 ${status.total}쪽 가운데 ${status.written}쪽을 마쳤습니다.`}
+      </p>
+    </div>
+  )
+}
+
+function ExplanationView({ ex, section }: { ex: Explanation; section: Section | null }) {
+  return (
+    <>
+      {section && (
+        <p className="ss-where">
+          {section.title}
+          <span>
+            {section.start}~{section.end}쪽
+          </span>
+        </p>
+      )}
+      {ex.text ? (
+        <>
+          {ex.summary && <p className="ss-summary">{ex.summary}</p>}
+          <SlideMd text={ex.text} />
+          {ex.terms.length > 0 && (
+            <div className="ss-terms">
+              <h4>새로 나온 용어</h4>
+              <dl>
+                {ex.terms.map((t) => (
+                  <div key={t.name}>
+                    <dt>{t.name}</dt>
+                    <dd>{t.text}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
+        </>
+      ) : (
+        <p className="ss-empty">설명할 내용이 없는 쪽입니다.</p>
+      )}
+    </>
+  )
+}
+
 export default function SlideStudy({
+  courseId,
   data,
   currentWeek,
   modeSwitch,
 }: {
+  courseId: string
   data: CourseSlides
   currentWeek: number | null
   modeSwitch: ReactNode
 }) {
-  const queryClient = useQueryClient()
   const [params, setParams] = useSearchParams()
   const decks = data.decks
   const deck = decks.find((d) => d.file_id === params.get('deck')) ?? firstDeck(decks, currentWeek) ?? decks[0]
@@ -231,6 +246,7 @@ export default function SlideStudy({
   const page = Math.max(1, Number(params.get('slide')) || 1)
   const box = useRef<HTMLDivElement>(null)
   const { canvas, num, ratio, error, ready } = useSlide(deck.file_id, page, box)
+  const [flowOpen, setFlowOpen] = useState(false)
 
   const go = (d: Deck, p: number) =>
     setParams(
@@ -251,7 +267,9 @@ export default function SlideStudy({
 
   // ←/→ 키로 넘기기(글을 쓰는 칸에 있을 때는 빼고)
   const keys = useRef({ prev, next })
-  keys.current = { prev, next }
+  useEffect(() => {
+    keys.current = { prev, next }
+  })
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
@@ -265,7 +283,7 @@ export default function SlideStudy({
     return () => window.removeEventListener('keydown', on)
   }, [])
 
-  // 쪽 글(필기·녹음 붙이기와 AI 설명에 씀)
+  // 쪽 글(필기·녹음 붙이기에 씀)
   const [texts, setTexts] = useState<{ id: string; list: string[] } | null>(null)
   useEffect(() => {
     let alive = true
@@ -287,52 +305,16 @@ export default function SlideStudy({
   const notes = here.filter((c) => c.kind === 'note')
   const heard = [...here.filter((c) => c.kind === 'highlight'), ...here.filter((c) => c.kind === 'transcript')]
 
-  // AI 설명: 보는 쪽이 없으면 그 쪽 하나만 먼저, 있으면 다음 두 쪽을 미리(다른 요청이 없을 때만)
-  const exQ = useQuery({ queryKey: ['slide-ex', deck.file_id], queryFn: () => getExplanations(deck.file_id) })
-  const exMap = useMemo(() => new Map<number, Explanation>((exQ.data ?? []).map((e) => [e.page, e])), [exQ.data])
-  const asked = useRef(new Set<string>())
-  const [busy, setBusy] = useState(0) // 가고 있는 요청 수
-  const [exError, setExError] = useState<string | null>(null)
-  const [retry, setRetry] = useState(0)
-  useEffect(() => {
-    if (!data.can_write || !pageList || !exQ.data || num === 0 || exError) return
-    const id = deck.file_id
-    const list = pageList
-    const missing = (p: number) => p >= 1 && p <= num && !exMap.has(p) && !asked.current.has(`${id}:${p}`)
-    let want: number[]
-    if (missing(page)) want = [page]
-    else if (busy > 0) return
-    else want = Array.from({ length: AHEAD }, (_, i) => page + 1 + i).filter(missing)
-    if (want.length === 0) return
-    want.forEach((p) => asked.current.add(`${id}:${p}`))
-    setBusy((n) => n + 1)
-    const build = (p: number): Promise<PageToExplain> =>
-      slideImage(id, p).then((image) => ({
-        page: p,
-        text: (list[p - 1] ?? '').slice(0, SEND_CHARS),
-        hints: (placed?.byPage.get(p) ?? []).filter((c) => c.kind !== 'note').slice(0, 3).map((c) => c.text.slice(0, 300)),
-        before: (list[p - 2] ?? '').slice(0, CONTEXT_CHARS),
-        after: (list[p] ?? '').slice(0, CONTEXT_CHARS),
-        ...(image ? { image } : {}),
-      }))
-    Promise.all(want.map(build))
-      .then((pages) => explainPages(id, pages))
-      .then((rows) =>
-        // 응답 순서가 뒤바뀌어도 먼저 받은 쪽이 지워지지 않게 합친다
-        queryClient.setQueryData<Explanation[]>(['slide-ex', id], (old) => {
-          const byPage = new Map((old ?? []).map((e) => [e.page, e]))
-          for (const r of rows) byPage.set(r.page, r)
-          return [...byPage.values()].sort((a, b) => a.page - b.page)
-        }),
-      )
-      .catch((err: unknown) => {
-        want.forEach((p) => asked.current.delete(`${id}:${p}`))
-        setExError(err instanceof Error ? err.message : String(err))
-      })
-      .finally(() => setBusy((n) => n - 1))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deck.file_id, page, num, pageList, exQ.data, data.can_write, busy, exError, retry])
+  // 해설: 써 둔 것을 보여 주고, 아직이면 강의안 전체를 미리 쓴다
+  const guideQ = useQuery({ queryKey: guideKey(deck.file_id), queryFn: () => getDeckGuide(deck.file_id) })
+  const guide = guideQ.data
+  const plan = guide?.plan ?? null
+  const exMap = useMemo(() => new Map<number, Explanation>((guide?.explanations ?? []).map((e) => [e.page, e])), [guide])
+  const complete = plan !== null && exMap.size >= plan.page_count
+  const { status, retry } = usePrep(courseId, deck.file_id, data.can_write && guide !== undefined && !complete, data.map_ready, page)
   const ex = exMap.get(page)
+  const section = plan?.sections.find((s) => s.start <= page && page <= s.end) ?? null
+  const preparing = data.can_write && !complete && status.phase !== 'error' && status.phase !== 'done'
 
   return (
     <div className="ss">
@@ -351,13 +333,63 @@ export default function SlideStudy({
         {modeSwitch}
       </div>
 
+      {plan && (plan.title || plan.overview) && (
+        <div className="ss-flow">
+          <div className="ss-flow-head">
+            <div>
+              {plan.title && <h2>{plan.title}</h2>}
+              {plan.overview && !flowOpen && <p className="ss-flow-lead">{plan.overview}</p>}
+            </div>
+            {plan.overview && (
+              <button type="button" className="ss-flow-toggle" aria-expanded={flowOpen} onClick={() => setFlowOpen((o) => !o)}>
+                {flowOpen ? '접기' : '강의 흐름'}
+              </button>
+            )}
+          </div>
+          {flowOpen && (
+            <div className="ss-flow-body">
+              <p>{plan.overview}</p>
+              <ol>
+                {plan.sections.map((s) => (
+                  <li key={`${s.start}-${s.title}`}>
+                    <button type="button" onClick={() => go(deck, s.start)}>
+                      <strong>{s.title}</strong>
+                      <span>
+                        {s.start}~{s.end}쪽
+                      </span>
+                    </button>
+                    {s.goal && <p>{s.goal}</p>}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+          {plan.sections.length > 1 && (
+            <nav className="ss-sections" aria-label="절">
+              {plan.sections.map((s) => (
+                <button
+                  key={`${s.start}-${s.title}`}
+                  type="button"
+                  aria-current={section === s ? 'true' : undefined}
+                  onClick={() => go(deck, s.start)}
+                >
+                  {s.title}
+                </button>
+              ))}
+            </nav>
+          )}
+        </div>
+      )}
+
       <div className="ss-stage" ref={box} style={{ ['--r' as string]: String(ratio) }}>
-        <button type="button" className="ss-arrow ss-left" onClick={prev} disabled={!canPrev} aria-label="이전 슬라이드">
-          ‹
+        <button type="button" className="ss-arrow ss-left" onClick={prev} disabled={!canPrev} aria-label="이전 슬라이드" title="이전 (←)">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M15 5l-7 7 7 7" />
+          </svg>
         </button>
         <div className="ss-slide" style={{ aspectRatio: String(ratio) }}>
           <canvas ref={canvas} className={ready ? 'ss-canvas ready' : 'ss-canvas'} aria-label={`${deck.filename} ${page}쪽`} />
-          {!ready && !error && <div className="ss-loading">슬라이드를 불러오는 중…</div>}
+          {!ready && !error && <div className="ss-loading">불러오는 중</div>}
           {error && <div className="ss-loading ss-error">{error}</div>}
         </div>
         <button
@@ -365,15 +397,19 @@ export default function SlideStudy({
           className="ss-arrow ss-right"
           onClick={next}
           disabled={!canNext}
-          aria-label={num > 0 && page >= num && nextDeck ? `다음 강의안: ${nextDeck.filename}` : '다음 슬라이드'}
+          aria-label={num > 0 && page >= num && nextDeck ? `다음 강의안: ${deckLabel(nextDeck)}` : '다음 슬라이드'}
+          title="다음 (→)"
         >
-          ›
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 5l7 7-7 7" />
+          </svg>
         </button>
       </div>
 
       <div className="ss-nav">
         <span className="ss-count">
-          <strong>{num > 0 ? Math.min(page, num) : page}</strong> / {num || '…'}
+          <strong>{num > 0 ? Math.min(page, num) : page}</strong>
+          <span> / {num || '…'}</span>
         </span>
         <input
           type="range"
@@ -384,62 +420,32 @@ export default function SlideStudy({
           aria-label="슬라이드 고르기"
           disabled={num <= 1}
         />
-        <span className="ss-hint">← → 키로 넘깁니다</span>
+        {preparing && status.total > 0 && (
+          <span className="ss-progress">
+            해설 {status.written}/{status.total}
+          </span>
+        )}
       </div>
 
       <div className="ss-panels">
-        <Card title="AI 설명" sub="슬라이드 그림·글과 녹음을 보고 Claude가 썼습니다">
+        <section className="ss-panel ss-main" aria-label="해설">
           {ex ? (
-            ex.text ? (
-              <>
-                {ex.summary && <p className="ss-summary">{ex.summary}</p>}
-                <SlideMd text={ex.text} />
-                {ex.terms.length > 0 && (
-                  <div className="ss-terms">
-                    <h4>핵심 용어</h4>
-                    <dl>
-                      {ex.terms.map((t) => (
-                        <div key={t.name}>
-                          <dt>{t.name}</dt>
-                          <dd>{t.text}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </div>
-                )}
-              </>
-            ) : (
-              <p className="ss-empty">글도 그림도 거의 없는 슬라이드라 설명을 쓰지 않았습니다.</p>
-            )
-          ) : !data.can_write ? (
-            <p className="ss-empty">지금은 AI 설명을 쓸 수 없습니다.</p>
-          ) : exError ? (
-            <p className="ss-empty">
-              {exError}{' '}
-              <button
-                type="button"
-                className="link-button"
-                onClick={() => {
-                  setExError(null)
-                  setRetry((n) => n + 1)
-                }}
-              >
-                다시 쓰기
+            <ExplanationView ex={ex} section={section} />
+          ) : status.phase === 'error' ? (
+            <div className="ss-wait">
+              <p>{status.error}</p>
+              <button type="button" className="btn btn-secondary" onClick={retry}>
+                다시 시도
               </button>
-            </p>
-          ) : (
-            <div className="ss-skeleton" aria-live="polite">
-              <span />
-              <span />
-              <span />
-              <span />
-              <span />
-              <p className="ss-empty">AI가 이 슬라이드를 풀어 설명하는 중입니다. 길게 쓰느라 조금 걸립니다</p>
             </div>
+          ) : preparing || (data.can_write && guide === undefined) ? (
+            <Waiting status={status} page={page} />
+          ) : (
+            <p className="ss-empty">이 쪽 해설이 아직 없습니다.</p>
           )}
-        </Card>
+        </section>
         <div className="ss-side">
-          <Card title="내 필기" sub={notes.length > 0 ? `${notes.length}개` : undefined}>
+          <Panel title="내 필기" count={notes.length}>
             {notes.length > 0 ? (
               <ul className="ss-lines">
                 {notes.map((c, i) => (
@@ -447,10 +453,10 @@ export default function SlideStudy({
                 ))}
               </ul>
             ) : (
-              <p className="ss-empty">{pageList ? '이 슬라이드에 맞춘 필기가 없습니다.' : '슬라이드 글을 읽는 중…'}</p>
+              <p className="ss-empty">이 쪽에 해당하는 필기가 없습니다.</p>
             )}
-          </Card>
-          <Card title="녹음" sub={heard.length > 0 ? `${heard.length}개` : undefined}>
+          </Panel>
+          <Panel title="수업 녹음" count={heard.length}>
             {heard.length > 0 ? (
               <ul className="ss-lines">
                 {heard.map((c, i) => (
@@ -458,17 +464,16 @@ export default function SlideStudy({
                 ))}
               </ul>
             ) : (
-              <p className="ss-empty">{pageList ? '이 슬라이드에 맞춘 녹음이 없습니다.' : '슬라이드 글을 읽는 중…'}</p>
+              <p className="ss-empty">이 쪽에 해당하는 녹음이 없습니다.</p>
             )}
-          </Card>
+          </Panel>
         </div>
       </div>
 
       {placed && placed.rest.length > 0 && (
         <details className="ss-rest">
           <summary>
-            {deck.week_no !== null ? `${deck.week_no}주차` : '이 과목'}의 다른 필기·녹음 {placed.rest.length}개
-            <span className="ss-sub"> 어느 슬라이드인지 뚜렷하지 않은 것</span>
+            {deck.week_no !== null ? `${deck.week_no}주차` : '이 과목'} 다른 필기·녹음 <span className="ss-count-badge">{placed.rest.length}</span>
           </summary>
           <ul className="ss-lines">
             {placed.rest.map((c, i) => (

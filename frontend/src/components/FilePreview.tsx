@@ -20,8 +20,8 @@ function when(iso: string | null): string {
 }
 
 function sourceNote(p: Preview): string {
-  if (p.source === 'stored') return '동기화 때 뽑아 둔 본문 글자입니다(원본 서식은 내려받아 보세요).'
-  if (p.source === 'eclass' && p.kind !== 'none' && p.kind !== 'image') return '지금 eClass에서 받아 보여 줍니다. 다모아에 저장하지 않습니다.'
+  if (p.source === 'stored') return '글만 보여 줍니다. 원본은 내려받아 보세요.'
+  if (p.source === 'eclass' && p.kind !== 'none' && p.kind !== 'image') return ''
   return ''
 }
 
@@ -78,7 +78,7 @@ function ImagePreview({ url, fromEclass }: { url: string; fromEclass: boolean })
     return (
       <p className="status status-error">
         {fromEclass
-          ? '사진을 eClass에서 불러오지 못했습니다. 토큰이 만료됐다면 설정에서 다시 넣고, 기간이 지난 과목이면 eClass가 막았을 수 있습니다.'
+          ? '사진을 불러오지 못했습니다. eClass 연결을 확인해 주세요.'
           : '사진을 불러오지 못했습니다.'}
       </p>
     )

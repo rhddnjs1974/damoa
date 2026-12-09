@@ -43,7 +43,7 @@ def test_quota_state_reserve_math() -> None:
     q = QuotaState(daily_limit=20, used_today=0, monthly_budget_usd=20.0, spent_month_usd=15.0, unknown_cost_calls=0,
                    reserve_usd=5.0)
     assert q.budget_for_user_usd == 15.0
-    assert q.blocked_reason == "이번 달 AI 사용 예산을 다 썼습니다(남은 $5는 시연 몫입니다). 다음 달에 다시 쓸 수 있습니다"
+    assert q.blocked_reason == "이번 달 AI 사용량을 다 썼습니다. 다음 달에 다시 쓸 수 있습니다"
     full = QuotaState(20, 0, 20.0, 15.0, 0, 0.0)
     assert full.budget_for_user_usd == 20.0 and full.blocked_reason is None
     over = QuotaState(20, 0, 20.0, 20.0, 0, 0.0)
@@ -56,10 +56,10 @@ def test_regular_user_stops_at_budget_minus_reserve(
 ) -> None:
     _spend(session, "15.0")
     res = client.post("/api/ai/generate", json=_body(course))
-    assert res.status_code == 429 and "시연 몫" in res.json()["detail"]["message"] and llm.calls == []
+    assert res.status_code == 429 and "사용량을 다 썼습니다" in res.json()["detail"]["message"] and llm.calls == []
     st = client.get("/api/ai/status").json()
     assert st["monthly_budget_usd"] == 20.0 and st["budget_for_user_usd"] == 15.0 and st["demo_reserve_usd"] == 5.0
-    assert "시연 몫" in st["blocked_reason"]
+    assert "사용량을 다 썼습니다" in st["blocked_reason"]
 
 
 def test_regular_user_below_cut_still_works(
@@ -91,7 +91,7 @@ def test_admin_and_demo_account_use_the_reserve(
     # 예산 끝($20)에서는 그 둘도 멈춘다
     _spend(session, "5.0")
     res = client.post("/api/ai/generate", json=_body(course))
-    assert res.status_code == 429 and "시연 몫" not in res.json()["detail"]["message"]
+    assert res.status_code == 429 and "예산을 다 썼습니다" in res.json()["detail"]["message"]
 
 
 def test_reserve_setting_zero_means_everyone_uses_full_budget(

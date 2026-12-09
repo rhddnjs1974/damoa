@@ -378,7 +378,7 @@ def test_course_button_expired_token_is_409(api: TestClient, session: Session, u
     course = make_course(session, user)
     res = api.post(f"/api/courses/{course.id}/lecture-materials")  # 열 접속이 없음 → 인증 만료
     assert res.status_code == 409
-    assert "토큰" in res.json()["detail"]["message"]
+    assert "다시 연결" in res.json()["detail"]["message"]
 
 
 def test_course_button_other_users_course_is_404(api: TestClient, session: Session) -> None:

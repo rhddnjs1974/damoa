@@ -34,7 +34,7 @@ function StorageCard() {
             <span style={{ width: `${(ratio * 100).toFixed(1)}%` }} />
           </div>
           <p className="muted">
-            내가 올린 자료, 옛 판·백업본, 증빙 파일의 크기를 합친 값입니다. eClass 제출물은 본문만 가져오므로 세지 않습니다.
+            내가 올린 자료, 이전 버전, 증빙 파일의 크기를 합친 값입니다.
             지운 파일은 되살릴 수 없습니다.
           </p>
           <h3>큰 파일</h3>
@@ -52,7 +52,7 @@ function StorageCard() {
                     {mbText(f.size_bytes)} MB ·{' '}
                     {f.uses.length > 0 ? f.uses.map(storageUseLabel).join(', ') : (f.course_name ?? '과목 없음')} ·{' '}
                     {new Date(f.created_at).toLocaleDateString('ko-KR')}
-                    {f.version_count > 0 && ` · 이전 판 ${f.version_count}개`}
+                    {f.version_count > 0 && ` · 이전 버전 ${f.version_count}개`}
                   </span>
                   <DeleteFileButton file={f} className="danger" />
                 </li>

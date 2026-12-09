@@ -55,7 +55,7 @@ export default function FocusZone({ courseId, week }: { courseId: string; week: 
               </li>
             ))}
           </ul>
-          <p className="muted zone-note">교수님 자료에도 있고 내가 따로 적어 둔 개념입니다. 시험에 나온다는 근거가 아니라 다시 볼 순서를 정하는 데 쓰세요.</p>
+          <p className="muted zone-note">교수님 자료에도 있고 내가 따로 적어 둔 개념입니다.</p>
         </div>
       )}
       {wf && wf.emphasis.length > 0 && (
@@ -76,8 +76,7 @@ export default function FocusZone({ courseId, week }: { courseId: string; week: 
       )}
       {empty && (
         <p className="muted zone-empty">
-          이 주차에는 아직 없습니다. 강의 녹음을 놓으면 교수님이 강조한 곳을, 필기를 더하면 eClass 강의 자료와 함께 나온 개념을, 손글씨 필기 사진을 놓으면
-          형광펜·별표 같은 강조를 여기에 모읍니다.
+          이 주차에는 아직 없습니다. 녹음이나 필기를 더하면 강조한 곳을 여기에 모읍니다.
         </p>
       )}
     </>

@@ -108,7 +108,7 @@ def ai_suggest(file_id: uuid.UUID, body: SuggestIn | None = None, session: Sessi
                client: LlmClient | None = Depends(get_classify_llm_client)) -> SuggestOut:
     if client is None:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                            detail={"message": "AI가 아직 연결되지 않았습니다(서버에 Claude API 키가 없음)"})
+                            detail={"message": "지금은 쓸 수 없는 기능입니다"})
     file = session.get(File, file_id)
     if file is None or file.user_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "파일이 없습니다"})

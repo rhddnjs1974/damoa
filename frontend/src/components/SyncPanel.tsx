@@ -140,13 +140,13 @@ function SyncPanel() {
         <div>
           <h2>eClass 동기화</h2>
           {!data.configured && (
-            <p className="status status-error">위의 "내 eClass 연결"에 액세스 토큰을 먼저 넣어 주세요.</p>
+            <p className="status status-error">위에서 eClass를 먼저 연결해 주세요.</p>
           )}
           {run ? <RunSummary run={run} now={now} /> : <p className="status status-pending">아직 동기화한 적이 없습니다.</p>}
           {start.error && <p className="status status-error">{start.error.message}</p>}
           {data.configured && data.auto_sync && (
             <p className="muted">
-              매일 오전 5~6시 사이에 이번 학기를 자동으로 가져옵니다. 그 전 6시간 안에 동기화했으면 건너뜁니다.
+              매일 새벽에 이번 학기를 자동으로 가져옵니다.
             </p>
           )}
         </div>

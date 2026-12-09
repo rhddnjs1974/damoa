@@ -142,6 +142,6 @@ __all__ += ["CourseNote", "NoteSection", "NoteBlock"]
 from app.domain.models.study import CourseCard, CourseExam  # noqa: E402  (12/7 시험 대비 화면)
 
 __all__ += ["CourseExam", "CourseCard"]
-from app.domain.models.slides import SlideExplanation  # noqa: E402  (12/8 슬라이드별 보기)
+from app.domain.models.slides import SlideCourseMap, SlideDeckPlan, SlideExplanation  # noqa: E402  (슬라이드별 해설)
 
-__all__ += ["SlideExplanation"]
+__all__ += ["SlideCourseMap", "SlideDeckPlan", "SlideExplanation"]

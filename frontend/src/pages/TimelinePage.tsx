@@ -135,9 +135,9 @@ function FullSyncNotice() {
     <div className="notice" role="status">
       <p>
         지난 학기 과목의 과제와 제출 파일을 아직 가져오지 않았습니다. 처음 한 번은 전체 학기를 가져와야 합니다
-        (실측 약 20~50초).
+        (1분 정도 걸릴 수 있습니다).
       </p>
-      {!configured && sync.data && <p className="status status-error">설정에서 eClass 토큰을 먼저 넣어 주세요.</p>}
+      {!configured && sync.data && <p className="status status-error">설정에서 eClass를 먼저 연결해 주세요.</p>}
       {start.error && <p className="status status-error">{start.error.message}</p>}
       <button
         type="button"
@@ -229,9 +229,9 @@ function TimelinePage() {
   if (timeline.isPending) {
     body = <p className="placeholder">불러오는 중…</p>
   } else if (timeline.error) {
-    body = <p className="status status-error">타임라인을 불러오지 못했습니다. {timeline.error.message}</p>
+    body = <p className="status status-error">타임라인을 불러오지 못했습니다. 새로 고쳐 주세요.</p>
   } else if (timeline.data.course_count === 0) {
-    body = <p className="placeholder">아직 가져온 과목이 없습니다. 설정에서 eClass 토큰을 넣고 동기화해 주세요.</p>
+    body = <p className="placeholder">아직 가져온 과목이 없습니다. 설정에서 eClass를 연결하고 동기화해 주세요.</p>
   } else {
     const t = timeline.data
     body = (
@@ -294,8 +294,7 @@ function TimelinePage() {
         </div>
       </div>
       <p className="muted tl-hint">
-        회색 작은 칩은 비교과(학교 공통 교육·행사)입니다. 과목 이름에 분반이 있으면 학점 과목으로 보고, 틀리면 과목 화면에서
-        고칠 수 있습니다.
+        회색 작은 칩은 비교과(학교 공통 교육·행사)입니다. 과목 화면에서 바꿀 수 있습니다.
       </p>
       <section aria-label="학기 목록">{body}</section>
     </div>

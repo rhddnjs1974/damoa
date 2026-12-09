@@ -100,7 +100,7 @@ class QuotaState:
         if self.spent_month_usd >= self.monthly_budget_usd:
             return "이번 달 AI 사용 예산을 다 썼습니다. 다음 달에 다시 쓸 수 있습니다"
         if self.spent_month_usd >= self.budget_for_user_usd:
-            return (f"이번 달 AI 사용 예산을 다 썼습니다(남은 ${self.reserve_usd:g}는 시연 몫입니다). "
+            return ("이번 달 AI 사용량을 다 썼습니다. "
                     "다음 달에 다시 쓸 수 있습니다")
         return None
 

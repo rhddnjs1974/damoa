@@ -62,7 +62,7 @@ export function CollectionRelated({ c }: { c: CourseDetail }) {
       </div>
       {!editing && related.length === 0 && (
         <p className="muted">
-          이 프로젝트와 이어지는 수업 과목을 고르면(예: 자격증 SQLD와 데이터베이스 과목) 그 과목 자료 가운데 이 프로젝트 자료와 개념이 겹치는 것을 여기에 보여 줍니다.
+          이어지는 수업 과목을 고르면 개념이 겹치는 자료를 보여 줍니다.
         </p>
       )}
       {!editing && related.length > 0 && (

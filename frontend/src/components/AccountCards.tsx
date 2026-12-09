@@ -115,7 +115,7 @@ export function EclassDataCard() {
       </p>
       {remove.isSuccess && (
         <p className="status status-ok">
-          지웠습니다({eclassSummary(remove.data)}). 다시 쓰려면 위에서 eClass 토큰을 새로 넣고 동기화하세요.
+          지웠습니다({eclassSummary(remove.data)}). 다시 쓰려면 위에서 eClass를 다시 연결하고 동기화하세요.
         </p>
       )}
       {!open ? (
@@ -134,7 +134,7 @@ export function EclassDataCard() {
               </li>
               <li>
                 함께 지워지는 것: 이 과목들에서 만든 AI 결과물 {d.artifacts}개(프로젝트에도 넣은 결과물은 남고 과목 연결만 풀림), eClass
-                과제에 붙인 내 파일 연결 {d.assignment_links}개(파일은 남음), eClass 제출물에서 고른 자료 찾기 실험 힌트 구절
+                과제에 붙인 내 파일 연결 {d.assignment_links}개(파일은 남음)
               </li>
               <li>
                 남는 것: 내가 올린 파일. 그중 {d.my_files_unlinked}개는 과목·주차 연결이 풀립니다. 직접 넣은 달력 일정도 남습니다. 동기화
@@ -184,8 +184,8 @@ export function DeleteAccountCard() {
     <section className="card" aria-labelledby="delete-account-title">
       <h2 id="delete-account-title">탈퇴하고 내 데이터 지우기</h2>
       <p className="muted">
-        계정, 올린 파일과 그 실물, eClass에서 가져온 데이터, AI 결과물, 포트폴리오, 달력 일정, 보낸 의견 글을 모두 지웁니다. 지표용
-        기록은 사람 번호를 비워 남깁니다(검색어는 지우고 동기화 기록은 개수만). Amplitude로 이미 보낸 사용 통계는 다모아가 지우지
+        계정, 올린 파일과 그 실물, eClass에서 가져온 데이터, AI 결과물, 포트폴리오, 달력 일정, 보낸 의견 글을 모두 지웁니다. 통계
+        기록은 나를 알 수 없게 남깁니다. Amplitude로 이미 보낸 사용 통계는 다모아가 지우지
         못합니다(<Link to="/privacy">개인정보 처리 안내</Link> 4번).
       </p>
       {!open ? (

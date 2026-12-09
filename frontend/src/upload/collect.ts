@@ -175,9 +175,9 @@ export function skippedNotice(c: Collected, verb = '올립니다', listed = fals
   const dirs = c.skipped.filter((s) => s.folder).length
   const files = c.skipped.length - dirs
   if (c.truncated) parts.push(`파일이 ${MAX_FILES}개를 넘어 앞의 ${MAX_FILES}개만 ${verb}`)
-  if (!listed && dirs > 0) parts.push(`개발 도구·빌드 폴더 ${dirs}개(node_modules, .git, build 등)는 건너뛰었습니다`)
+  if (!listed && dirs > 0) parts.push(`작업용 폴더 ${dirs}개는 건너뛰었습니다`)
   if (c.tooLarge.length > 0) parts.push(`50MB를 넘는 파일 ${c.tooLarge.length}개는 뺐습니다(${c.tooLarge.slice(0, 3).join(', ')}${c.tooLarge.length > 3 ? ' 등' : ''})`)
-  if (!listed && files > 0) parts.push(`숨김·시스템 파일과 작업 도구가 만든 중간 파일(잠금·백업·빌드 결과물·임시 파일) ${files}개는 건너뛰었습니다`)
+  if (!listed && files > 0) parts.push(`필요 없는 파일 ${files}개는 건너뛰었습니다`)
   if (c.unreadable.length > 0) parts.push(`읽지 못한 항목 ${c.unreadable.length}개는 뺐습니다(${c.unreadable.slice(0, 3).join(', ')}${c.unreadable.length > 3 ? ' 등' : ''})`)
   return parts.length > 0 ? parts.join('. ') + '.' : null
 }

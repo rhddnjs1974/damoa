@@ -65,7 +65,7 @@ export function makePlan(courses: PlanCourse[]): Plan {
     const sorted = (list: PlanFile[]) =>
       [...list].sort((a, b) => (a.week_no ?? Infinity) - (b.week_no ?? Infinity) || a.created_at.localeCompare(b.created_at))
     for (const f of sorted(c.files)) put(f, weekFolder(f.week_no))
-    for (const f of sorted(c.oldVersions ?? [])) put(f, `${weekFolder(f.week_no)}/옛 판`)
+    for (const f of sorted(c.oldVersions ?? [])) put(f, `${weekFolder(f.week_no)}/이전 버전`)
   }
   return { entries, bytes: entries.reduce((n, e) => n + e.size, 0), unknownSize, noContent }
 }

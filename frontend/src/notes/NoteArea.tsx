@@ -25,7 +25,7 @@ export default function NoteArea({ course }: { course: CourseDetail }) {
   const q = useQuery({ queryKey: ['slides', course.id], queryFn: () => getCourseSlides(course.id) })
   const [mode, setMode] = useState<Mode | null>(() => savedMode(course.id))
   const hasDecks = (q.data?.decks.length ?? 0) > 0
-  if (q.isPending) return <p className="muted">노트를 불러오는 중…</p>
+  if (q.isPending) return <p className="muted">불러오는 중…</p>
   const shown: Mode = hasDecks ? (mode ?? 'slides') : 'units'
   const pick = (m: Mode) => {
     setMode(m)
@@ -48,6 +48,7 @@ export default function NoteArea({ course }: { course: CourseDetail }) {
   if (shown === 'slides' && q.data)
     return (
       <SlideStudy
+        courseId={course.id}
         data={q.data}
         currentWeek={course.weeks.find((w) => w.is_current)?.week_no ?? null}
         modeSwitch={modeSwitch}

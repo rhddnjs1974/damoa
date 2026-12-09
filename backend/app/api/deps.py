@@ -62,7 +62,7 @@ def get_secret() -> str:
         return secret or _DEV_SECRET
     raise HTTPException(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        detail={"message": f"서버 설정 오류: SECRET_KEY를 {MIN_SECRET_CHARS}자 이상으로 넣어야 합니다"},
+        detail={"message": "서버에서 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요"},
     )
 
 
@@ -174,7 +174,7 @@ def get_adapter_factory(secret: str = Depends(get_secret)) -> AdapterFactory:
         elif _env_token_allowed(connection):
             token = (settings.CANVAS_ACCESS_TOKEN or "").strip()
         else:
-            raise LmsAuthError("eClass 토큰이 없습니다. 설정 화면에서 내 eClass 액세스 토큰을 넣어 주세요")
+            raise LmsAuthError("eClass가 연결되지 않았습니다. 설정에서 연결해 주세요")
         config = SimpleNamespace(CANVAS_BASE_URL=connection.base_url, CANVAS_ACCESS_TOKEN=token, CANVAS_SESSION_COOKIE=None)
         return get_adapter(LmsProvider.CANVAS, config)
 

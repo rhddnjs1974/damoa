@@ -59,8 +59,7 @@ function AiClassifySuggest({ fileId, dropDate, pending, onAccept, onEdit }: Prop
             {ask.isPending ? 'AI가 찾는 중…' : 'AI로 과목 찾기'}
           </button>
           <span className="muted ai-suggest-note">
-            본문 앞부분을 Anthropic Claude로 보냅니다(최대 {sendChars.toLocaleString()}자). 함께 보내는 것은 내 이번 학기 과목·학기
-            이름과 과목별 주차 항목 이름 목록이고, 파일 이름은 보내지 않습니다. 오늘 {used}/{limit}회
+            파일 앞부분 {sendChars.toLocaleString()}자까지를 외부 AI 서비스로 보냅니다. 오늘 {used}/{limit}회
           </span>
         </div>
       )}
@@ -68,7 +67,7 @@ function AiClassifySuggest({ fileId, dropDate, pending, onAccept, onEdit }: Prop
       {ask.error && <p className="status status-error">{ask.error.message}</p>}
       {s && s.course_id === null && (
         <p className="ai-suggest-result" role="status">
-          <span className="badge badge-muted">AI 제안</span> AI도 과목을 정하지 못했습니다(모름). 직접 골라 주세요.
+          <span className="badge badge-muted">AI 제안</span> 과목을 찾지 못했습니다. 직접 골라 주세요.
         </p>
       )}
       {s && s.course_id !== null && (
@@ -80,12 +79,12 @@ function AiClassifySuggest({ fileId, dropDate, pending, onAccept, onEdit }: Prop
           <p className="ai-suggest-evidence">
             {s.evidence_found ? (
               <>
-                근거: <q>{s.evidence}</q> <span className="badge badge-ok">본문에서 찾음</span>
+                근거: <q>{s.evidence}</q>
               </>
             ) : (
               <>
                 <span className="badge badge-warn">근거 없음</span>{' '}
-                <span className="muted">AI가 적은 근거 구절이 보낸 본문에 없습니다. 확인하고 정해 주세요.</span>
+                <span className="muted">근거 구절을 파일에서 찾지 못했습니다. 확인하고 정해 주세요.</span>
               </>
             )}
           </p>
@@ -102,7 +101,7 @@ function AiClassifySuggest({ fileId, dropDate, pending, onAccept, onEdit }: Prop
               고쳐서 넣기
             </button>
           </div>
-          <p className="muted ai-suggest-note">제안은 정해야 들어갑니다. 정하지 않으면 지금 자리 그대로입니다.</p>
+          <p className="muted ai-suggest-note">고르면 반영됩니다.</p>
         </>
       )}
     </div>

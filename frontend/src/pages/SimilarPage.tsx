@@ -28,7 +28,7 @@ import { refreshAfterDecision } from '../upload/state.ts'
 const KIND_LABEL = {
   same: () => '내용이 똑같음',
   similar: (score: number) => `본문 ${Math.round(score * 100)}% 겹침`,
-  name: () => '이름이 같음(글자 비교 불가)',
+  name: () => '이름이 같음',
 }
 
 function when(iso: string | null): string {
@@ -231,7 +231,7 @@ function PairCard({ pair, focused = false }: { pair: SimilarPair; focused?: bool
           )}
         </div>
         <div className="similar-action-group">
-          <span className="muted">잘못 묶였으면(파일은 그대로, 다시 묻지 않음)</span>
+          <span className="muted">잘못 묶였으면</span>
           <button type="button" disabled={busy} onClick={() => resolve.mutate({ action: 'not_similar' })}>
             비슷하지 않음
           </button>
@@ -396,9 +396,7 @@ function SimilarPage() {
     <div className="page">
       <h1>유사 파일 정리함</h1>
       <p className="lead">
-        올릴 때는 묻지 않고 모두 저장했습니다. 내용이 같거나 판만 다른 파일을 모았으니 시간 날 때 정리하세요. 아무것도
-        지우지 않습니다. 덮어쓴 파일은 백업함에 남고, 덮어쓴 파일과 묶은 버전 모두 대표로 고른 파일 아래(과목
-        화면의 "옛 판")에서 언제든 되살릴 수 있습니다. 잘못 묶인 쌍은 "비슷하지 않음"을 누르면 다시 묻지 않습니다.
+        내용이 같거나 버전만 다른 파일을 모았습니다. 버전으로 묶어도 지우지 않고, 과목 화면의 "이전 버전"에서 되살릴 수 있습니다.
       </p>
       <div className="tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'pairs'} className={tab === 'pairs' ? 'active' : ''} onClick={() => setTab('pairs')}>

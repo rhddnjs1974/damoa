@@ -273,11 +273,11 @@ def resolve(
 ) -> None:
     """쌍 하나를 처리하고 commit한다. keep: 덮어쓰기·합치기에서 남길 쪽("a" 또는 "b")."""
     if pair.user_id != user_id:
-        raise ResolveError("다른 사용자의 쌍입니다")
+        raise ResolveError("처리할 수 없는 항목입니다")
     try:
         pair, a, b = _lock_fresh(session, pair.id)
         if pair.status != SimilarStatus.OPEN:
-            raise ResolveError("이미 처리한 쌍입니다")
+            raise ResolveError("이미 정리한 파일입니다")
         if a.superseded_by_id is not None or b.superseded_by_id is not None:
             raise ResolveError("한쪽이 이미 백업본이나 이전 버전이 됐습니다. 정리함을 새로 고쳐 주세요")
         if action in (SimilarResolution.OVERWRITE, SimilarResolution.MERGE):
@@ -334,7 +334,7 @@ def reopen(session: Session, user_id: uuid.UUID, pair: SimilarPair) -> None:
     다른 처리(덮어쓰기·합치기·둘 다 남기기)는 여기서 되돌리지 않는다. 덮어쓰기·합치기는 파일 되살리기로 되돌린다.
     """
     if pair.user_id != user_id:
-        raise ResolveError("다른 사용자의 쌍입니다")
+        raise ResolveError("처리할 수 없는 항목입니다")
     try:
         pair, _a, _b = _lock_fresh(session, pair.id)
         if pair.status != SimilarStatus.RESOLVED or pair.resolution != SimilarResolution.NOT_SIMILAR:

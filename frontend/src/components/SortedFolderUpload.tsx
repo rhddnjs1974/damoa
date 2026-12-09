@@ -34,7 +34,7 @@ type Phase =
   | { step: 'done'; collected: Collected; outcome: SortedOutcome }
 
 const LEADING = [
-  { value: AUTO, label: '자동 분류로 보내기(판단 창에서 확인)' },
+  { value: AUTO, label: '자동 분류로 보내기' },
   { value: UNSORTED, label: '분류 안 됨으로 넣기' },
 ]
 
@@ -47,7 +47,7 @@ function filteredCount(c: Collected): number {
 }
 
 function weekNote(row: FolderRow, choice: string, useWeeks: boolean, isProject: boolean): string {
-  if (choice === AUTO) return '자동 분류가 과목과 주차를 찾고, 판단 창에서 한 장씩 확인합니다'
+  if (choice === AUTO) return '과목과 주차를 자동으로 찾습니다'
   if (choice === UNSORTED) return "과목 없이 넣습니다. 나중에 '분류 안 된 파일 정리하기'에서 과목을 고를 수 있습니다"
   if (isProject) return '프로젝트·모음이라 주차 없이 넣습니다'
   if (!useWeeks || row.weeks.length === 0) return '주차는 파일 이름·날짜로 찾습니다'
@@ -95,7 +95,7 @@ function RowView({
       )}
       <p className="muted sf-note">
         {g.reason}. {weekNote(row, choice, useWeeks, choice !== AUTO && choice !== UNSORTED && isProject(choice))}
-        {row.audio > 0 && `. 녹음 ${row.audio}개는 이 브라우저에서 받아 적은 뒤 글자 파일만 올립니다`}
+        {row.audio > 0 && `. 녹음 ${row.audio}개는 글로 옮겨 올립니다`}
       </p>
     </li>
   )
@@ -109,8 +109,7 @@ function DoneView({ collected, outcome, onPanel }: { collected: Collected; outco
     <div className="sf-done" role="status">
       {outcome.error ? (
         <p className="status status-error">
-          넣다가 멈췄습니다: {outcome.error} 정한 자리로 넣은 {outcome.placed.length}개는 저장됐고, 남은 {outcome.left}개와 자동 분류·녹음
-          파일은 보내지 않았습니다. 같은 폴더를 다시 올리면 이미 넣은 파일도 한 번 더 올라갑니다.
+          올리다가 멈췄습니다. {outcome.placed.length}개는 저장됐고 남은 {outcome.left}개는 올리지 못했습니다. 다시 시도해 주세요.
         </p>
       ) : (
         <p className="status status-ok">넣었습니다.</p>
@@ -127,9 +126,9 @@ function DoneView({ collected, outcome, onPanel }: { collected: Collected; outco
       )}
       {outcome.auto > 0 && (
         <p>
-          자동 분류로 보낸 파일 {outcome.auto}개는 판단 창에서 확인합니다.{' '}
+          자동 분류한 파일 {outcome.auto}개는 분류 결과에서 확인합니다.{' '}
           <button type="button" className="link-button" onClick={onPanel}>
-            판단 창 보기
+            분류 결과 보기
           </button>
         </p>
       )}

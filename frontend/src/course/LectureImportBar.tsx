@@ -27,7 +27,7 @@ function summary(r: LectureImport): string | null {
   const parts: string[] = []
   if (r.imported > 0) parts.push(`eClass 강의 자료 ${r.imported}개를 받아 주차에 넣었습니다`)
   if (r.archives > 0 && r.imported > 0)
-    parts.push(`압축 파일(ZIP 등) ${r.archives}개는 받지 않습니다. 그 주차 항목의 'eClass에서 열기'로 받을 수 있습니다`)
+    parts.push(`압축 파일 ${r.archives}개는 eClass에서 직접 받아 주세요`)
   if (r.failed > 0) parts.push(`${r.failed}개는 받지 못했습니다`)
   if (r.no_room) parts.push('저장 공간이 모자라 멈췄습니다')
   else if (r.remaining > 0) parts.push(`남은 ${r.remaining}개는 다음에 이 과목을 열 때 이어 받습니다`)
@@ -88,7 +88,7 @@ export default function LectureImportBar({ courseId }: { courseId: string }) {
     <p className="lecture-import muted" aria-live="polite">
       {run.isPending && <span>eClass에서 교수님 강의 자료를 받고 있습니다. 받은 자료는 이 과목 주차에 들어갑니다.</span>}
       {text && <span>{text}</span>}
-      {run.isError && <span role="alert">eClass 강의 자료를 받지 못했습니다. {run.error.message}</span>}
+      {run.isError && <span role="alert">eClass 강의 자료를 받지 못했습니다. 잠시 뒤 다시 열어 주세요.</span>}
     </p>
   )
 }

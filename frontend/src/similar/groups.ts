@@ -48,7 +48,7 @@ export function groupPairs(pairs: SimilarPair[]): PairGroup[] {
 // 판단 창 카드 한 줄의 종류 이름(서버 kind)
 export const HINT_KIND_LABEL: Record<SimilarHint['kind'], string> = {
   same: '같은 내용',
-  similar: '판만 다름',
+  similar: '버전만 다름',
   name: '이름이 같음',
 }
 

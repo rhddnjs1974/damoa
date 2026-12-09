@@ -27,7 +27,7 @@ export function PrivacyNotice({ info }: { info: PrivacyInfo }) {
           <dd>{info.contact ?? NO_CONTACT}</dd>
         </div>
         <div>
-          <dt>안내 판</dt>
+          <dt>안내 버전</dt>
           <dd>{info.version}</dd>
         </div>
       </dl>
@@ -109,7 +109,7 @@ export function PrivacyNotice({ info }: { info: PrivacyInfo }) {
         <li>
           Amplitude(미국 회사, EU 지역 서버): 설정에서 사용 통계 보내기에 동의한 경우에만. 연 화면과 쓴 기능의 종류, 다모아 사용자
           번호(이메일·이름 아님), 브라우저·운영체제 정보를 보냅니다(자세한 것은 설정의 사용 통계 칸). 파일 이름·내용, 검색어는 보내지 않습니다
-          {info.analytics_enabled ? '' : '(지금 이 서버에는 받을 곳이 설정돼 있지 않아 보내지 않습니다)'}
+          
         </li>
       </ul>
 

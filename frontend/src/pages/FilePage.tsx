@@ -53,7 +53,7 @@ export default function FilePage() {
       {p.kind === 'transcript' && (
         <section className="card">
           <h2>출제 암시</h2>
-          <p className="muted">교수님이 강조한 곳입니다. 근거는 전사본에 적힌 원래 문장이고, 맞는지 눌러 주시면 정확도를 재는 데 씁니다.</p>
+          <p className="muted">교수님이 강조한 곳입니다.</p>
           <HighlightCards fileId={p.file_id} />
         </section>
       )}
@@ -64,18 +64,18 @@ export default function FilePage() {
         <RelatedFiles fileId={p.file_id} />
       </section>
       <section className="card">
-        <h2>{p.kind === 'transcript' ? '전사본' : '본문'}</h2>
+        <h2>{p.kind === 'transcript' ? '녹음 글' : '본문'}</h2>
         {p.corrections.length > 0 && (
           <p className="muted">
-            과목 자료의 낱말로 고친 곳: {p.corrections.slice(0, 12).map((c) => `${c.from} → ${c.to}`).join(', ')}
+            고친 곳: {p.corrections.slice(0, 12).map((c) => `${c.from} → ${c.to}`).join(', ')}
             {p.corrections.length > 12 ? ' 등' : ''}
           </p>
         )}
         {p.kind === 'handwriting' && p.status === 'done' ? <HandwritingText p={p} /> : <ProcessedText text={p.text} />}
         {showOriginal && (
           <details className="en-original">
-            <summary>처리 전 본문 보기</summary>
-            <pre className="pv-text">{p.original_text || '(처리 전에는 뽑힌 글자가 없었습니다)'}</pre>
+            <summary>원래 글 보기</summary>
+            <pre className="pv-text">{p.original_text || '(원래 글이 없습니다)'}</pre>
           </details>
         )}
       </section>

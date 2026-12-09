@@ -78,5 +78,5 @@ export async function runTranscriptFix(
     onStep?.(processing)
     if (processing.status === 'done' || processing.status === 'failed') return processing
   }
-  throw new Error('전사본 고치기가 끝나지 않았습니다')
+  throw new Error('녹음 글 다듬기가 끝나지 않았습니다')
 }

@@ -195,7 +195,7 @@ def start_auto(course_id: uuid.UUID, force: bool = False, session: Session = Dep
     course = _course(session, user, course_id)
     note = _note(session, user, course)
     if force and client is None:
-        raise HTTPException(status_code=503, detail={"message": "AI가 꺼져 있어 노트를 쓸 수 없습니다"})
+        raise HTTPException(status_code=503, detail={"message": "지금은 노트를 정리할 수 없습니다"})
     try:
         started = svc.start_auto(session, user, course, note, can_call=client is not None, force=force)
     except svc.NoteError as exc:
@@ -229,7 +229,7 @@ def write_step(course_id: uuid.UUID, session: Session = Depends(get_session),
     course = _course(session, user, course_id)
     note = _note(session, user, course)
     if client is None:
-        raise HTTPException(status_code=503, detail={"message": "AI가 꺼져 있어 노트를 쓸 수 없습니다"})
+        raise HTTPException(status_code=503, detail={"message": "지금은 노트를 정리할 수 없습니다"})
     mode = (note.plan or {}).get("mode")
     try:
         note = svc.step(session, user, course, note, client, limits=_limits(session, user))
@@ -294,7 +294,7 @@ def chat(block_id: uuid.UUID, body: ChatIn, session: Session = Depends(get_sessi
          client: LlmClient | None = Depends(get_enrich_client)) -> ChatOut:
     block, note = _own_block(session, user, block_id)
     if client is None:
-        raise HTTPException(status_code=503, detail={"message": "AI가 꺼져 있어 대화할 수 없습니다"})
+        raise HTTPException(status_code=503, detail={"message": "지금은 쓸 수 없는 기능입니다"})
     course = _course(session, user, note.course_id)
     try:
         ans = svc.chat(session, user, course, block, client, selection=body.selection, message=body.message,

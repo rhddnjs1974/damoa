@@ -113,7 +113,7 @@ def test_reports_disabled_without_key(client: TestClient, course: dict[str, Any]
     st = client.get("/api/ai/status").json()
     assert st["enabled"] is False and st["daily_limit"] == 20 and st["monthly_budget_usd"] == 20.0
     res = client.post("/api/ai/generate", json={"tool": "vocab", "course_id": str(course["course"].id), "source_keys": ["x"]})
-    assert res.status_code == 503 and "연결" in res.json()["detail"]["message"]
+    assert res.status_code == 503 and "쓸 수 없는" in res.json()["detail"]["message"]
 
 
 def test_sources_follow_week_range(client: TestClient, course: dict[str, Any]) -> None:

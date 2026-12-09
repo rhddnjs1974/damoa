@@ -16,8 +16,8 @@ export function isAudio(file: File): boolean {
 
 // 고르는 모델(11/26: 기본은 small. 정확도가 모자라면 large-v3-turbo로 바꿔 재 보기로)
 export const MODELS = {
-  small: { id: 'onnx-community/whisper-small', label: '보통(처음 한 번 약 400MB 받기)' },
-  turbo: { id: 'onnx-community/whisper-large-v3-turbo', label: '정확하게(처음 한 번 약 1.6GB 받기, 그래픽 가속이 있는 컴퓨터 권장)' },
+  small: { id: 'onnx-community/whisper-small', label: '보통(처음 한 번 약 400MB)' },
+  turbo: { id: 'onnx-community/whisper-large-v3-turbo', label: '정확하게(처음 한 번 약 1.6GB, 느림)' },
 } as const
 export type ModelKey = keyof typeof MODELS
 
@@ -96,7 +96,7 @@ export async function transcribe(
         const m = e.data
         if (m.type === 'loading') onProgress({ stage: 'loading', loaded: m.loaded, total: m.total })
         else if (m.type === 'ready') resolve(m.device)
-        else if (m.type === 'error') reject(new Error(`전사 모델을 불러오지 못했습니다: ${m.message}`))
+        else if (m.type === 'error') reject(new Error('받아 적기를 시작하지 못했습니다'))
       }
       worker.postMessage({ type: 'load', model: MODELS[model].id } satisfies WorkerIn)
     })
@@ -110,7 +110,7 @@ export async function transcribe(
         worker.onmessage = (e: MessageEvent<WorkerOut>) => {
           const m = e.data
           if (m.type === 'chunk' && m.id === i) resolve(m.segments)
-          else if (m.type === 'error') reject(new Error(`전사하지 못했습니다: ${m.message}`))
+          else if (m.type === 'error') reject(new Error('받아 적지 못했습니다'))
         }
         worker.postMessage({ type: 'chunk', id: i, audio, offset: start / SAMPLE_RATE } satisfies WorkerIn, [audio.buffer])
       })

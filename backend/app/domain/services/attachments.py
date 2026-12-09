@@ -66,7 +66,7 @@ def _attachable(session: Session, user: User, file_id: uuid.UUID) -> File:
     if file.origin != FileOrigin.USER_UPLOAD:
         raise AttachError("내가 올린 파일만 붙일 수 있습니다(eClass 제출 파일은 과제 아래에 이미 보입니다)")
     if file.superseded_by_id is not None:
-        raise AttachError("옛 판은 붙일 수 없습니다. 먼저 되살려 주세요")
+        raise AttachError("이전 버전은 붙일 수 없습니다. 먼저 되살려 주세요")
     return file
 
 

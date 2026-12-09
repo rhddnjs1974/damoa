@@ -128,7 +128,7 @@ function Notice({ remember }: { remember: boolean }) {
         <li>
           폴더를 고르면 이 PC에서 파일을 읽은 뒤, 후보를 계산하려고 아래 정보를 바로 다모아 서버로 보냅니다. 파일 자체는 보내지 않습니다.
         </li>
-        <li>모든 파일: 파일 이름, 고른 폴더 안의 경로, 크기, 수정 시각, 파일 지문(내용으로 만든 64자리 값, 이미 있는 파일을 찾는 데만 씀).</li>
+        <li>모든 파일: 파일 이름, 고른 폴더 안의 경로, 크기, 수정 시각, 같은 파일인지 확인하는 값.</li>
         <li>
           새로 넣을 후보만(이미 다모아에 있는 파일·전에 넘긴 파일은 빼고): 본문 앞부분 최대 {MAX_TEXT_CHARS.toLocaleString()}자(과목을 추정하는 데만
           씀).
@@ -136,7 +136,7 @@ function Notice({ remember }: { remember: boolean }) {
         <li>서버는 후보를 계산만 하고 아무것도 저장하지 않습니다. '선택한 N개 올리기'를 누른 파일만 올라가 저장됩니다.</li>
         <li>
           이 브라우저에 기억하는 것: {remember ? '고른 폴더(다시 훑기용)와 ' : ''}넘긴 파일의 지문(다음에 따로 모으려고). "잊기"로 모두 지웁니다.
-          {!remember && ' 이 브라우저는 폴더를 기억하지 못해(Firefox·Safari 등) 훑을 때마다 폴더를 다시 고릅니다. 이때 브라우저가 "파일 N개를 업로드"라고 물어도 파일 자체는 올라가지 않습니다.'}
+          {!remember && ' 이 브라우저에서는 훑을 때마다 폴더를 다시 고릅니다. 파일 자체는 올라가지 않습니다.'}
         </li>
       </ul>
     </section>
@@ -596,13 +596,13 @@ function LocalFolderPage({ me }: { me: Me }) {
                         {r.changed && <span className="status-error">훑은 뒤 바뀌었거나 지워져 뺐습니다. </span>}
                         {r.preview.status === 'version' && r.preview.existing && (
                           <span className="pill">
-                            새 판(이미 있는 '{r.preview.existing.filename}'{r.preview.existing.course_name ? `, ${r.preview.existing.course_name}` : ''}과 내용이 다름)
+                            새 버전(이미 있는 '{r.preview.existing.filename}'{r.preview.existing.course_name ? `, ${r.preview.existing.course_name}` : ''}과 내용이 다름)
                           </span>
                         )}
-                        {s?.course_id ? ` 확신 ${Math.round(s.confidence * 100)}%` : ' 과목을 정하지 못함'}
-                        {(r.method === 'none' || r.method === 'error') && ' · 본문 없음(이름·경로로만)'}
-                        {r.declinedBefore && ' · 전에 넘겨 본문은 보내지 않았습니다(이름·경로로만)'}
-                        {s && s.reasons.length > 0 && <span title={s.reasons.join('\n')}> · 근거 {s.reasons.length}개</span>}
+                        {s?.course_id ? '' : ' 과목을 정하지 못함'}
+                        {(r.method === 'none' || r.method === 'error') && ' · 파일 이름으로 분류'}
+                        {r.declinedBefore && ' · 파일 이름으로 분류'}
+                        {s && s.reasons.length > 0 && <span title={s.reasons.join('\n')}> · 분류 이유 보기</span>}
                         {r.courseId && !weekOk(r.week) && <span className="status-error"> · 주차는 {MIN_WEEK}~{MAX_WEEK} 사이 정수</span>}
                       </div>
                     </li>

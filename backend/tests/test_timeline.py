@@ -387,7 +387,7 @@ def test_preview_errors_map_to_clear_statuses(client: TestClient, world: dict[st
     cpp = world["files"]["cpp"].id
     stub.set(atts=[], payload={}, error=LmsAuthError("만료"))
     res = client.get(f"/api/files/{cpp}/preview")
-    assert res.status_code == 409 and "토큰" in res.json()["detail"]["message"]
+    assert res.status_code == 409 and "다시 연결" in res.json()["detail"]["message"]
     stub.set(error=None)  # 첨부가 eClass 목록에 없음
     assert client.get(f"/api/files/{cpp}/preview").status_code == 404
     assert all(a.closed for a in stub)

@@ -51,7 +51,7 @@ function head(a: ExportArtifact, sub?: string): Block[] {
     a.course_name ?? '',
     a.week_no ? `${a.week_no}주차` : '',
     ymd(a.created_at) ? `만든 날 ${ymd(a.created_at)}` : '',
-    `AI가 만듦(${a.content?.model ?? 'Claude'})${a.content?.edited ? ', 직접 고침' : ''}`,
+    `자동 정리${a.content?.edited ? ', 직접 고침' : ''}`,
   ].filter(Boolean)
   const out: Block[] = [{ t: 'title', text: sub ? `${a.title} (${sub})` : a.title }, { t: 'p', text: meta.join(' · '), muted: true }]
   const note = str(obj(a.content?.data).note).trim()
