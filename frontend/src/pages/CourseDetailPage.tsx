@@ -42,7 +42,6 @@ import { CourseSelect, WeekInput } from '../components/CourseSelect.tsx'
 import { useIsProjectCourse } from '../components/courseKind.ts'
 import DeleteFileButton from '../components/DeleteFileButton.tsx'
 import FilePreview from '../components/FilePreview.tsx'
-import CourseHighlights from '../enrich/CourseHighlights.tsx'
 import ProjectLink from '../components/ProjectLink.tsx'
 import { FileProjectsContext } from '../components/fileProjects.ts'
 import RelatedCourses from '../components/RelatedCourses.tsx'
@@ -63,7 +62,6 @@ import { CollectionRelated } from '../course/CollectionRelated.tsx'
 import NextTodo, { PortfolioCheck } from '../projects/NextTodo.tsx'
 import { groupSimilar } from '../course/similarGroups.ts'
 import '../course/Zones.css'
-import CourseNotes from '../notes/CourseNotes.tsx' // 12/4 통합 노트(프로젝트 과목 노트 탭)
 import NoteArea from '../notes/NoteArea.tsx' // 12/8 노트 탭: 슬라이드별(이해 과목) · 단원 노트(12/7 시험 대비·주차별 보기)
 import LectureImportBar from '../course/LectureImportBar.tsx' // 12/6 eClass 강의 자료 가져오기(12/8부터 열 때 저절로)
 
@@ -1492,7 +1490,7 @@ function LinkedFiles({ c, onOpen }: { c: CourseDetail; onOpen: Open }) {
   )
 }
 
-type ProjectTab = 'note' | 'files' | 'portfolio' | 'highlights'
+type ProjectTab = 'files' | 'portfolio'
 
 function ProjectCourseView({
   c,
@@ -1505,7 +1503,8 @@ function ProjectCourseView({
   selected: FileItem | null
   onClose: () => void
 }) {
-  // 12/5 박해용 의견: 프로젝트·수상·자격증은 분류가 주 기능이라 첫 화면은 자료. 통합 노트 탭은 뒤에 남긴다
+  // 12/5 박해용 의견: 프로젝트·수상·자격증은 분류가 주 기능이라 첫 화면은 자료.
+  // 12/9 박해용 의견: 프로젝트에는 통합 노트·출제 암시가 필요 없다. 자료와 포트폴리오 두 칸만 둔다
   const [tab, setTab] = useState<ProjectTab>('files')
   const scope = c.project_scope ? SCOPE_LABEL[c.project_scope] : '프로젝트'
   // 12/8 모음을 프로젝트로 합침: 머리에 종류, 포트폴리오 체크, 다음 할 일(편집 칸과 같은 값)
@@ -1514,8 +1513,6 @@ function ProjectCourseView({
   const tabs: { key: ProjectTab; label: string }[] = [
     { key: 'files', label: `자료 ${c.unweeked_files.length}` },
     { key: 'portfolio', label: '포트폴리오' },
-    { key: 'note', label: '통합 노트' },
-    { key: 'highlights', label: '출제 암시' }, // 11/26 스테이징 확인에서 찾음: 프로젝트에 놓은 녹음 전사본의 카드도 보이게
   ]
   return (
     <div className={`page course-page${selected ? ' with-preview' : ''}`}>
@@ -1536,7 +1533,7 @@ function ProjectCourseView({
         {p && <NextTodo key={`${p.next_todo ?? ''}-${p.next_due ?? ''}`} p={p} />}
         <TextExport course={c} />
         <section className="card">
-          <div className="tabs" role="tablist" aria-label="프로젝트 내용">
+          <div className="course-views pj-views" role="tablist" aria-label="프로젝트 내용">
             {tabs.map((t) => (
               <button
                 key={t.key}
@@ -1553,7 +1550,6 @@ function ProjectCourseView({
             ))}
           </div>
           <div role="tabpanel" id={`ppanel-${tab}`} aria-labelledby={`ptab-${tab}`}>
-            {tab === 'note' && <CourseNotes courseId={c.id} />}
             {tab === 'files' && (
               <>
                 <ProjectFilesShelf c={c} onOpen={onOpen} selectedId={selected?.id ?? null} />
@@ -1566,7 +1562,6 @@ function ProjectCourseView({
                 <ProjectPanel projectId={c.project_id} />
               </div>
             )}
-            {tab === 'highlights' && <CourseHighlights courseId={c.id} />}
           </div>
         </section>
       </div>

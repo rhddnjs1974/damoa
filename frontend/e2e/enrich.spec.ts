@@ -85,7 +85,7 @@ test('필기 사진: 올리면 손글씨까지 읽고, 파일 화면에 손글�
   await expect(page.getByText('손글씨까지 읽었습니다')).toBeVisible()
 })
 
-test('휴대폰 화면: 파일 화면과 프로젝트 출제 암시 탭이 옆으로 넘치지 않는다', async ({ page }) => {
+test('휴대폰 화면: 프로젝트 자료·포트폴리오 탭이 옆으로 넘치지 않는다', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await signIn(page)
   const stamp = new Date().toISOString().replace(/[-:.TZ]/g, '')
@@ -94,8 +94,9 @@ test('휴대폰 화면: 파일 화면과 프로젝트 출제 암시 탭이 옆�
     return (await r.json()) as { course_id: string }
   }, `휴대폰 시험 프로젝트 ${stamp}`)
   await page.goto(`/courses/${project.course_id}`)
-  await page.getByRole('tab', { name: '출제 암시' }).click()
-  await expect(page.getByText(/아직 없습니다|출제 가능성/).first()).toBeVisible()
+  // 12/9 박해용 의견으로 프로젝트에서 통합 노트·출제 암시 탭을 뺐다
+  await expect(page.getByRole('tab', { name: '출제 암시' })).toHaveCount(0)
+  await page.getByRole('tab', { name: '포트폴리오' }).click()
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
   expect(overflow).toBeLessThanOrEqual(1)
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/enrich-mobile-project.png`, fullPage: true })

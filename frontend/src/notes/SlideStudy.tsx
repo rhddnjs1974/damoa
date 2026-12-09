@@ -6,6 +6,9 @@
 // - 내 필기·녹음: 같은 주차 필기·녹음 문단을 쪽 글과 낱말이 가장 많이 겹치는 쪽에 붙인다(비용 없음).
 //   어느 쪽인지 뚜렷하지 않은 것은 아래 '다른 필기·녹음'에 모은다.
 // 화면 문구에는 만드는 방법(AI·모델·판단 근거)을 쓰지 않는다(12/9 최재원 '실제 사용자 눈앞에 있어서는 안 될 말').
+// 12/9 박해용 의견('해설이 길어 스크롤하면 슬라이드가 사라진다, 전체 화면은 움직이지 않게'):
+//   넓은 화면은 왼쪽에 슬라이드, 오른쪽에 해설·필기·녹음을 두고 오른쪽 칸 안에서만 스크롤한다.
+//   좁은 화면은 슬라이드를 위에 붙여 두고 그 밑에서 해설을 읽는다. 쪽을 넘기면 해설은 맨 위부터 보인다.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type TouchEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
@@ -18,6 +21,33 @@ import './slides.css'
 const MATCH_MIN = 0.45 // 문단 낱말(강의안에 나오는 것) 무게 가운데 그 쪽에 있는 몫이 이보다 낮으면 붙이지 않는다(정한 값)
 const MATCH_GAP = 0.12 // 가장 비슷한 쪽과 그다음 쪽의 차이가 이보다 작으면 붙이지 않는다(정한 값)
 const MIN_TOKENS = 2
+const WIDE = '(min-width: 1100px)' // 두 칸으로 나누는 너비(정한 값)
+
+function useWide(): boolean {
+  return useSyncExternalStore(
+    (on) => {
+      const m = window.matchMedia(WIDE)
+      m.addEventListener('change', on)
+      return () => m.removeEventListener('change', on)
+    },
+    () => window.matchMedia(WIDE).matches,
+  )
+}
+
+// 위쪽 막대 높이(휴대폰에서는 두 줄이라 달라진다). 슬라이드를 그 밑에 붙인다
+function useTopbarHeight(): number {
+  const [h, setH] = useState(60)
+  useEffect(() => {
+    const bar = document.querySelector<HTMLElement>('.topbar')
+    if (!bar) return
+    const read = () => setH(bar.offsetHeight)
+    read()
+    const ro = new ResizeObserver(read)
+    ro.observe(bar)
+    return () => ro.disconnect()
+  }, [])
+  return h
+}
 
 type Placed = { byPage: Map<number, Companion[]>; rest: Companion[] }
 
@@ -253,6 +283,26 @@ export default function SlideStudy({
   const box = useRef<HTMLDivElement>(null)
   const { canvas, num, ratio, error, ready } = useSlide(deck.file_id, page, box)
   const [flowOpen, setFlowOpen] = useState(false)
+  const wide = useWide()
+  const topbar = useTopbarHeight()
+  const reader = useRef<HTMLDivElement>(null)
+  const stageCol = useRef<HTMLDivElement>(null)
+  // 쪽을 넘기면 해설을 맨 위부터. 넓은 화면은 오른쪽 칸만, 좁은 화면은 해설 머리가 붙어 있는 슬라이드 바로 밑에 오게
+  const shownAt = `${deck.file_id}:${page}`
+  const lastShown = useRef(shownAt)
+  useEffect(() => {
+    if (lastShown.current === shownAt) return
+    lastShown.current = shownAt
+    const el = reader.current
+    if (!el) return
+    if (wide) {
+      el.scrollTop = 0
+      return
+    }
+    const below = (stageCol.current?.getBoundingClientRect().bottom ?? topbar) + 8
+    const top = el.getBoundingClientRect().top
+    if (top < below) window.scrollBy({ top: top - below })
+  }, [shownAt, wide, topbar])
 
   const go = (d: Deck, p: number) =>
     setParams(
@@ -340,6 +390,54 @@ export default function SlideStudy({
   const section = plan?.sections.find((s) => s.start <= page && page <= s.end) ?? null
   const preparing = data.can_write && !complete && status.phase !== 'error' && status.phase !== 'done'
 
+  const flow = plan && (plan.title || plan.overview) && (
+    <div className="ss-flow">
+      <div className="ss-flow-head">
+        <div>
+          {plan.title && <h2>{plan.title}</h2>}
+          {plan.overview && !flowOpen && <p className="ss-flow-lead">{plan.overview}</p>}
+        </div>
+        {plan.overview && (
+          <button type="button" className="ss-flow-toggle" aria-expanded={flowOpen} onClick={() => setFlowOpen((o) => !o)}>
+            {flowOpen ? '접기' : '강의 흐름'}
+          </button>
+        )}
+      </div>
+      {flowOpen && (
+        <div className="ss-flow-body">
+          <p>{plan.overview}</p>
+          <ol>
+            {plan.sections.map((s) => (
+              <li key={`${s.start}-${s.title}`}>
+                <button type="button" onClick={() => go(deck, s.start)}>
+                  <strong>{s.title}</strong>
+                  <span>
+                    {s.start}~{s.end}쪽
+                  </span>
+                </button>
+                {s.goal && <p>{s.goal}</p>}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+      {plan.sections.length > 1 && (
+        <nav className="ss-sections" aria-label="절">
+          {plan.sections.map((s) => (
+            <button
+              key={`${s.start}-${s.title}`}
+              type="button"
+              aria-current={section === s ? 'true' : undefined}
+              onClick={() => go(deck, s.start)}
+            >
+              {s.title}
+            </button>
+          ))}
+        </nav>
+      )}
+    </div>
+  )
+
   return (
     <div className="ss">
       <div className="ss-bar">
@@ -357,124 +455,82 @@ export default function SlideStudy({
         {modeSwitch}
       </div>
 
-      {plan && (plan.title || plan.overview) && (
-        <div className="ss-flow">
-          <div className="ss-flow-head">
-            <div>
-              {plan.title && <h2>{plan.title}</h2>}
-              {plan.overview && !flowOpen && <p className="ss-flow-lead">{plan.overview}</p>}
+      {!wide && flow}
+
+      <div className="ss-work" style={{ ['--ss-top' as string]: `${topbar}px` }}>
+        <div className="ss-stagecol" ref={stageCol}>
+          <div
+            className="ss-stage"
+            ref={box}
+            style={{ ['--r' as string]: String(ratio) }}
+            onTouchStart={onTouchStart}
+            onTouchEnd={onTouchEnd}
+          >
+            <button type="button" className="ss-arrow ss-left" onClick={prev} disabled={!canPrev} aria-label="이전 슬라이드" title="이전 (←)">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M15 5l-7 7 7 7" />
+              </svg>
+            </button>
+            <div className="ss-slide" style={{ aspectRatio: String(ratio) }}>
+              <canvas ref={canvas} className={ready ? 'ss-canvas ready' : 'ss-canvas'} aria-label={`${deck.filename} ${page}쪽`} />
+              {!ready && !error && <div className="ss-loading">불러오는 중</div>}
+              {error && <div className="ss-loading ss-error">{error}</div>}
             </div>
-            {plan.overview && (
-              <button type="button" className="ss-flow-toggle" aria-expanded={flowOpen} onClick={() => setFlowOpen((o) => !o)}>
-                {flowOpen ? '접기' : '강의 흐름'}
-              </button>
+            <button
+              type="button"
+              className="ss-arrow ss-right"
+              onClick={next}
+              disabled={!canNext}
+              aria-label={num > 0 && page >= num && nextDeck ? `다음 강의안: ${deckLabel(nextDeck)}` : '다음 슬라이드'}
+              title="다음 (→)"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          </div>
+
+          <div className="ss-nav">
+            <span className="ss-count">
+              <strong>{num > 0 ? Math.min(page, num) : page}</strong>
+              <span> / {num || '…'}</span>
+            </span>
+            <input
+              type="range"
+              min={1}
+              max={Math.max(1, num)}
+              value={Math.min(page, Math.max(1, num))}
+              onChange={(e) => go(deck, Number(e.target.value))}
+              aria-label="슬라이드 고르기"
+              disabled={num <= 1}
+            />
+            {preparing && status.total > 0 && (
+              <span className="ss-progress">
+                해설 {status.written}/{status.total}
+              </span>
             )}
           </div>
-          {flowOpen && (
-            <div className="ss-flow-body">
-              <p>{plan.overview}</p>
-              <ol>
-                {plan.sections.map((s) => (
-                  <li key={`${s.start}-${s.title}`}>
-                    <button type="button" onClick={() => go(deck, s.start)}>
-                      <strong>{s.title}</strong>
-                      <span>
-                        {s.start}~{s.end}쪽
-                      </span>
-                    </button>
-                    {s.goal && <p>{s.goal}</p>}
-                  </li>
-                ))}
-              </ol>
-            </div>
-          )}
-          {plan.sections.length > 1 && (
-            <nav className="ss-sections" aria-label="절">
-              {plan.sections.map((s) => (
-                <button
-                  key={`${s.start}-${s.title}`}
-                  type="button"
-                  aria-current={section === s ? 'true' : undefined}
-                  onClick={() => go(deck, s.start)}
-                >
-                  {s.title}
+
+          {wide && flow}
+        </div>
+
+        <div className="ss-reader" ref={reader}>
+          <section className="ss-panel ss-main" aria-label="해설">
+            {ex ? (
+              <ExplanationView ex={ex} section={section} emphasis={plan?.emphasis?.[String(page)] ?? ''} />
+            ) : status.phase === 'error' ? (
+              <div className="ss-wait">
+                <p>{status.error}</p>
+                <button type="button" className="btn btn-secondary" onClick={retry}>
+                  다시 시도
                 </button>
-              ))}
-            </nav>
-          )}
-        </div>
-      )}
-
-      <div
-        className="ss-stage"
-        ref={box}
-        style={{ ['--r' as string]: String(ratio) }}
-        onTouchStart={onTouchStart}
-        onTouchEnd={onTouchEnd}
-      >
-        <button type="button" className="ss-arrow ss-left" onClick={prev} disabled={!canPrev} aria-label="이전 슬라이드" title="이전 (←)">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M15 5l-7 7 7 7" />
-          </svg>
-        </button>
-        <div className="ss-slide" style={{ aspectRatio: String(ratio) }}>
-          <canvas ref={canvas} className={ready ? 'ss-canvas ready' : 'ss-canvas'} aria-label={`${deck.filename} ${page}쪽`} />
-          {!ready && !error && <div className="ss-loading">불러오는 중</div>}
-          {error && <div className="ss-loading ss-error">{error}</div>}
-        </div>
-        <button
-          type="button"
-          className="ss-arrow ss-right"
-          onClick={next}
-          disabled={!canNext}
-          aria-label={num > 0 && page >= num && nextDeck ? `다음 강의안: ${deckLabel(nextDeck)}` : '다음 슬라이드'}
-          title="다음 (→)"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M9 5l7 7-7 7" />
-          </svg>
-        </button>
-      </div>
-
-      <div className="ss-nav">
-        <span className="ss-count">
-          <strong>{num > 0 ? Math.min(page, num) : page}</strong>
-          <span> / {num || '…'}</span>
-        </span>
-        <input
-          type="range"
-          min={1}
-          max={Math.max(1, num)}
-          value={Math.min(page, Math.max(1, num))}
-          onChange={(e) => go(deck, Number(e.target.value))}
-          aria-label="슬라이드 고르기"
-          disabled={num <= 1}
-        />
-        {preparing && status.total > 0 && (
-          <span className="ss-progress">
-            해설 {status.written}/{status.total}
-          </span>
-        )}
-      </div>
-
-      <div className="ss-panels">
-        <section className="ss-panel ss-main" aria-label="해설">
-          {ex ? (
-            <ExplanationView ex={ex} section={section} emphasis={plan?.emphasis?.[String(page)] ?? ''} />
-          ) : status.phase === 'error' ? (
-            <div className="ss-wait">
-              <p>{status.error}</p>
-              <button type="button" className="btn btn-secondary" onClick={retry}>
-                다시 시도
-              </button>
-            </div>
-          ) : preparing || (data.can_write && guide === undefined) ? (
-            <Waiting status={status} page={page} />
-          ) : (
-            <p className="ss-empty">이 쪽 해설이 아직 없습니다.</p>
-          )}
-        </section>
-        <div className="ss-side">
+              </div>
+            ) : preparing || (data.can_write && guide === undefined) ? (
+              <Waiting status={status} page={page} />
+            ) : (
+              <p className="ss-empty">이 쪽 해설이 아직 없습니다.</p>
+            )}
+          </section>
           <Panel title="내 필기" count={notes.length}>
             {notes.length > 0 ? (
               <ul className="ss-lines">
@@ -497,21 +553,20 @@ export default function SlideStudy({
               <p className="ss-empty">이 쪽에 해당하는 녹음이 없습니다.</p>
             )}
           </Panel>
+          {placed && placed.rest.length > 0 && (
+            <details className="ss-rest">
+              <summary>
+                {deck.week_no !== null ? `${deck.week_no}주차` : '이 과목'} 다른 필기·녹음 <span className="ss-count-badge">{placed.rest.length}</span>
+              </summary>
+              <ul className="ss-lines">
+                {placed.rest.map((c, i) => (
+                  <CompanionLine key={`${c.file_id}-r${i}`} c={c} />
+                ))}
+              </ul>
+            </details>
+          )}
         </div>
       </div>
-
-      {placed && placed.rest.length > 0 && (
-        <details className="ss-rest">
-          <summary>
-            {deck.week_no !== null ? `${deck.week_no}주차` : '이 과목'} 다른 필기·녹음 <span className="ss-count-badge">{placed.rest.length}</span>
-          </summary>
-          <ul className="ss-lines">
-            {placed.rest.map((c, i) => (
-              <CompanionLine key={`${c.file_id}-r${i}`} c={c} />
-            ))}
-          </ul>
-        </details>
-      )}
     </div>
   )
 }

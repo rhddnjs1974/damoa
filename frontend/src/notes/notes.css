@@ -739,3 +739,8 @@ button.nt-chip-ref {
     opacity: 1;
   }
 }
+
+/* 12/9 프로젝트 화면 탭(자료·포트폴리오)도 과목 화면과 같은 밑줄 탭으로 */
+.course-views.pj-views {
+  margin-top: 0;
+}
