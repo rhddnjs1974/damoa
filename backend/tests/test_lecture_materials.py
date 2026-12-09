@@ -482,3 +482,17 @@ def test_missing_lecture_file_gone_from_eclass_is_404(api: TestClient, session: 
     lx_box.append(FakeLx({"1": []}, {}))
 
     assert api.get(f"/api/files/{file.id}/content").status_code == 404
+
+
+def test_fetched_again_even_when_storage_refuses_to_save(session: Session, user: User, tmp_path: Path) -> None:
+    course = make_course(session, user)
+    run(session, user, LxAdapter([FakeLx({"1": [mat("c1", name="1주차.pdf")]}, {"c1": b"%PDF one"})]), [course], tmp_path)
+    file = materials_of(session, user)[0]
+    old_key = file.storage_key
+
+    def refuse(pathname: str, data: bytes, content_type: str | None) -> str:
+        raise OSError("저장소 정지")
+
+    adapter = LxAdapter([FakeLx({"1": [mat("c1", name="1주차.pdf")]}, {"c1": b"%PDF one"})])
+    assert lm.refetch(session, user, adapter, file, tmp_path, refuse) == b"%PDF one"
+    assert file.storage_key == old_key  # 저장하지 못했으니 그대로

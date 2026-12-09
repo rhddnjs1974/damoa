@@ -281,7 +281,11 @@ def refetch(session: Session, user: User, adapter: LmsAdapter, file: File, stora
     finally:
         lx.close()
     sha = hashlib.sha256(data).hexdigest()
-    storage_key, local = _store(storage_dir, upload, user, file.filename, data, sha)
+    try:
+        storage_key, local = _store(storage_dir, upload, user, file.filename, data, sha)
+    except OSError:
+        # 12/10 운영: 저장소가 정지돼 쓰기도 막혔다. 저장은 못 해도 받은 실물은 그대로 돌려준다(다음에 열면 다시 받음)
+        return data
     if local:
         ensure_local_blob(storage_dir, storage_key, data)
     file.storage_key = storage_key
