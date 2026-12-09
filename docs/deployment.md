@@ -500,3 +500,11 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
 - 스테이징 damoa-staging-m5u07fjlr, 운영 damoa-atms6u1lo(damoa-bice.vercel.app). 바로 전 운영 배포는 damoa-qxg8nyd4i.
 - 로그인 없이 확인: 두 서버 `/api/health` db ok, `/api/auth/me` 401, 화면 번들 `index-8hhEOWkn.js`·`index-CdWUOGU-.css`(같음)에
   `ss-stagecol`·`pj-views`가 있음. 운영 계정으로 실제 화면은 보지 않았다(Claude는 운영에 로그인하지 않음).
+
+## 12/10 스테이징·운영 배포(강의안 내려받기 404 고침)
+
+- 최재원 승인. 커밋 baec956: 12/10 운영에서 이산수학 강의안 `/api/files/{id}/content`가 모두 404라 슬라이드별 보기가 열리지 않았다.
+  실물을 읽지 못하는 eClass 강의 자료는 그 자리에서 eClass에서 다시 받아 저장하고(storage_key 바꿈), 못 읽은 까닭(no_key·blob(오류 종류)·
+  local_missing)을 로그에 남긴다. 서버가 eClass에서 받아 넣는 저장소 경로 이름은 브라우저 올리기와 같은 글자로 줄인다. 마이그레이션 없음.
+- 스테이징 damoa-staging-7jvfaabpb, 운영 damoa-fpcvm9i2n(damoa-bice.vercel.app). 바로 전 운영 배포는 damoa-atms6u1lo.
+- 로그인 없이 확인: 두 서버 `/api/health` db ok, 로그인 없는 `/content` 401. 원인 확정과 실제 다시 받기는 운영에서 강의안을 열어 본 뒤 로그로 확인할 것.
