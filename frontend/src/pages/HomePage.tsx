@@ -54,6 +54,13 @@ function dueTag(a: DashboardAssignment): { label: string; cls: string; check?: b
   return a.state === 'missed' ? { label: '기간 지남', cls: 'tag-missed' } : { label: '안 봄', cls: 'tag-todo' }
 }
 
+// 달력 칩은 칸이 좁아 영상 제목 앞의 'N주차 강의 영상 -'을 떼고 '영상'만 붙인다(전체 제목은 툴팁·목록에)
+function chipTitle(a: DashboardAssignment): string {
+  if (a.kind !== 'video') return a.title
+  const rest = a.title.replace(/^\s*\d+\s*주차\s*/, '').replace(/^(강의\s*)?(동)?영상\s*[-:·]?\s*/, '').trim()
+  return `영상 · ${rest || a.title}`
+}
+
 const DOW = ['일', '월', '화', '수', '목', '금', '토']
 const MON_FIRST = ['월', '화', '수', '목', '금', '토', '일'] // 서버의 반복 요일 번호(월=0)
 const TZ = '+09:00'
@@ -222,14 +229,17 @@ function ItemChip({ item }: { item: Item }) {
       >
         <span className="ev-head">
           <span className="ev-name">{shortName(a.course_name)}</span>
-          {dueTag(a).label && (
-            <span className={`tag ${dueTag(a).cls}`}>
-              {dueTag(a).check && <Icon name="check" />}
-              {dueTag(a).label}
-            </span>
-          )}
+          {dueTag(a).label &&
+            (dueTag(a).check ? (
+              <span className={`tag tag-icon ${dueTag(a).cls}`} title={dueTag(a).label}>
+                <Icon name="check" />
+                <span className="sr-only">{dueTag(a).label}</span>
+              </span>
+            ) : (
+              <span className={`tag ${dueTag(a).cls}`}>{dueTag(a).label}</span>
+            ))}
         </span>
-        <span className="ev-title">{a.title}</span>
+        <span className="ev-title">{chipTitle(a)}</span>
       </a>
     )
   }
@@ -1107,8 +1117,7 @@ function HomeExpiry() {
   if (due.length === 0) return null
   return (
     <div className="home-expiry">
-      <ExpiryAlerts items={due} />
-      <Link to="/portfolio?tab=awards">수상·자격에서 보기 →</Link>
+      <ExpiryAlerts items={due} action={<Link to="/portfolio?tab=awards">수상·자격에서 보기 →</Link>} />
     </div>
   )
 }

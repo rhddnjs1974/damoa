@@ -41,17 +41,22 @@ function UploadDrop() {
       >
         <p>
           <Icon name="upload" size={20} className="upload-icon" />
-          <strong>자료 올리기</strong> 내 필기·녹음·과제를 화면 어디에나 놓으면 과목과 주차를 찾아 넣습니다.
+          <strong>자료 올리기</strong>{' '}
+          <span className="upload-hint">내 필기·녹음·과제를 화면 어디에나 놓으면 과목과 주차를 찾아 넣습니다.</span>
+          <span className="upload-hint-touch">내 필기·녹음·과제를 고르면 과목과 주차를 찾아 넣습니다.</span>
         </p>
         <div className="dropzone-buttons">
           <button type="button" onClick={() => fileInput.current?.click()} disabled={busy}>
             파일 고르기
           </button>
-          <button type="button" onClick={() => folderInput.current?.click()} disabled={busy}>
-            폴더 고르기
-          </button>
-          {/* 11/28: 과목별로 정리해 둔 폴더는 폴더 이름으로 과목을 짝지어 확인한 뒤 한 번에 넣는다 */}
-          <SortedFolderUpload disabled={busy} />
+          {/* 12/9 UI: 휴대폰 브라우저는 폴더 고르기를 거의 못 해서 손가락 화면에서는 폴더 버튼 둘을 숨긴다(index.css .folder-only) */}
+          <span className="folder-only">
+            <button type="button" onClick={() => folderInput.current?.click()} disabled={busy}>
+              폴더 고르기
+            </button>
+            {/* 11/28: 과목별로 정리해 둔 폴더는 폴더 이름으로 과목을 짝지어 확인한 뒤 한 번에 넣는다 */}
+            <SortedFolderUpload disabled={busy} />
+          </span>
         </div>
         <input ref={fileInput} type="file" multiple hidden onChange={onPick} />
         <input ref={folderInput} type="file" hidden onChange={onPick} {...{ webkitdirectory: '' }} />

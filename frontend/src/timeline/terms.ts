@@ -26,11 +26,15 @@ export function seasonLabel(term: TimelineTerm): string {
 export type TimelineLayout = 'horizontal' | 'vertical'
 const LAYOUT_KEY = 'damoa.timeline.layout'
 
+// 고른 적이 없으면 넓은 화면은 가로, 좁은 화면(760px 이하, 휴대폰)은 세로(12/9 UI: 폰 가로 보기는 학기 하나만 보였다)
 export function readLayout(): TimelineLayout {
+  const fallback: TimelineLayout =
+    typeof window !== 'undefined' && window.matchMedia?.('(max-width: 760px)').matches ? 'vertical' : 'horizontal'
   try {
-    return window.localStorage.getItem(LAYOUT_KEY) === 'vertical' ? 'vertical' : 'horizontal'
+    const saved = window.localStorage.getItem(LAYOUT_KEY)
+    return saved === 'vertical' || saved === 'horizontal' ? saved : fallback
   } catch {
-    return 'horizontal'
+    return fallback
   }
 }
 

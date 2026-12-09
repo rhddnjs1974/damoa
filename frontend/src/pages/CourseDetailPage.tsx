@@ -972,6 +972,15 @@ function TasksView({
     ...c.weeks.flatMap((w) => w.items.flatMap((i) => i.notes)),
     ...c.unweeked_files,
   ].filter(isAssignment)
+  // 12/9 최재원 "동영상 기간도 과제처럼": 출석 인정 기한이 있는 eClass 영상을 과제 탭에도 마감 순으로
+  const videos = c.weeks
+    .flatMap((w) => w.items.map((item) => ({ item, week: w.week_no })))
+    .filter(({ item }) => isVideo(item) && item.due_at)
+    .sort((x, y) => (x.item.due_at ?? '').localeCompare(y.item.due_at ?? ''))
+  // 기간이 남은 영상은 위에 마감 순으로, 지난 영상은 접어서 최근 것부터
+  const nowMs = Date.now()
+  const upcomingVideos = videos.filter((v) => Date.parse(v.item.due_at ?? '') >= nowMs)
+  const pastVideos = videos.filter((v) => !upcomingVideos.includes(v))
   const { over, zone } = useDropZone(
     {
       courseId: c.id,
@@ -1020,6 +1029,38 @@ function TasksView({
           <p className="muted ew-empty">eClass에서 가져온 과제가 없습니다.</p>
         )}
       </section>
+      {videos.length > 0 && (
+        <section className="ew-week" aria-label="eClass 강의 영상">
+          <div className="ew-week-head">
+            <h3>
+              eClass 강의 영상 <span className="muted">{videos.length}개</span>
+            </h3>
+            <SourceBadge kind="eclass" />
+          </div>
+          {upcomingVideos.length > 0 ? (
+            <VideoList videos={upcomingVideos} />
+          ) : (
+            <p className="muted ew-empty">출석 인정 기간이 남은 영상이 없습니다.</p>
+          )}
+          {pastVideos.length > 0 && (
+            <details className="ew-past-videos">
+              <summary>
+                지난 영상 {pastVideos.length}개
+                <span className="muted">
+                  {' '}
+                  ({(['attendance', 'late', 'absent'] as const)
+                    .map((k) => [ATTENDANCE_LABEL[k], pastVideos.filter((v) => v.item.attendance === k).length] as const)
+                    .filter(([, n]) => n > 0)
+                    .map(([label, n]) => `${label} ${n}`)
+                    .join(' · ') || '출석 기록 없음'}
+                  )
+                </span>
+              </summary>
+              <VideoList videos={[...pastVideos].reverse()} />
+            </details>
+          )}
+        </section>
+      )}
       <section className={`ew-week${over ? ' drop-on' : ''}`} aria-label="내 과제물" {...zone}>
         <div className="ew-week-head">
           <h3>
@@ -1034,6 +1075,29 @@ function TasksView({
         )}
       </section>
     </div>
+  )
+}
+
+function VideoList({ videos }: { videos: { item: CourseItem; week: number }[] }) {
+  return (
+    <ul className="as-list">
+      {videos.map(({ item, week }) => (
+        <li key={item.id} className="as-card">
+          <div className="as-head">
+            <span className="as-title">{item.title}</span>
+          </div>
+          <div className="as-meta">
+            <span className="muted">{week}주차</span>
+            <Attendance item={item} />
+            {item.html_url && (
+              <a href={item.html_url} target="_blank" rel="noreferrer">
+                eClass에서 열기
+              </a>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
   )
 }
 
