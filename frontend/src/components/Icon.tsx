@@ -29,6 +29,8 @@ export type IconName =
   | 'menu'
   | 'plus'
   | 'chevron-left'
+  | 'chevron-down'
+  | 'logout'
   | 'chevron-right'
   | 'arrow-left'
   | 'arrow-right'
@@ -184,6 +186,14 @@ const SHAPES: Record<IconName, ReactNode> = {
   // 더하기(넣기)
   plus: <path d="M12 5.5v13M5.5 12h13" />,
   'chevron-left': <path d="M14.5 6l-6 6 6 6" />,
+  'chevron-down': <path d="M6 9.5l6 6 6-6" />,
+  logout: (
+    <>
+      <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4" />
+      <path d="M10 16l-4-4 4-4" />
+      <path d="M6 12h10" />
+    </>
+  ),
   'chevron-right': <path d="M9.5 6l6 6-6 6" />,
   'arrow-left': <path d="M19 12H5.5M10.5 7l-5 5 5 5" />,
   'arrow-right': <path d="M5 12h13.5M13.5 7l5 5-5 5" />,

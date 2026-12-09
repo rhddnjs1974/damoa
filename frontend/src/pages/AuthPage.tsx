@@ -1,3 +1,4 @@
+import Icon from '../components/Icon.tsx'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useLocation } from 'react-router-dom'
@@ -56,12 +57,45 @@ function AuthPage() {
   const pending = mode === 'reset' ? reset.isPending : submit.isPending
 
   return (
-    <div className="auth">
-      <div className="auth-card">
+    <div className="auth auth-split">
+      {/* 12/9 전면 개편: 왼쪽은 다모아가 하는 일, 오른쪽은 로그인 */}
+      <aside className="auth-side" aria-label="다모아 소개">
         <div className="brand">
           <span className="brand-mark">D</span>
           <span className="brand-name">다모아</span>
-          <span className="brand-sub">DAMOA</span>
+        </div>
+        <div className="auth-side-body">
+          <h1>eClass의 과목·과제·강의 자료를 학기별로 한곳에 모읍니다</h1>
+          <ul className="auth-points">
+            <li>
+              <Icon name="timeline" size={20} />
+              <span>
+                <b>과제와 강의 영상 마감을 달력 하나로</b>
+                eClass에서 가져온 마감과 출석 기간을 내 일정과 함께 봅니다.
+              </span>
+            </li>
+            <li>
+              <Icon name="summary" size={20} />
+              <span>
+                <b>강의안을 쪽마다 해설과 함께</b>
+                강의 흐름을 먼저 읽고 슬라이드마다 설명을 붙입니다.
+              </span>
+            </li>
+            <li>
+              <Icon name="folder" size={20} />
+              <span>
+                <b>과목별 통합 노트와 자료 정리</b>
+                올린 필기·과제·강의 자료를 과목과 주차를 찾아 넣습니다.
+              </span>
+            </li>
+          </ul>
+        </div>
+        <p className="auth-side-foot">캡스톤디자인 다모아 팀</p>
+      </aside>
+      <div className="auth-card">
+        <div className="auth-card-head">
+          <h2>{mode === 'signup' ? '다모아 시작하기' : mode === 'reset' ? '비밀번호 다시 정하기' : '다시 오신 것을 환영합니다'}</h2>
+          <p className="muted">{mode === 'signup' ? '가입 코드를 받은 학생만 가입할 수 있습니다.' : '가입한 이메일과 비밀번호로 로그인해 주세요.'}</p>
         </div>
         {accountDeleted && <p className="status status-ok">탈퇴했습니다. 계정과 올린 파일을 지웠습니다.</p>}
         <div className="tabs" role="tablist">

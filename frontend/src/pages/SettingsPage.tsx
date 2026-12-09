@@ -143,7 +143,7 @@ function TeamMenuCard() {
 function SettingsPage({ me }: { me: Me }) {
   const teamMenu = useTeamMenu()
   return (
-    <div className="page">
+    <div className="page settings-page">
       <div className="page-head">
         <h1>설정</h1>
         <p className="lead">

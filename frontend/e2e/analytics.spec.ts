@@ -104,6 +104,7 @@ test('동의 전에는 아무것도 보내지 않고, 동의하면 번호 지운
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/analytics-settings.png`, fullPage: true })
 
   // 다시 동의 → 로그아웃(새로고침 없이) → 다른 계정으로 로그인: 앞 사람 번호로 아무것도 보내지 않는다
+  await page.getByRole('button', { name: '내 계정 메뉴' }).click() // 12/9 개편: 설정·로그아웃은 계정 메뉴 안
   await page.getByRole('link', { name: '설정' }).click()
   await card.getByRole('button', { name: '동의하고 보내기' }).click()
   await expect(card.getByText('보내는 중')).toBeVisible()
@@ -111,6 +112,7 @@ test('동의 전에는 아무것도 보내지 않고, 동의하면 번호 지운
   await page.waitForTimeout(1500)
   const beforeLogout = hits.length
   expect(beforeLogout).toBeGreaterThan(afterRevoke)
+  await page.getByRole('button', { name: '내 계정 메뉴' }).click() // 12/9 개편: 설정·로그아웃은 계정 메뉴 안
   await page.getByRole('button', { name: '로그아웃' }).click()
   await page.getByLabel('이메일').fill(process.env.E2E_EMAIL ?? '')
   await page.getByLabel('비밀번호').fill(process.env.E2E_PASSWORD ?? '')

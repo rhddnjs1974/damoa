@@ -85,6 +85,7 @@ test('판단 창: 한 장씩 보이고, 판단하면 다음 장으로, 정리한
 
 test('다른 화면에서 놓아도 판단 창이 뜨고, 이 필기로 만들기는 과목·주차·파일을 미리 고른다', async ({ page }) => {
   await signIn(page)
+  await page.getByRole('button', { name: '내 계정 메뉴' }).click() // 12/9 개편: 설정·로그아웃은 계정 메뉴 안
   await page.getByRole('link', { name: '설정' }).first().click()
   await expect(page).toHaveURL(/\/settings$/)
   // 설정 화면에서 파일을 끌어 놓은 것과 같은 흐름: 화면 전체 놓기(PageDrop)
@@ -225,6 +226,7 @@ test('AI 만드는 중 표시: 경과 초, 다른 화면에서도 보이고 끝�
   await maker.getByRole('button', { name: '만들기' }).click()
   await expect(maker.getByRole('button', { name: /만드는 중… \d+초/ })).toBeVisible()
   // 다른 화면으로 가도 위쪽 막대에 남고, 끝나면 알림
+  await page.getByRole('button', { name: '내 계정 메뉴' }).click() // 12/9 개편: 설정·로그아웃은 계정 메뉴 안
   await page.getByRole('link', { name: '설정' }).first().click()
   await expect(page.locator('.ai-chip')).toContainText('AI가 만드는 중')
   const toast = page.locator('.ai-toast')

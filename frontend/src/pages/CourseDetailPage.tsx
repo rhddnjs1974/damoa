@@ -978,7 +978,7 @@ function TasksView({
     .filter(({ item }) => isVideo(item) && item.due_at)
     .sort((x, y) => (x.item.due_at ?? '').localeCompare(y.item.due_at ?? ''))
   // 기간이 남은 영상은 위에 마감 순으로, 지난 영상은 접어서 최근 것부터
-  const nowMs = Date.now()
+  const [nowMs] = useState(() => Date.now())
   const upcomingVideos = videos.filter((v) => Date.parse(v.item.due_at ?? '') >= nowMs)
   const pastVideos = videos.filter((v) => !upcomingVideos.includes(v))
   const { over, zone } = useDropZone(

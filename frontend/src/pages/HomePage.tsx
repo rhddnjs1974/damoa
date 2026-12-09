@@ -1122,6 +1122,63 @@ function HomeExpiry() {
   )
 }
 
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
+
+// 12/9 전면 개편: 홈 맨 위 인사와 이번 주 숫자 네 칸. 값은 모두 홈 응답(이번 달)에서 그대로 센다
+function HomeHero({ me, data, today }: { me: Me; data: HomeDashboard | undefined; today: string }) {
+  const d = parseDay(today)
+  const term = data?.current_term
+  const week = data?.week
+  const videoTotal = week?.video_total ?? 0
+  const left = week ? week.total - week.done : null
+  const tiles: { label: string; value: string; sub: string; tone?: string }[] = [
+    {
+      label: '이번 주 과제',
+      value: week ? `${week.done}/${week.total}` : '-',
+      sub: left === null ? '' : left > 0 ? `${left}개 남음` : week && week.total > 0 ? '모두 제출' : '마감 없음',
+      tone: left ? 'hot' : 'ok',
+    },
+    {
+      label: '이번 주 강의 영상',
+      value: week ? `${week.video_done ?? 0}/${videoTotal}` : '-',
+      sub: videoTotal ? `${videoTotal - (week?.video_done ?? 0)}개 안 봄` : '영상 없음',
+      tone: videoTotal && videoTotal > (week?.video_done ?? 0) ? 'hot' : 'ok',
+    },
+    {
+      label: '다가오는 7일 마감',
+      value: data ? String(data.upcoming.length) : '-',
+      sub: data?.upcoming[0] ? `가장 가까운 것: ${data.upcoming[0].title}` : '없음',
+    },
+    {
+      label: '이번 학기 과목',
+      value: data ? String(data.courses.length) : '-',
+      sub: term ? term.name : '학기 정보 없음',
+    },
+  ]
+  return (
+    <section className="home-hero" aria-label="오늘 요약">
+      <div className="home-hello">
+        <p className="home-date">
+          {d.getMonth() + 1}월 {d.getDate()}일 {WEEKDAYS[d.getDay()]}요일
+          {term?.week_no != null && ` · ${term.name} ${term.week_no}주차`}
+        </p>
+        <h1>안녕하세요, {me.display_name}님</h1>
+      </div>
+      <ul className="home-stats">
+        {tiles.map((t) => (
+          <li key={t.label} className={`home-stat ${t.tone ?? ''}`}>
+            <span className="home-stat-label">{t.label}</span>
+            <strong className="home-stat-value">{t.value}</strong>
+            <span className="home-stat-sub" title={t.sub}>
+              {t.sub}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 const NO_FILTER = new Set<Filter>()
 
 function HomePage({ me }: { me: Me }) {
@@ -1234,6 +1291,7 @@ function HomePage({ me }: { me: Me }) {
   return (
     <div className="page">
       <DraftSwitch draftKey="home-today" />
+      <HomeHero me={me} data={thisMonth.data} today={today} />
       {!me.lms.configured && thisMonth.isSuccess && courses.length === 0 && (
         <section className="card">
           <strong>eClass를 연결하면 내 과목과 과제 마감이 여기에 나옵니다.</strong>{' '}

@@ -395,21 +395,64 @@ function Topbar({
       <SearchBox />
       {aiToolsOn(me) && <AiJobStatus />}
       <FeedbackButton icon />
-      <div className="user-menu">
-        <span className="avatar">{initials(me.display_name)}</span>
-        <div>
-          <div className="user-name">{me.display_name}</div>
-          <div className="user-email">{me.email}</div>
-        </div>
-        <Link to="/settings" className="settings-link">
-          <Icon name="settings" size={16} />
-          설정
-        </Link>
-        <button type="button" onClick={() => out.mutate()} disabled={out.isPending}>
-          로그아웃
-        </button>
-      </div>
+      <UserMenu me={me} onLogout={() => out.mutate()} pending={out.isPending} />
     </header>
+  )
+}
+
+// 12/9 전면 개편: 이름·메일·설정·로그아웃을 아바타 단추 하나로 접는다(좁은 화면 위쪽 막대가 넘치지 않게)
+function UserMenu({ me, onLogout, pending }: { me: Me; onLogout: () => void; pending: boolean }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  const location = useLocation()
+  const [at, setAt] = useState(location.pathname)
+  if (at !== location.pathname) {
+    // 화면을 옮기면 닫는다
+    setAt(location.pathname)
+    setOpen(false)
+  }
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+  return (
+    <div className="user-menu" ref={box}>
+      <button type="button" className="user-button" aria-expanded={open} aria-label="내 계정 메뉴" onClick={() => setOpen((v) => !v)}>
+        <span className="avatar">{initials(me.display_name)}</span>
+        <span className="user-name">{me.display_name}</span>
+        <Icon name="chevron-down" size={16} />
+      </button>
+      {open && (
+        <div className="user-pop">
+          <div className="user-pop-head">
+            <span className="avatar">{initials(me.display_name)}</span>
+            <div>
+              <div className="user-name">{me.display_name}</div>
+              <div className="user-email">{me.email}</div>
+            </div>
+          </div>
+          <Link to="/settings">
+            <Icon name="settings" size={16} />
+            설정
+          </Link>
+          <button type="button" onClick={onLogout} disabled={pending}>
+            <Icon name="logout" size={16} />
+            로그아웃
+          </button>
+        </div>
+      )}
+    </div>
   )
 }
 
