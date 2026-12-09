@@ -8,7 +8,10 @@ GET /api/dashboard?start=YYYY-MM-DD&end=YYYY-MM-DD
 - assignments: [start, end) 안에 마감인 과제(모든 학기). 달력과 "다가오는 7일"이 쓴다
 - events: [start, end) 날짜(KST)의 일정(11/19 결정 4). 직접 넣은 개인·팀플·시험·수업(매주 반복은 펼침)과
   eClass 일정·공지(제목·링크만). 로직은 app/domain/services/calendar.py
-- week: 이번 주(월~일) 마감 과제 수와 그중 제출한 수
+- week: 이번 주(월~일) 마감 과제 수와 그중 제출한 수, 이번 주 출석 인정 기간이 끝나는 영상 수와 그중 출석·지각한 수
+- 12/9 eClass 강의 영상(최재원 "동영상 기간도 과제처럼"): 출석 인정 마감(module_items.attendance의 due_at)이 있는 영상을
+  assignments·upcoming에 과제처럼 넣는다(kind="video"). 상태는 학교가 준 출석 상태로: 출석·지각 done, 결석 missed,
+  기록 없음은 마감 전 todo·지난 뒤 missed. 출석을 쓰지 않는 영상(use_attendance=false)은 none(달력에만, 세지 않음)
 - term_end: 오늘(KST)이 든 학기의 마지막 날. 오늘 시작하는 매주 반복의 기본 끝 날짜와 같은 규칙
   (services/calendar.default_repeat_until). 방학 중이거나 학기 날짜를 모르면 null
 
@@ -129,6 +132,10 @@ class AssignmentOut(BaseModel):
     due_at: datetime
     state: str
     html_url: str | None
+    kind: str = "assignment"  # assignment | video(12/9 eClass 강의 영상, id는 주차 항목)
+    attendance: str | None = None  # 영상: attendance | late | absent | none(학교가 준 값)
+    unlock_at: datetime | None = None  # 영상: 볼 수 있게 열리는 때
+    late_at: datetime | None = None  # 영상: 지각으로 인정되는 끝
 
 
 class UndatedOut(BaseModel):
@@ -146,6 +153,8 @@ class WeekOut(BaseModel):
     start: date
     total: int
     done: int
+    video_total: int = 0  # 12/9 이번 주에 출석 인정 기간이 끝나는 영상
+    video_done: int = 0  # 그중 출석·지각
 
 
 class DashboardOut(BaseModel):
@@ -167,6 +176,56 @@ def _state(due: datetime, sub: Submission | None, types: list[str], now: datetim
     if types and all(t in _OFFLINE for t in types):
         return "none"
     return "missed" if due < now else "todo"
+
+
+VIDEO_TYPES = ("mp4", "movie", "everlec", "screenlecture")  # 과목 화면(CourseDetailPage)과 같은 목록
+
+
+def _when(value: object) -> datetime | None:
+    """학교가 준 ISO 시각 글자를 시각으로. 읽지 못하면 None."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        got = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return got if got.tzinfo is not None else got.replace(tzinfo=UTC)
+
+
+def _video_state(att: dict, due: datetime, now: datetime) -> str:
+    if att.get("use_attendance") is False:
+        return "none"
+    status_ = att.get("status")
+    if status_ in ("attendance", "late"):
+        return "done"
+    if status_ == "absent":
+        return "missed"
+    return "missed" if due < now else "todo"
+
+
+def _videos(session: Session, user: User, list_run: uuid.UUID | None, lo: datetime, hi: datetime,
+            now: datetime) -> list[AssignmentOut]:
+    """출석 인정 마감이 [lo, hi) 안인 eClass 강의 영상(마감 순). JSON 칸이라 범위는 읽은 뒤 거른다."""
+    rows = session.execute(
+        sa.select(ModuleItem, Course.id, Course.name)
+        .join(CourseModule, CourseModule.id == ModuleItem.module_id)
+        .join(Course, Course.id == CourseModule.course_id)
+        .where(Course.user_id == user.id, ModuleItem.attendance.is_not(None), visible_course(list_run))
+    ).all()
+    out: list[AssignmentOut] = []
+    for item, course_id, course_name in rows:
+        att = item.attendance if isinstance(item.attendance, dict) else {}
+        due = _when(att.get("due_at"))
+        if str(att.get("type") or "") not in VIDEO_TYPES or due is None or not lo <= due < hi:
+            continue
+        out.append(AssignmentOut(
+            id=item.id, course_id=course_id, course_name=course_name, title=item.title, due_at=due,
+            state=_video_state(att, due, now), html_url=item.html_url, kind="video",
+            attendance=att.get("status") if isinstance(att.get("status"), str) else None,
+            unlock_at=_when(att.get("unlock_at")), late_at=_when(att.get("late_at")),
+        ))
+    out.sort(key=lambda v: (v.due_at, v.title))
+    return out
 
 
 def _kst_midnight(day: date) -> datetime:
@@ -305,6 +364,18 @@ def dashboard(
         if up_lo <= due < up_hi and state != "none":
             upcoming.append(out)
 
+    video_total = video_done = 0
+    for v in _videos(session, user, list_run, lo, hi, now):
+        if week_lo <= v.due_at < week_hi and v.state != "none":
+            video_total += 1
+            video_done += v.state == "done"
+        if _kst_midnight(start) <= v.due_at < _kst_midnight(end):
+            in_range.append(v)
+        if up_lo <= v.due_at < up_hi and v.state != "none":
+            upcoming.append(v)
+    in_range.sort(key=lambda a: a.due_at)
+    upcoming.sort(key=lambda a: a.due_at)
+
     cards: list[CourseCardOut] = []
     if current is not None:
         courses = session.scalars(
@@ -389,7 +460,8 @@ def dashboard(
         current_term=term_now,
         courses=cards,
         assignments=in_range,
-        week=WeekOut(start=week_start_day, total=week_total, done=week_done),
+        week=WeekOut(start=week_start_day, total=week_total, done=week_done, video_total=video_total,
+                     video_done=video_done),
         upcoming=upcoming,
         events=events,
         term_end=term_end,

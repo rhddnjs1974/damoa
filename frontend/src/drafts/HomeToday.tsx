@@ -57,7 +57,9 @@ function assignmentRow(a: DashboardAssignment, today: string): Row {
         <span className="today-what">
           {a.title} <span className="muted">마감 {kstTime(a.due_at)}</span>
         </span>
-        <span className="today-sub muted">{a.course_name} · 과제 미제출</span>
+        <span className="today-sub muted">
+          {a.course_name} · {a.kind === 'video' ? '강의 영상 아직 안 봄' : '과제 미제출'}
+        </span>
       </>
     ),
     action: a.html_url ? (

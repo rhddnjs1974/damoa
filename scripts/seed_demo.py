@@ -976,6 +976,23 @@ def run_seed(
                 ))
                 module_count += 1
                 n_items += 1
+                # 12/9 eClass 강의 영상(합성): 이번 학기 과목 주차마다 하나. 그 주 월요일에 열려 일요일 23:59까지 출석 인정,
+                # 다음 주 일요일까지 지각. 지난 주는 대부분 출석(몇 개는 지각·결석), 아직 마감 전은 기록 없음
+                if not exam and spec.term == CURRENT_TERM:
+                    opens = current_week1 + timedelta(weeks=week - 1)
+                    due = _kst(opens + timedelta(days=6))
+                    status = "none" if due >= now else ("absent" if week % 7 == 3 else "late" if week % 5 == 2 else
+                                                        "attendance")
+                    session.add(ModuleItem(
+                        module_id=module.id, source=Source.CANVAS, external_id=f"{EXT}{spec.key}-v{week}",
+                        title=f"{week}주차 강의 영상 - {topic}", kind=ModuleItemKind.EXTERNAL_TOOL, position=2,
+                        week_no=week, attendance={
+                            "type": "mp4", "status": status, "due_at": due.isoformat(),
+                            "late_at": _kst(opens + timedelta(days=13)).isoformat(),
+                            "unlock_at": _kst(opens, 0, 0).isoformat(), "duration": 1500.0 + 60 * (week % 6),
+                            "use_attendance": True},
+                    ))
+                    n_items += 1
             n_modules += module_count
 
             for a in spec.assignments:

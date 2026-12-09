@@ -735,6 +735,11 @@ export type DashboardAssignment = {
   due_at: string
   state: DueState
   html_url: string | null
+  // 12/9 eClass 강의 영상도 과제처럼 온다(kind 'video', id는 주차 항목). attendance는 학교가 준 출석 상태
+  kind?: 'assignment' | 'video'
+  attendance?: 'attendance' | 'late' | 'absent' | 'none' | null
+  unlock_at?: string | null
+  late_at?: string | null
 }
 
 export type CourseCard = {
@@ -752,7 +757,7 @@ export type Dashboard = {
   current_term: { id: string; name: string; week_no: number | null; week_total: number | null } | null
   courses: CourseCard[]
   assignments: DashboardAssignment[]
-  week: { start: string; total: number; done: number }
+  week: { start: string; total: number; done: number; video_total?: number; video_done?: number }
   upcoming: DashboardAssignment[] // 오늘 다음 날부터 7일 안 마감(달력 범위와 상관없이)
   // 12/6 이번 학기 과목의 제출 기한 없는 과제(교수님이 기한을 자료 안에만 적은 경우)
   undated?: { id: string; course_id: string; course_name: string; title: string; done: boolean; html_url: string | null }[]

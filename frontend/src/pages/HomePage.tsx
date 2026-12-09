@@ -32,7 +32,7 @@ import PastTerms from '../home/PastTerms.tsx' // 12/7 김민성 시안 3차: 이
 import { weekStart } from '../home/weeks.ts'
 
 // 홈(11/15 팀원 목업, 11/19 4번 묶음): 자료 올리기 + 달력(월/주) + 고른 날 목록·이번 주·다가오는 7일 + 이번 학기 과목 줄.
-// 달력에는 eClass 과제 마감, 직접 넣은 일정(개인·팀플·시험·수업, 수업은 매주 반복), eClass 일정·공지(제목과 링크만)가 나온다.
+// 달력에는 eClass 과제 마감과 강의 영상 출석 마감(12/9, 과제처럼), 직접 넣은 일정(개인·팀플·시험·수업, 수업은 매주 반복), eClass 일정·공지(제목과 링크만)가 나온다.
 // eClass에서 사라진 과목·과제는 서버가 홈 응답에서 뺀다(행은 지우지 않음).
 // 날짜 칸(월 보기)과 주 보기 종일 칸에 파일을 놓으면 그 날짜의 주차로 넣는다(DayDrop, upload/zone.ts).
 
@@ -44,15 +44,26 @@ const STATE_TAG: Record<DueState, { label: string; cls: string; check?: boolean 
   none: { label: '', cls: '' },
 }
 
+// 12/9 강의 영상: 학교가 준 출석 상태로 이름을 붙인다(공식 출석부가 아님)
+function dueTag(a: DashboardAssignment): { label: string; cls: string; check?: boolean } {
+  if (a.kind !== 'video') return STATE_TAG[a.state]
+  if (a.state === 'none') return STATE_TAG.none
+  if (a.attendance === 'attendance') return { label: '출석', cls: 'tag-done', check: true }
+  if (a.attendance === 'late') return { label: '지각', cls: 'tag-todo', check: true }
+  if (a.attendance === 'absent') return { label: '결석', cls: 'tag-missed' }
+  return a.state === 'missed' ? { label: '기간 지남', cls: 'tag-missed' } : { label: '안 봄', cls: 'tag-todo' }
+}
+
 const DOW = ['일', '월', '화', '수', '목', '금', '토']
 const MON_FIRST = ['월', '화', '수', '목', '금', '토', '일'] // 서버의 반복 요일 번호(월=0)
 const TZ = '+09:00'
 
-type Filter = 'assignment' | CalendarKind
+type Filter = 'assignment' | 'video' | CalendarKind
 
 // 일정 종류 색은 index.css :root의 --kind-* 토큰(값은 --cc로만 넘긴다)
 const FILTERS: { key: Filter; label: string; color: string }[] = [
   { key: 'assignment', label: '과제 마감', color: 'var(--kind-assignment)' },
+  { key: 'video', label: '강의 영상', color: 'var(--kind-video)' },
   { key: 'class', label: '수업', color: 'var(--kind-class)' },
   { key: 'exam', label: '시험', color: 'var(--kind-exam)' },
   { key: 'team', label: '팀플', color: 'var(--kind-team)' },
@@ -153,12 +164,13 @@ export type Item = {
 function buildItems(data: HomeDashboard | undefined, colors: Map<string, string>, hidden: Set<Filter>): Map<string, Item[]> {
   const byDay = new Map<string, Item[]>()
   const push = (item: Item) => byDay.set(item.day, [...(byDay.get(item.day) ?? []), item])
-  if (!hidden.has('assignment')) {
-    for (const a of data?.assignments ?? []) {
+  for (const a of data?.assignments ?? []) {
+    const filter: Filter = a.kind === 'video' ? 'video' : 'assignment'
+    if (!hidden.has(filter)) {
       push({
         key: `a-${a.id}`,
         day: kstDate(a.due_at),
-        filter: 'assignment',
+        filter,
         time: kstTime(a.due_at),
         title: a.title,
         color: colorOf(colors, a.course_id),
@@ -205,15 +217,17 @@ function ItemChip({ item }: { item: Item }) {
         href={a.html_url ?? undefined}
         target="_blank"
         rel="noreferrer"
-        title={`${a.course_name} · ${a.title}`}
+        title={`${a.course_name} · ${a.kind === 'video' ? '강의 영상 · ' : ''}${a.title}`}
         onClick={(e) => e.stopPropagation()}
       >
         <span className="ev-head">
           <span className="ev-name">{shortName(a.course_name)}</span>
-          <span className={`tag ${STATE_TAG[a.state].cls}`}>
-            {STATE_TAG[a.state].check && <Icon name="check" />}
-            {STATE_TAG[a.state].label}
-          </span>
+          {dueTag(a).label && (
+            <span className={`tag ${dueTag(a).cls}`}>
+              {dueTag(a).check && <Icon name="check" />}
+              {dueTag(a).label}
+            </span>
+          )}
         </span>
         <span className="ev-title">{a.title}</span>
       </a>
@@ -566,10 +580,13 @@ function Calendar({
 // ---- 오른쪽 패널: 고른 날 목록 + 이번 주 + 다가오는 7일 ----------------------------
 
 function DueItem({ a, today, colors }: { a: DashboardAssignment; today: string; colors: Map<string, string> }) {
-  const tag = STATE_TAG[a.state]
+  const tag = dueTag(a)
+  const video = a.kind === 'video'
   return (
     <li className="due" style={cc(colorOf(colors, a.course_id))}>
-      <div className="due-course">{a.course_name} · 과제</div>
+      <div className="due-course">
+        {a.course_name} · {video ? '강의 영상' : '과제'}
+      </div>
       <div className="due-title">{a.title}</div>
       <div className="due-meta">
         {tag.label && (
@@ -579,7 +596,9 @@ function DueItem({ a, today, colors }: { a: DashboardAssignment; today: string; 
           </span>
         )}
         <span>
+          {video && a.unlock_at ? `${shortDate(a.unlock_at)} ~ ` : ''}
           {shortDate(a.due_at)} {kstTime(a.due_at)} · {dday(a.due_at, today)}
+          {video && a.late_at ? ` · 지각 ~${shortDate(a.late_at)}` : ''}
         </span>
         {a.html_url && (
           <a href={a.html_url} target="_blank" rel="noreferrer">
@@ -704,6 +723,19 @@ function SidePanel({
         <div className="bar">
           <i style={{ width: `${pct}%` }} />
         </div>
+        {(data.week.video_total ?? 0) > 0 && (
+          <>
+            <div className="row">
+              <span>이번 주 강의 영상</span>
+              <strong>
+                {data.week.video_done ?? 0} / {data.week.video_total} 출석
+              </strong>
+            </div>
+            <div className="bar">
+              <i style={{ width: `${Math.round(((data.week.video_done ?? 0) / (data.week.video_total ?? 1)) * 100)}%` }} />
+            </div>
+          </>
+        )}
       </div>
       <div>
         <h3>
@@ -716,7 +748,7 @@ function SidePanel({
             ))}
           </ul>
         ) : (
-          <p className="muted">7일 안에 마감인 과제가 없습니다</p>
+          <p className="muted">7일 안에 마감인 과제·강의 영상이 없습니다</p>
         )}
       </div>
       {(data.undated ?? []).length > 0 && (

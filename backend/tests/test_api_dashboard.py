@@ -14,8 +14,11 @@ from app.domain.models import (
     Assignment,
     ClassificationEvent,
     Course,
+    CourseModule,
     File,
     FileOrigin,
+    ModuleItem,
+    ModuleItemKind,
     Source,
     Submission,
     SubmissionFile,
@@ -68,7 +71,7 @@ def test_dashboard_week_calendar_and_cards(
     states = {a["title"]: a["state"] for a in body["assignments"]}
     assert states == {"과제 1": "done", "과제 2": "todo", "제안서": "missed", "출석": "none",
                       "미제출 0점": "missed", "다음 주": "todo"}
-    assert body["week"] == {"start": "2026-10-12", "total": 4, "done": 1}
+    assert body["week"] == {"start": "2026-10-12", "total": 4, "done": 1, "video_total": 0, "video_done": 0}
     assert [a["title"] for a in body["upcoming"]] == ["과제 2", "다음 주"]  # 오늘 다음 날부터 7일, 제출 대상만
     cards = {c["base_name"]: c for c in body["courses"]}
     # 이번 주 미제출: 과제 2(아직) + 미제출 0점(기한 지남)
@@ -177,3 +180,43 @@ def test_assignments_without_due_date_are_listed_apart(
     body = api.get("/api/dashboard", params={"start": "2026-10-01", "end": "2026-11-01"}).json()
     assert [(x["title"], x["done"]) for x in body["undated"]] == [("팀 계획서", False), ("기한 미정 보고서", True)]
     assert body["assignments"] == [] and body["week"]["total"] == 0
+
+
+def test_eclass_videos_show_like_assignments_with_attendance(
+    api: TestClient, session: Session, courses: dict[str, Course], user: User, at_now: datetime  # noqa: F811
+) -> None:
+    """12/9 최재원 "동영상 기간도 과제처럼": 출석 인정 마감이 있는 영상이 달력·다가오는 7일·이번 주에 과제처럼 나온다."""
+    dm = courses["dm"]
+    module = CourseModule(course_id=dm.id, source=Source.CANVAS, external_id="m7", name="7주차", position=7, week_no=7)
+    session.add(module)
+    session.flush()
+
+    def video(title: str, due: str, **att: object) -> None:
+        session.add(ModuleItem(module_id=module.id, source=Source.CANVAS, external_id=title, title=title,
+                               kind=ModuleItemKind.EXTERNAL_TOOL, week_no=7, html_url=f"https://eclass.test/{title}",
+                               attendance={"type": "mp4", "due_at": due, "unlock_at": "2026-10-12T00:00:00Z", **att}))
+
+    video("7주차 영상 1", "2026-10-13T14:59:59Z", status="attendance")  # 이번 주, 출석
+    video("7주차 영상 2", "2026-10-15T14:59:59Z", status="none", late_at="2026-10-22T14:59:59Z")  # 이번 주, 아직
+    video("7주차 영상 3", "2026-10-12T14:59:59Z", status="absent")  # 이번 주, 결석
+    video("8주차 영상", "2026-10-20T14:59:59Z")  # 7일 안, 상태 모름
+    video("참고 영상", "2026-10-16T14:59:59Z", use_attendance=False)  # 출석 안 씀: 달력에만
+    video("범위 밖", "2026-12-01T14:59:59Z")
+    session.add(ModuleItem(module_id=module.id, source=Source.CANVAS, external_id="pdf", title="7주차 강의안",
+                           kind=ModuleItemKind.EXTERNAL_TOOL, attendance={"type": "pdf", "due_at": "2026-10-15T14:59:59Z"}))
+    session.add(ModuleItem(module_id=module.id, source=Source.CANVAS, external_id="bad", title="날짜 이상",
+                           kind=ModuleItemKind.EXTERNAL_TOOL, attendance={"type": "mp4", "due_at": "언젠가"}))
+    session.commit()
+
+    body = api.get("/api/dashboard", params={"start": "2026-10-01", "end": "2026-11-01"}).json()
+    videos = {a["title"]: a for a in body["assignments"] if a["kind"] == "video"}
+    assert {t: v["state"] for t, v in videos.items()} == {
+        "7주차 영상 1": "done", "7주차 영상 2": "todo", "7주차 영상 3": "missed", "8주차 영상": "todo", "참고 영상": "none"}
+    v2 = videos["7주차 영상 2"]
+    assert (v2["attendance"], v2["course_name"], v2["html_url"]) == ("none", dm.name, "https://eclass.test/7주차 영상 2")
+    assert v2["unlock_at"].startswith("2026-10-12") and v2["late_at"].startswith("2026-10-22")
+    assert [a["due_at"] for a in body["assignments"]] == sorted(a["due_at"] for a in body["assignments"])
+    assert [a["title"] for a in body["upcoming"]] == ["7주차 영상 2", "8주차 영상"]
+    assert body["week"] == {"start": "2026-10-12", "total": 0, "done": 0, "video_total": 3, "video_done": 1}
+    # 과목 줄의 '이번 주 미제출 과제'는 과제만 센다
+    assert {c["base_name"]: c["todo_this_week"] for c in body["courses"]}["이산수학"] == 0

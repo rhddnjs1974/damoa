@@ -317,6 +317,10 @@ def test_dashboard_timeline_portfolio_similar_and_artifacts_are_not_empty(
     assert len(dash["upcoming"]) >= 4  # 다가오는 7일(내일부터): +1, +2, +4, +5, +6일 마감
     assert dash["week"]["total"] >= 2 and dash["week"]["done"] >= 1  # 오늘 마감(미제출)과 이번 주에 낸 과제가 늘 있다
     assert sum(c["file_count"] for c in dash["courses"]) >= 7
+    # 12/9 eClass 강의 영상(합성): 이번 학기 과목마다 그 주 일요일까지 출석 인정, 이번 주 것은 아직 기록 없음
+    videos = [a for a in dash["assignments"] if a["kind"] == "video"]
+    assert videos and {v["attendance"] for v in videos} >= {"attendance", "none"}
+    assert dash["week"]["video_done"] == 0  # 이번 주 영상은 마감 전이라 아직 기록 없음(시험 주차면 0개)
 
     tl = client.get("/api/timeline").json()
     assert not tl["needs_full_sync"] and tl["course_count"] == 12

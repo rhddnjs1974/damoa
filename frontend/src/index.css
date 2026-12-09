@@ -37,6 +37,7 @@
   --past: #606671;
   /* 홈 달력 일정 종류 색(pages/HomePage.tsx FILTERS) */
   --kind-assignment: var(--accent);
+  --kind-video: var(--course-4);
   --kind-class: var(--course-7);
   --kind-exam: var(--error);
   --kind-team: var(--course-6);
