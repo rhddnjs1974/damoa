@@ -443,3 +443,42 @@ def test_import_after_sync_records_result_on_the_run(session: Session, user: Use
     assert sync_run.details["lecture_materials"] == {"error": "auth"}
     assert sync_run.status == SyncStatus.SUCCEEDED
 
+
+
+# ---- 실물을 읽지 못할 때 다시 받기(12/10 운영: 강의안 내려받기 404) ------------------------------------------
+
+
+def test_blob_path_name_keeps_hangul_and_replaces_the_rest() -> None:
+    assert lm._blob_name("DM_강의09-그래프.pdf") == "DM_강의09-그래프.pdf"
+    assert lm._blob_name("1주차 (개요) #2?.pdf") == "1주차__개요___2_.pdf"
+
+
+def test_missing_lecture_file_is_fetched_again_from_eclass(api: TestClient, session: Session, user: User, tmp_path: Path,
+                                                           lx_box: list[FakeLx]) -> None:
+    course = make_course(session, user)
+    run(session, user, LxAdapter([FakeLx({"1": [mat("c1", name="1주차.pdf")]}, {"c1": b"%PDF one"})]), [course], tmp_path)
+    file = materials_of(session, user)[0]
+    (tmp_path / file.storage_key).unlink()  # 저장해 둔 실물이 사라짐
+
+    lx = FakeLx({"1": [mat("c1", name="1주차.pdf")]}, {"c1": b"%PDF one"})
+    lx_box.append(lx)
+    res = api.get(f"/api/files/{file.id}/content")
+
+    assert res.status_code == 200
+    assert res.content == b"%PDF one"
+    assert lx.downloads == ["c1"] and lx.closed
+    session.refresh(file)
+    assert (tmp_path / file.storage_key).read_bytes() == b"%PDF one"
+    assert api.get(f"/api/files/{file.id}/content").status_code == 200  # 다음부터는 저장해 둔 것을 읽는다
+    assert lx_box == []
+
+
+def test_missing_lecture_file_gone_from_eclass_is_404(api: TestClient, session: Session, user: User, tmp_path: Path,
+                                                      lx_box: list[FakeLx]) -> None:
+    course = make_course(session, user)
+    run(session, user, LxAdapter([FakeLx({"1": [mat("c1", name="1주차.pdf")]}, {"c1": b"%PDF one"})]), [course], tmp_path)
+    file = materials_of(session, user)[0]
+    (tmp_path / file.storage_key).unlink()
+    lx_box.append(FakeLx({"1": []}, {}))
+
+    assert api.get(f"/api/files/{file.id}/content").status_code == 404

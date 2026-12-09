@@ -49,7 +49,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_lms, get_storage_dir
+from app.api.deps import AdapterFactory, get_adapter_factory, get_lms, get_storage_dir
 from app.config import settings
 from app.db import get_session
 from app.domain.models import Course, EventLog, File, FileOrigin, LmsConnection, Term, User
@@ -66,7 +66,10 @@ from app.integrations.blob_store import (
     list_blobs,
     make_client_token,
     read_blob,
+    server_uploader,
 )
+from app.domain.services import lecture_materials
+from app.integrations.lms.base import LmsError
 from app.domain.services.my_files import (
     ORPHAN_MIN_AGE,
     MyFileError,
@@ -872,35 +875,50 @@ def file_content(
     session: Session = Depends(get_session),
     lms: tuple[User, LmsConnection] = Depends(get_lms),
     storage_dir: Path = Depends(get_storage_dir),
+    adapter_factory: AdapterFactory = Depends(get_adapter_factory),
     if_none_match: Annotated[str | None, Header()] = None,
 ) -> Response:
-    user, _ = lms
+    user, connection = lms
     file = _own_file(session, user, file_id)
-    if not file.storage_key:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "파일을 찾을 수 없습니다"})
     note_file_opened(session, user.id, file.id)  # 파일럿 탐색 실험: 찾던 파일이면 성공(services/search_tasks.py)
     etag = _content_etag(file)
     cache_headers = {"Cache-Control": CONTENT_CACHE, "ETag": etag}
-    if _etag_matches(if_none_match, etag):
+    if file.storage_key and _etag_matches(if_none_match, etag):
         # 로그인·소유는 위에서 확인했다. 실물은 읽지 않고 브라우저에 있는 것을 쓰게 한다
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=cache_headers)
-    if file.storage_key.startswith(BLOB_KEY_PREFIX):
+    disposition = f"inline; filename*=UTF-8''{quote(file.filename)}"
+    media_type = file.content_type or "application/octet-stream"
+    reason = "no_key"
+    if file.storage_key and file.storage_key.startswith(BLOB_KEY_PREFIX):
         # 배포 서버: 비공개 Blob을 로그인 확인 뒤 서버가 읽어 돌려준다(저장소 주소를 화면에 주지 않음)
         try:
             data = read_blob(file.storage_key[len(BLOB_KEY_PREFIX):], MAX_UPLOAD_BYTES)
-        except BlobReadError:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "파일을 찾을 수 없습니다"}) from None
-        disposition = f"inline; filename*=UTF-8''{quote(file.filename)}"
-        return Response(data, media_type=file.content_type or "application/octet-stream",
-                        headers={"Content-Disposition": disposition, **cache_headers})
-    root = storage_dir.resolve()
-    path = (root / file.storage_key).resolve()
-    if root not in path.parents or not path.is_file():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "파일을 찾을 수 없습니다"})
-    return FileResponse(
-        path, media_type=file.content_type or None, filename=file.filename, content_disposition_type="inline",
-        headers=cache_headers,  # FileResponse가 만드는 ETag(수정 시각 기준) 대신 위의 id 기준 ETag를 쓴다
-    )
+            return Response(data, media_type=media_type, headers={"Content-Disposition": disposition, **cache_headers})
+        except BlobReadError as exc:
+            reason = f"blob({exc})"  # 오류 종류 이름만 담긴다(경로·토큰 없음)
+    elif file.storage_key:
+        root = storage_dir.resolve()
+        path = (root / file.storage_key).resolve()
+        if root in path.parents and path.is_file():
+            return FileResponse(
+                path, media_type=file.content_type or None, filename=file.filename, content_disposition_type="inline",
+                headers=cache_headers,  # FileResponse가 만드는 ETag(수정 시각 기준) 대신 위의 id 기준 ETag를 쓴다
+            )
+        reason = "local_missing"
+    # 12/10 운영: eClass 강의안 내려받기가 모두 404였다. 왜 못 읽었는지 남기고, eClass 강의 자료면 그 자리에서 다시 받는다
+    logger.warning("파일 실물을 읽지 못함(origin=%s, %s)", file.origin, reason)
+    if file.origin == FileOrigin.LMS_MATERIAL:
+        try:
+            adapter = adapter_factory(connection)
+            with adapter:
+                data = lecture_materials.refetch(session, user, adapter, file, storage_dir, server_uploader())
+        except (LmsError, OSError) as exc:
+            session.rollback()
+            logger.warning("eClass에서 다시 받지 못함(%s)", type(exc).__name__)
+        else:
+            logger.info("eClass 강의 자료를 다시 받아 저장함")
+            return Response(data, media_type=media_type, headers={"Content-Disposition": disposition, **cache_headers})
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"message": "파일을 찾을 수 없습니다"})
 
 
 @router.get("/metrics/classification", response_model=ClassificationMetricOut)

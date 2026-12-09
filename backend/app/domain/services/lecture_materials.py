@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import mimetypes
+import re
 import time
 import uuid
 from collections.abc import Callable
@@ -155,10 +156,18 @@ def _name(name: str, content_type: str) -> str:
 Uploader = Callable[[str, bytes, str | None], str]
 
 
+_BLOB_UNSAFE = re.compile(r"[^\w.\-가-힣]")
+
+
+def _blob_name(name: str) -> str:
+    """저장소 경로에 쓰는 이름. 화면 이름은 그대로 두고 경로만 브라우저 올리기(api/client.ts uploadViaBlob)와 같은 글자로 줄인다(12/10)."""
+    return _BLOB_UNSAFE.sub("_", name)[-120:] or "file"
+
+
 def _store(storage_dir: Path, upload: Uploader | None, user: User, name: str, data: bytes, sha: str) -> tuple[str, bool]:
     """실물을 두고 (storage_key, 내 PC 저장인지). 배포 서버는 Blob(사용자 경로 아래 고유 경로), 내 PC는 저장 폴더."""
     if upload is not None:
-        return upload(f"u/{user.id}/{uuid.uuid4().hex}/{name}", data, mimetypes.guess_type(name)[0]), False
+        return upload(f"u/{user.id}/{uuid.uuid4().hex}/{_blob_name(name)}", data, mimetypes.guess_type(name)[0]), False
     key = _storage_key(sha, name)
     _write_blob(storage_dir, key, data)
     return key, True
@@ -246,6 +255,38 @@ def import_materials(
     if report.imported:
         find_new_pairs_safely(session, user.id)
     return report
+
+
+def refetch(session: Session, user: User, adapter: LmsAdapter, file: File, storage_dir: Path,
+            upload: Uploader | None = None) -> bytes:
+    """저장해 둔 실물을 읽지 못하는 eClass 강의 자료를 eClass에서 다시 받아 저장하고 storage_key를 바꾼다(12/10).
+
+    12/10 운영에서 이산수학 강의안 내려받기가 모두 404였다(슬라이드별 보기가 열리지 않음). 실물이 없으면 그 자리에서 다시 받는다.
+    받지 못하면 LmsError(인증 만료는 LmsAuthError).
+    """
+    course = session.get(Course, file.course_id) if file.course_id is not None else None
+    if (file.origin != FileOrigin.LMS_MATERIAL or course is None or course.user_id != user.id or not course.external_id
+            or not (file.external_id or "").startswith("lx:")):
+        raise LmsError("다시 받을 eClass 강의 자료가 아닙니다")
+    tools = lecture_tools(session, course)
+    if not tools:
+        raise LmsError("이 과목에는 eClass 강의 자료 항목이 없습니다")
+    first = tools[0]
+    lx = adapter.open_lecture_materials(course.external_id, first.content_external_id or "", first.external_url or "")
+    try:
+        m = next((x for x in lx.list_materials(course.external_id) if key_of(x.content_id or "") == file.external_id), None)
+        if m is None or not m.downloadable:
+            raise LmsError("eClass에서 이 자료를 찾지 못했습니다")
+        data, _raw = lx.download(m, MAX_MATERIAL_BYTES)
+    finally:
+        lx.close()
+    sha = hashlib.sha256(data).hexdigest()
+    storage_key, local = _store(storage_dir, upload, user, file.filename, data, sha)
+    if local:
+        ensure_local_blob(storage_dir, storage_key, data)
+    file.storage_key = storage_key
+    session.commit()
+    return data
 
 
 VIDEO_TYPES = frozenset({"mp4", "movie", "everlec", "screenlecture"})  # 12/8 실측 영상 종류
