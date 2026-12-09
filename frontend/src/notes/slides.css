@@ -606,11 +606,22 @@
   .ss-main {
     padding: 18px;
   }
+  /* 12/9 UI: 폰에서는 화살표가 슬라이드 글을 가렸다. 작고 반투명하게(옆으로 밀어서도 넘긴다) */
+  .ss-arrow {
+    width: 32px;
+    height: 32px;
+    background: rgba(255, 255, 255, 0.7);
+    box-shadow: none;
+  }
+  .ss-arrow svg {
+    width: 16px;
+    height: 16px;
+  }
   .ss-left {
-    left: 6px;
+    left: 2px;
   }
   .ss-right {
-    right: 6px;
+    right: 2px;
   }
   .ss-flow-lead {
     -webkit-line-clamp: 3;

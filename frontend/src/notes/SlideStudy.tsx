@@ -6,7 +6,7 @@
 // - 내 필기·녹음: 같은 주차 필기·녹음 문단을 쪽 글과 낱말이 가장 많이 겹치는 쪽에 붙인다(비용 없음).
 //   어느 쪽인지 뚜렷하지 않은 것은 아래 '다른 필기·녹음'에 모은다.
 // 화면 문구에는 만드는 방법(AI·모델·판단 근거)을 쓰지 않는다(12/9 최재원 '실제 사용자 눈앞에 있어서는 안 될 말').
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type TouchEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { getDeckGuide, type Companion, type CourseSlides, type Deck, type Explanation, type Section } from '../api/slides.ts'
@@ -270,6 +270,22 @@ export default function SlideStudy({
   const canNext = (num > 0 && page < num) || nextDeck !== null
   const prev = () => (page > 1 ? go(deck, page - 1) : prevDeck && go(prevDeck, 1))
   const next = () => (num > 0 && page < num ? go(deck, page + 1) : nextDeck && go(nextDeck, 1))
+  // 12/9 UI: 폰에서는 슬라이드를 옆으로 밀어 넘긴다(가로로 60px 넘게, 세로보다 많이 움직였을 때만)
+  const swipe = useRef<{ x: number; y: number } | null>(null)
+  const onTouchStart = (e: TouchEvent) => {
+    const t = e.touches[0]
+    swipe.current = t ? { x: t.clientX, y: t.clientY } : null
+  }
+  const onTouchEnd = (e: TouchEvent) => {
+    const start = swipe.current
+    const t = e.changedTouches[0]
+    swipe.current = null
+    if (!start || !t) return
+    const dx = t.clientX - start.x
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(t.clientY - start.y) * 1.5) return
+    if (dx < 0 && canNext) next()
+    if (dx > 0 && canPrev) prev()
+  }
 
   // ←/→ 키로 넘기기(글을 쓰는 칸에 있을 때는 빼고)
   const keys = useRef({ prev, next })
@@ -389,7 +405,13 @@ export default function SlideStudy({
         </div>
       )}
 
-      <div className="ss-stage" ref={box} style={{ ['--r' as string]: String(ratio) }}>
+      <div
+        className="ss-stage"
+        ref={box}
+        style={{ ['--r' as string]: String(ratio) }}
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
+      >
         <button type="button" className="ss-arrow ss-left" onClick={prev} disabled={!canPrev} aria-label="이전 슬라이드" title="이전 (←)">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M15 5l-7 7 7 7" />
