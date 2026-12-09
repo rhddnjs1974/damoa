@@ -58,6 +58,22 @@ class BlobReadError(Exception):
     """메시지에는 비밀값 없이 원인 종류만."""
 
 
+def use_override_token() -> None:
+    """DAMOA_BLOB_TOKEN이 있으면 그 저장소를 쓴다(12/10).
+
+    12/10 운영 저장소가 무료 요금제 한도로 24시간 막혀(12/9 22:20~12/10 22:20) 팀원 계정의 저장소로 잠시 바꾸려고 둔다.
+    프로젝트에 연결된 BLOB_READ_WRITE_TOKEN은 건드리지 않고, 이 값을 지우고 다시 배포하면 원래 저장소로 돌아간다.
+    SDK는 호출할 때마다 환경변수를 읽으므로 앱이 뜰 때 한 번 바꿔 두면 된다.
+    """
+    override = (os.environ.get("DAMOA_BLOB_TOKEN") or "").strip()
+    if override:
+        os.environ["BLOB_READ_WRITE_TOKEN"] = override
+        os.environ.pop("BLOB_STORE_ID", None)  # SDK는 저장소 id와 OIDC가 있으면 그쪽을 먼저 쓴다
+
+
+use_override_token()
+
+
 def _rw_token() -> str:
     return (os.environ.get("BLOB_READ_WRITE_TOKEN") or "").strip()
 

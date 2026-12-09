@@ -159,3 +159,19 @@ def test_register_rejects_too_much_at_once(
     blob[f"u/{user.id}/b.txt"] = b"y" * 6
     items = [{"pathname": f"u/{user.id}/a.txt", "filename": "a.txt"}, {"pathname": f"u/{user.id}/b.txt", "filename": "b.txt"}]
     assert api.post("/api/files/register", json={"items": items}).status_code == 413
+
+
+def test_override_token_replaces_the_connected_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    """12/10 운영 저장소가 막혔을 때 팀원 저장소로 바꾸는 길: DAMOA_BLOB_TOKEN이 연결된 토큰과 저장소 id보다 앞선다."""
+    from app.integrations import blob_store
+
+    monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_OLD_x")
+    monkeypatch.setenv("BLOB_STORE_ID", "store_OLD")
+    monkeypatch.delenv("DAMOA_BLOB_TOKEN", raising=False)
+    blob_store.use_override_token()
+    assert blob_store._rw_token() == "vercel_blob_rw_OLD_x"
+
+    monkeypatch.setenv("DAMOA_BLOB_TOKEN", " vercel_blob_rw_NEW_y ")
+    blob_store.use_override_token()
+    assert blob_store._rw_token() == "vercel_blob_rw_NEW_y"
+    assert "BLOB_STORE_ID" not in __import__("os").environ
