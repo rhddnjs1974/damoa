@@ -466,3 +466,11 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
 - 로그인 없이 확인: `/api/health` db ok, 강의안 해설·과목 지도 주소 401, 화면 번들 `index-CM9phAW1.js`에
   '강의 전체 흐름을 읽고 해설을 준비하고 있습니다'·'글 모아 받기'가 있고 옛 문구('AI가 이 슬라이드…')는 없음.
 - 내 PC 실제 AI 실측은 `docs/slides.md`(cg04 59쪽 한 벌 $3.28). 아직 못 본 것: 스테이징 계정으로 실제 해설(로그인 필요).
+
+## 12/9 운영 배포(슬라이드 해설 판 3, 화면 문구 정리)
+
+- 최재원 '운영에 올려'. 커밋 5570e23·fc1a7bb를 `vercel deploy --prod --yes --scope team_jatMGEBwbGEHKM7uzZHnQUF7`로 올렸다
+  (배포 damoa-q867v56zf, damoa-bice.vercel.app에 연결).
+- 서버가 뜨며 `f1a2b3c4d5e6 -> e1f2a3b4c5d6`(slide_course_maps, slide_deck_plans)을 올린 줄을 로그에서 확인.
+- 로그인 없이 확인: `/api/health` db ok, 강의안 해설·과목 지도 주소 401, 화면 번들 `index-CM9phAW1.js`(스테이징과 같음)에 새 문구가 있고
+  옛 문구는 없음. 운영 계정으로 실제 해설은 보지 않았다(Claude는 운영에 로그인하지 않음).
