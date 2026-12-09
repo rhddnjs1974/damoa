@@ -474,3 +474,12 @@ Vercel의 새 기능 Schedules(`schedules`, 시간대 지정 가능)로 먼저 �
 - 서버가 뜨며 `f1a2b3c4d5e6 -> e1f2a3b4c5d6`(slide_course_maps, slide_deck_plans)을 올린 줄을 로그에서 확인.
 - 로그인 없이 확인: `/api/health` db ok, 강의안 해설·과목 지도 주소 401, 화면 번들 `index-CM9phAW1.js`(스테이징과 같음)에 새 문구가 있고
   옛 문구는 없음. 운영 계정으로 실제 해설은 보지 않았다(Claude는 운영에 로그인하지 않음).
+
+## 12/9 오후 스테이징·운영 배포(해설 비용 줄이기, eClass 영상, 화면 다듬기)
+
+- 최재원 '운영까지 올려'. 커밋 46fb3da~3a6e0a1: 슬라이드 해설 나눠 쓰기·프롬프트 캐시·교수님 강조 분리, 해설 모델 Haiku 5.5
+  (`SLIDES_WRITE_LLM_MODEL` 기본값, 환경 변수는 넣지 않음), 홈·과목 과제 탭의 eClass 강의 영상, 폰 달력·슬라이드 넘기기 등 화면 다듬기.
+- 스테이징 damoa-staging-ktzspg202, 운영 damoa-icp9nunu2(damoa-bice.vercel.app). 바로 전 운영 배포는 damoa-q867v56zf.
+- 두 서버 모두 `e1f2a3b4c5d6 -> c3d4e5f6a7b8`(share_key 두 칸, 캐시 토큰 두 칸)을 올린 줄을 로그에서 확인.
+- 로그인 없이 확인: `/api/health` db ok, 홈·교수님 강조 주소 401, 화면 번들 `index-c9C17EqJ.js`(스테이징과 같음)에 '강의 영상'·'지난 영상'이 있음.
+- 운영 시연 계정의 합성 영상은 시드를 다시 돌려야 생긴다(돌리지 않음). 운영 계정으로 실제 화면은 보지 않았다(Claude는 운영에 로그인하지 않음).
