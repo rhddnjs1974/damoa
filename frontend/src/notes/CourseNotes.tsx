@@ -634,7 +634,7 @@ function Panel({
   const [big, setBig] = useState<number | null>(null)
   const bigTerm = big === null ? undefined : terms[big]
   return (
-    <aside className="nt-panel" aria-label="노트 옆 칸">
+    <aside className="nt-panel" aria-label="요약본 옆 칸">
       <div className="nt-panel-tabs" role="tablist">
         {tabs.map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>
@@ -760,7 +760,7 @@ function Status({ note, files }: { note: CourseNote; files: number }) {
     const total = Math.max(note.steps_total, 1)
     const at = Math.min(note.steps_done + 1, total)
     const what =
-      note.mode === 'add' ? '새 자료를 들어갈 단원에 더하는 중' : note.written_at ? '노트를 전체 다시 정리하는 중' : `자료 ${files}개를 읽어 노트를 처음 정리하는 중`
+      note.mode === 'add' ? '새 자료를 들어갈 단원에 더하는 중' : note.written_at ? '요약본을 전체 다시 정리하는 중' : `자료 ${files}개를 읽어 요약본을 처음 정리하는 중`
     return (
       <span className="nt-status nt-status-busy" role="status">
         {what}
@@ -770,7 +770,7 @@ function Status({ note, files }: { note: CourseNote; files: number }) {
   }
   const lc = note.last_change
   if (!lc || !note.written_at) return null
-  const where = lc.sections.length > 0 ? `'${lc.sections.join("', '")}'` : '노트'
+  const where = lc.sections.length > 0 ? `'${lc.sections.join("', '")}'` : '요약본'
   const added =
     lc.mode !== 'add'
       ? '전체 정리'
@@ -877,8 +877,8 @@ export default function CourseNotes({ courseId, embed }: { courseId: string; emb
     [rangeSections, shownWeek],
   )
 
-  if (q.isPending) return <p className="placeholder">통합 노트를 불러오는 중…</p>
-  if (q.error || !q.data || !note) return <p className="status status-error">노트를 불러오지 못했습니다. 새로 고쳐 주세요.</p>
+  if (q.isPending) return <p className="placeholder">강의안 요약본을 불러오는 중…</p>
+  if (q.error || !q.data || !note) return <p className="status status-error">요약본을 불러오지 못했습니다. 새로 고쳐 주세요.</p>
   const canWrite = q.data.can_write
   const writing = note.status === 'writing'
   const blocks = note.sections.flatMap((s) => s.blocks)
@@ -912,7 +912,7 @@ export default function CourseNotes({ courseId, embed }: { courseId: string; emb
   const ranges = note.ranges
 
   return (
-    <section className="nt" aria-label="통합 노트">
+    <section className="nt" aria-label="강의안 요약본">
       <div className="nt-bar">
         {ranges && !embed && (
           <div className="nt-scopes" role="tablist" aria-label="시험 범위">
@@ -966,7 +966,7 @@ export default function CourseNotes({ courseId, embed }: { courseId: string; emb
             className="link-button"
             disabled={rewrite.isPending}
             onClick={() => {
-              if (window.confirm('노트 전체를 처음부터 다시 정리할까요? 내가 고친 문단과 붙여 넣은 문단은 남습니다.'))
+              if (window.confirm('요약본 전체를 처음부터 다시 정리할까요? 내가 고친 문단과 붙여 넣은 문단은 남습니다.'))
                 rewrite.mutate()
             }}
           >
@@ -1018,12 +1018,12 @@ export default function CourseNotes({ courseId, embed }: { courseId: string; emb
           )}
         </p>
       )}
-      {!canWrite && <p className="notice">지금은 노트를 새로 정리할 수 없습니다. 이미 정리한 노트는 읽고 고칠 수 있습니다.</p>}
+      {!canWrite && <p className="notice">지금은 요약본을 새로 정리할 수 없습니다. 이미 정리한 요약본은 읽고 고칠 수 있습니다.</p>}
       {note.past && !note.written_at && canWrite && note.files > 0 && !writing && (
         <p className="notice">
           지난 학기 과목이라 자동으로 정리하지 않습니다.{' '}
           <button type="button" className="link-button" onClick={() => run(true)}>
-            자료 {note.files}개로 노트 만들기
+            자료 {note.files}개로 요약본 만들기
           </button>
         </p>
       )}
@@ -1032,7 +1032,7 @@ export default function CourseNotes({ courseId, embed }: { courseId: string; emb
         embed.empty
       ) : embed ? (
         <div className="nt-sections nt-embed">
-          {shownSections.length === 0 && <p className="muted">자료를 읽어 노트를 정리하고 있습니다. 다른 화면으로 가도 계속 정리합니다.</p>}
+          {shownSections.length === 0 && <p className="muted">자료를 읽어 요약본을 정리하고 있습니다. 다른 화면으로 가도 계속 정리합니다.</p>}
           {shownSections.map((s) => (
             <section key={s.id} id={`note-sec-${s.id}`} className={`nt-section${target === s.id ? ' nt-target' : ''}`}>
               <h3>
@@ -1061,16 +1061,16 @@ export default function CourseNotes({ courseId, embed }: { courseId: string; emb
         <div className="nt-empty">
           {note.files === 0 ? (
             <p>
-              아직 정리할 자료가 없습니다. 강의 자료가 들어오면 단원별 노트로 정리됩니다.
+              아직 정리할 자료가 없습니다. 강의 자료가 들어오면 단원별 요약본으로 정리됩니다.
             </p>
           ) : writing ? (
             <p>
               자료 {note.files}개를 단원별로 정리하고 있습니다. 다른 화면으로 가도 계속 정리합니다.
             </p>
           ) : note.written_at ? (
-            <p>노트에 넣을 내용을 찾지 못했습니다. 자료를 더 올리면 다시 정리합니다.</p>
+            <p>요약본에 넣을 내용을 찾지 못했습니다. 자료를 더 올리면 다시 정리합니다.</p>
           ) : (
-            <p>곧 자료 {note.files}개로 노트를 정리합니다.</p>
+            <p>곧 자료 {note.files}개로 요약본을 정리합니다.</p>
           )}
         </div>
       ) : (

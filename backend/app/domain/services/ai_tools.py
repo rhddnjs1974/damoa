@@ -449,7 +449,7 @@ TOOLS: dict[str, Tool] = {
     "mindmap": Tool("mindmap", ArtifactKind.MINDMAP, "마인드맵", MindOut,
                     "자료의 주제를 가운데 두고 개념 관계를 마인드맵 노드로 만든다. title은 가운데 주제, nodes의 id는 1부터, "
                     "parent는 0(가운데 바로 아래) 또는 다른 노드의 id. 깊이는 3단계까지, 노드는 {count}개 이하."),
-    "summary": Tool("summary", ArtifactKind.SUMMARY, "단권화 요약본", SummaryOut,
+    "summary": Tool("summary", ArtifactKind.SUMMARY, "시험 직전 요약본", SummaryOut,
                     "고른 자료를 시험 직전에 읽을 1~2쪽 분량의 요약본 하나로 묶는다. 주제별 sections로 나누고 각 points는 "
                     "짧은 문장. key_terms에는 꼭 외울 용어. 자료끼리 겹치는 내용은 한 번만 쓴다. "
                     "sections는 20개 이하, 각 points는 20개 이하, key_terms는 40개 이하.", max_output=20000),

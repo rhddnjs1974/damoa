@@ -79,7 +79,7 @@ export const DRAFTS: DraftDef[] = [
   },
   {
     key: 'tool-summary',
-    title: '단권화 요약본 보기',
+    title: '시험 직전 요약본 보기',
     path: '/tools/summary',
     where: '요약본 결과 화면',
     options: [NOW, { value: 'outline', label: '목차와 접기', note: '왼쪽 목차, 주제마다 접고 펼치기' }],

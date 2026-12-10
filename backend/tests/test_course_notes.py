@@ -435,7 +435,7 @@ def test_notes_daily_limit_is_separate_from_file_processing(api: TestClient, ses
     r = api.post(f"/api/courses/{course.id}/notes/write")
     assert r.status_code == 200
     r = api.post(f"/api/courses/{course.id}/notes/step")
-    assert r.status_code == 429 and "노트 정리" in r.json()["detail"]["message"]
+    assert r.status_code == 429 and "요약본 정리" in r.json()["detail"]["message"]
     assert _get(api, course)["note"]["status"] == "failed"
 
 

@@ -11,7 +11,7 @@ const FEATURE_LABEL: Record<string, string> = {
   'tool.vocab': '플래시 단어장',
   'tool.flowchart': '순서도',
   'tool.mindmap': '마인드맵',
-  'tool.summary': '단권화 요약본',
+  'tool.summary': '시험 직전 요약본',
   'tool.quiz': '빈칸·예상문제',
   'tool.compare': '강의안-필기 교차분석',
   classify: 'AI 과목 찾기(판단 창)', // 11/20 6번 묶음

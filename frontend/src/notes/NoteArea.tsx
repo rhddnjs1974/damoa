@@ -41,7 +41,7 @@ export default function NoteArea({ course }: { course: CourseDetail }) {
         슬라이드별
       </button>
       <button type="button" aria-pressed={shown === 'units'} onClick={() => pick('units')}>
-        단원 노트
+        단원 요약본
       </button>
     </div>
   ) : null

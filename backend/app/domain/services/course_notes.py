@@ -421,7 +421,7 @@ def _reserve(session: Session, user: User, client: LlmClient, feature: str, inpu
         session.execute(sa.text("SELECT pg_advisory_xact_lock(:k)"), {"k": _RESERVE_LOCK})
     if notes_used_today(session, user) >= limits.daily:
         session.rollback()
-        raise NoteError(f"오늘 노트 정리 {limits.daily}회를 다 썼습니다. 내일 다시 정리합니다", 429)
+        raise NoteError(f"오늘 요약본 정리 {limits.daily}회를 다 썼습니다. 내일 다시 정리합니다", 429)
     quota = quota_state(session, user, daily_limit=10**9, monthly_budget_usd=limits.monthly_budget_usd,
                         reserve_usd=limits.reserve_usd)
     if quota.blocked_reason:
@@ -675,12 +675,12 @@ def is_busy(note: CourseNote) -> bool:
 def start(session: Session, user: User, course: Course, note: CourseNote, *, can_call: bool) -> CourseNote:
     """처음 쓰기·전체 다시 정리를 시작한다. 근거를 모아 계획을 세우고, 첫 묶음은 step이 쓴다."""
     if not can_call:
-        raise NoteError("지금은 노트를 정리할 수 없습니다", 503)
+        raise NoteError("지금은 요약본을 정리할 수 없습니다", 503)
     if note.status == "writing" and note.plan:
         return note  # 이미 쓰는 중이면 이어 쓴다
     evidence, seen = collect_evidence(session, user, course)
     if not evidence:
-        raise NoteError("글이 있는 자료가 없습니다. 자료를 올리면 노트를 씁니다", 422)
+        raise NoteError("글이 있는 자료가 없습니다. 자료를 올리면 요약본을 씁니다", 422)
     groups = plan_groups(evidence)
     note.plan = {"mode": "full", "evidence": [asdict(e) for e in evidence], "groups": groups, "sections": [], "seen": seen}
     note.steps_done = 0
@@ -694,7 +694,7 @@ def start(session: Session, user: User, course: Course, note: CourseNote, *, can
 def start_add(session: Session, user: User, course: Course, note: CourseNote, *, can_call: bool) -> CourseNote | None:
     """자료 더하기를 시작한다. 새로 들어왔거나 글이 바뀐 파일이 없으면 None(부를 일 없음)."""
     if not can_call:
-        raise NoteError("지금은 노트를 정리할 수 없습니다", 503)
+        raise NoteError("지금은 요약본을 정리할 수 없습니다", 503)
     if note.status == "writing" and note.plan:
         return note
     has_sections = session.scalar(sa.select(sa.func.count()).select_from(NoteSection).where(NoteSection.note_id == note.id))
@@ -757,7 +757,7 @@ def step(session: Session, user: User, course: Course, note: CourseNote, client:
          limits: NoteLimits) -> CourseNote:
     """한 걸음 쓴다(묶음 하나, 또는 단원 고르기). 다른 요청이 쓰는 중이면 아무것도 하지 않고 돌려준다."""
     if note.status != "writing" or not note.plan:
-        raise NoteError("쓰는 중인 노트가 없습니다", 409)
+        raise NoteError("쓰는 중인 요약본이 없습니다", 409)
     if not _acquire(session, note):
         return note
     try:

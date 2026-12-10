@@ -84,7 +84,7 @@ function AuthPage() {
             <li>
               <Icon name="folder" size={20} />
               <span>
-                <b>과목별 통합 노트와 자료 정리</b>
+                <b>과목별 강의안 요약본과 자료 정리</b>
                 올린 필기·과제·강의 자료를 과목과 주차를 찾아 넣습니다.
               </span>
             </li>

@@ -124,13 +124,13 @@ type Flow = 'make' | 'summary' | 'download'
 function Chooser({ onFlow }: { onFlow: (f: Flow) => void }) {
   return (
     <div className="ep-chooser">
-      <p className="ep-chooser-q">아직 이 범위의 시험 대비 노트가 없습니다. 어떻게 시작할까요?</p>
+      <p className="ep-chooser-q">아직 이 범위의 강의안 요약본이 없습니다. 어떻게 시작할까요?</p>
       <div className="ep-chooser-grid">
         <button type="button" className="ep-choice ep-choice-main" onClick={() => onFlow('make')}>
           <span className="ep-choice-icon" aria-hidden>
             +
           </span>
-          <strong>요약 노트 만들기</strong>
+          <strong>강의안 요약본 만들기</strong>
           <span className="muted">시험 범위 자료를 모아 다모아가 정리</span>
         </button>
         <button type="button" className="ep-choice" onClick={() => onFlow('summary')}>
@@ -634,7 +634,7 @@ function SideColumn({
             <div className="ep-trio">
               <button type="button" onClick={onMake}>
                 <strong>단어장 만들기</strong>
-                <span className="muted">노트 키워드로 자동</span>
+                <span className="muted">요약본 키워드로 자동</span>
               </button>
               <button type="button" onClick={() => setAdding({ kind: 'vocab', how: 'import' })}>
                 <strong>단어장 추가</strong>
@@ -838,7 +838,7 @@ export default function ExamPrep({ course }: { course: CourseDetail }) {
     <div className="ep">
       <div className="ep-top">
         <span className="ep-spacer" />
-        <label className="ep-toggle" title="켜면 과제물도 노트에 넣습니다. 파일마다 자료 탭에서 따로 고를 수 있습니다">
+        <label className="ep-toggle" title="켜면 과제물도 요약본에 넣습니다. 파일마다 자료 탭에서 따로 고를 수 있습니다">
           <input
             type="checkbox"
             checked={course.note_assignments ?? false}
@@ -870,7 +870,7 @@ export default function ExamPrep({ course }: { course: CourseDetail }) {
                 type="button"
                 className={`ep-wk${shownWeek === w.week_no ? ' on' : ''}${w.is_current ? ' now' : ''}${weeksWithNote.has(w.week_no) ? '' : ' empty'}`}
                 aria-pressed={shownWeek === w.week_no}
-                aria-label={`${w.week_no}주차${w.is_current ? ', 이번 주' : ''}${w.exam ? `, ${w.exam}` : ''}${weeksWithNote.has(w.week_no) ? '' : ', 노트 없음'}`}
+                aria-label={`${w.week_no}주차${w.is_current ? ', 이번 주' : ''}${w.exam ? `, ${w.exam}` : ''}${weeksWithNote.has(w.week_no) ? '' : ', 요약본 없음'}`}
                 title={[w.start_date ? `${md(w.start_date)}–${md(w.end_date)}` : null, w.exam].filter(Boolean).join(' · ') || undefined}
                 onClick={() => setWeek(w.week_no)}
               >
@@ -883,10 +883,10 @@ export default function ExamPrep({ course }: { course: CourseDetail }) {
       )}
 
       <div className="ep-grid">
-        <section className="ep-card ep-note" aria-label={shownWeek !== null ? `${shownWeek}주차 요약 노트` : '요약 노트'}>
+        <section className="ep-card ep-note" aria-label={shownWeek !== null ? `${shownWeek}주차 강의안 요약본` : '강의안 요약본'}>
           <div className="ep-note-head">
             <strong>
-              {shownWeek !== null ? `${shownWeek}주차 요약 노트` : '요약 노트'}
+              {shownWeek !== null ? `${shownWeek}주차 강의안 요약본` : '강의안 요약본'}
               {wInfo?.start_date && (
                 <span className="muted">
                   {' '}
@@ -941,7 +941,7 @@ export default function ExamPrep({ course }: { course: CourseDetail }) {
                     shownWeek === null ? (
                       <Chooser onFlow={setFlow} />
                     ) : (
-                      <p className="muted ep-empty">{shownWeek}주차 자료에서 나온 문단이 없습니다. 자료 탭에서 이 주차에 자료를 올리거나 '요약에 넣기'를 켜면 노트에 더해집니다.</p>
+                      <p className="muted ep-empty">{shownWeek}주차 자료에서 나온 문단이 없습니다. 자료 탭에서 이 주차에 자료를 올리거나 '요약에 넣기'를 켜면 요약본에 더해집니다.</p>
                     ),
                 }}
               />

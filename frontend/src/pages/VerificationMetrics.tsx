@@ -8,7 +8,7 @@ const TOOL_LABEL: Record<string, string> = {
   vocab: '플래시 단어장',
   flowchart: '순서도',
   mindmap: '마인드맵',
-  summary: '단권화 요약본',
+  summary: '시험 직전 요약본',
   quiz: '빈칸·예상문제',
   compare: '강의안-필기 교차분석',
 }

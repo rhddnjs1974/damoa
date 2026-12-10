@@ -260,7 +260,7 @@ function NoteCheck({ f, c }: { f: FileItem; c: CourseDetail }) {
     },
   })
   return (
-    <label className="ew-check" title={on ? '노트에 넣음' : '노트에서 뺌'}>
+    <label className="ew-check" title={on ? '요약본에 넣음' : '요약본에서 뺌'}>
       <input type="checkbox" checked={on} disabled={set.isPending} onChange={() => set.mutate()} aria-label={`${f.filename} 요약에 넣기`} />
       <span className="sr-only">요약에 넣기</span>
       {set.error && <span className="status status-error">{set.error.message}</span>}
@@ -925,7 +925,7 @@ function EclassWeeks({
         </nav>
       )}
       <p className="muted ew-legend">
-        체크한 자료만 노트에 들어갑니다. 자료 {total}개
+        체크한 자료만 요약본에 들어갑니다. 자료 {total}개
         {c.weeks.length === 0 ? '' : ` · ${c.weeks.length}주`}
       </p>
       <div className="ew-weeks">
@@ -993,9 +993,9 @@ function TasksView({
   return (
     <div className="ew-tasks">
       <div className="ew-task-top">
-        <label className="ep-toggle" title="켜면 과제물도 노트에 넣습니다. 파일마다 따로 고를 수도 있습니다">
+        <label className="ep-toggle" title="켜면 과제물도 요약본에 넣습니다. 파일마다 따로 고를 수도 있습니다">
           <input type="checkbox" checked={c.note_assignments ?? false} disabled={includeHw.isPending} onChange={(e) => includeHw.mutate(e.target.checked)} />
-          <span>과제 포함(노트에 과제물도 넣기)</span>
+          <span>과제 포함(요약본에 과제물도 넣기)</span>
         </label>
         {includeHw.error && <span className="status status-error">{includeHw.error.message}</span>}
         <span className="ep-spacer" />
@@ -1386,7 +1386,7 @@ function CourseView({ courseId }: { courseId: string }) {
             <div className="course-views" role="tablist" aria-label="과목 화면">
               {(
                 [
-                  ['note', '노트'],
+                  ['note', '강의안 요약본'],
                   ['files', '자료'],
                   ['tasks', `과제 ${c.assignments.length}`],
                 ] as const

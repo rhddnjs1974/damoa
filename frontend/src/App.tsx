@@ -61,7 +61,7 @@ const MAIN_NAV: { to: string; label: string; icon: IconName; count?: 'similar' }
 const AI_NAV: { to: string; label: string; icon: IconName }[] = [
   { to: '/tools/vocab', label: '플래시 단어장', icon: 'vocab' },
   { to: '/tools/visual', label: '순서도·마인드맵', icon: 'visual' },
-  { to: '/tools/summary', label: '단권화 요약본', icon: 'summary' },
+  { to: '/tools/summary', label: '시험 직전 요약본', icon: 'summary' },
   { to: '/tools/quiz', label: '빈칸·예상문제', icon: 'quiz' },
   { to: '/tools/compare', label: '강의안-필기 교차분석', icon: 'compare' },
 ]

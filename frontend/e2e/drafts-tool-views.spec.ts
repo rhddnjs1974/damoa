@@ -158,7 +158,7 @@ test('마인드맵 그림 시안: 가운데 주제에서 양옆으로 퍼진다'
 test('요약본 목차 시안: 목차로 이동, 주제마다 접고 펼치기, 모두 펼치기·접기', async ({ page }) => {
   await turnOnDrafts(page)
   const a = await openArtifact(page, 'summary')
-  await pick(page, '단권화 요약본 보기', '목차와 접기')
+  await pick(page, '시험 직전 요약본 보기', '목차와 접기')
   const toc = page.getByRole('navigation', { name: '요약 목차' })
   await expect(toc).toBeVisible()
   const sections = (a.content.data.sections ?? []) as { heading: string }[]
@@ -193,7 +193,7 @@ test('요약본 목차 시안: 목차로 이동, 주제마다 접고 펼치기, 
   await shot(page, 'summary-outline-375')
   await page.setViewportSize({ width: 1280, height: 800 })
 
-  await pick(page, '단권화 요약본 보기', '지금')
+  await pick(page, '시험 직전 요약본 보기', '지금')
   await expect(toc).toHaveCount(0)
   await expect(page.getByRole('button', { name: '인쇄·PDF로 저장' })).toBeVisible()
 })

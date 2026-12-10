@@ -117,7 +117,7 @@ async function drive(courseId: string, first: CourseNote, onStep?: (n: CourseNot
     }
     onStep?.(note)
   }
-  if (note.status === 'writing') throw new Error('노트 정리가 아직 끝나지 않았습니다. 잠시 뒤 다시 열어 주세요')
+  if (note.status === 'writing') throw new Error('요약본 정리가 아직 끝나지 않았습니다. 잠시 뒤 다시 열어 주세요')
   return note
 }
 

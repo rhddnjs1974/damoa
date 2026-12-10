@@ -23,7 +23,7 @@ type Menu = 'vocab' | 'visual' | 'summary' | 'quiz' | 'compare'
 const MENUS: { key: Menu; label: string; desc: string; fits: string; output: string }[] = [
   { key: 'vocab', label: '플래시 단어장', desc: '자료에서 용어를 뽑아 카드로 만들고 퀴즈로 복습합니다.', fits: '암기할 용어가 많은 과목', output: '용어·뜻 카드, 4지선다 퀴즈' },
   { key: 'visual', label: '순서도·마인드맵', desc: '절차는 순서도로, 개념 관계는 마인드맵으로 정리합니다.', fits: '원리·흐름이 중요한 과목', output: '순서도 또는 마인드맵(고칠 수 있음)' },
-  { key: 'summary', label: '단권화 요약본', desc: '고른 자료를 시험 직전에 읽을 요약본 하나로 묶습니다.', fits: '시험 직전 복습', output: '주제별 요약, 꼭 외울 용어, 인쇄' },
+  { key: 'summary', label: '시험 직전 요약본', desc: '고른 자료를 시험 직전에 읽을 요약본 하나로 묶습니다.', fits: '시험 직전 복습', output: '주제별 요약, 꼭 외울 용어, 인쇄' },
   { key: 'quiz', label: '빈칸·예상문제', desc: '빈칸 문제와 4지선다 예상문제를 만들고 그 자리에서 풀고 채점합니다.', fits: '문제 풀이 연습', output: '빈칸·예상문제, 채점, 해설' },
   { key: 'compare', label: '강의안-필기 교차분석', desc: '강의안과 내 필기를 맞대어 빠진 개념과 강조점을 찾습니다.', fits: '놓친 내용 점검', output: '빠진 개념, 강조점, 서로 다른 곳' },
 ]
