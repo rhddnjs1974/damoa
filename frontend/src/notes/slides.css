@@ -679,3 +679,52 @@
     -webkit-line-clamp: 3;
   }
 }
+
+/* 12/10 해설 형광펜: 내 필기(초록)·수업 녹음(주황)과 겹치는 문장. 누르면 아래 그 줄로 간다 */
+.ss-hl {
+  color: inherit;
+  background: linear-gradient(transparent 48%, var(--ss-hl) 48%);
+  border-radius: 2px;
+  padding: 0 1px;
+  cursor: pointer;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.ss-hl:hover,
+.ss-hl:focus-visible {
+  background: var(--ss-hl);
+  outline: none;
+}
+.ss-hl-note {
+  --ss-hl: #c9efd6;
+}
+.ss-hl-rec {
+  --ss-hl: #ffe1b0;
+}
+.ss-hl-strong {
+  --ss-hl: #ffcf85;
+}
+.ss-hl-legend {
+  margin: -6px 0 14px;
+  line-height: 1.7;
+  font-size: var(--fs-2);
+  color: var(--text-muted);
+}
+.ss-hl-legend .ss-hl {
+  margin-right: 2px;
+  cursor: default;
+  font-weight: 600;
+  color: var(--text);
+}
+.ss-line.ss-flash {
+  animation: ss-flash 1.6s ease-out;
+}
+@keyframes ss-flash {
+  0%,
+  30% {
+    background: #fff3c4;
+  }
+  100% {
+    background: transparent;
+  }
+}

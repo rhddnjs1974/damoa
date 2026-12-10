@@ -5,6 +5,8 @@
 //   위에 이 강의 흐름(개요·절)을 두고, 절을 누르면 그 쪽으로 간다.
 // - 내 필기·녹음: 같은 주차 필기·녹음 문단을 쪽 글과 낱말이 가장 많이 겹치는 쪽에 붙인다(비용 없음).
 //   어느 쪽인지 뚜렷하지 않은 것은 아래 '다른 필기·녹음'에 모은다.
+// - 12/10 최재원 '우측 해설에서 내 필기나 녹음에 해당하는 부분이 형광펜으로': 이 쪽에 붙은 필기·녹음과 겹치는 해설 문장을
+//   칠한다(초록 = 내 필기, 주황 = 수업 녹음, 진한 주황 = 교수님 강조). 칠한 곳을 누르면 아래 그 필기·녹음 줄로 간다.
 // 화면 문구에는 만드는 방법(AI·모델·판단 근거)을 쓰지 않는다(12/9 최재원 '실제 사용자 눈앞에 있어서는 안 될 말').
 // 12/9 박해용 의견('해설이 길어 스크롤하면 슬라이드가 사라진다, 전체 화면은 움직이지 않게'):
 //   넓은 화면은 왼쪽에 슬라이드, 오른쪽에 해설·필기·녹음을 두고 오른쪽 칸 안에서만 스크롤한다.
@@ -14,7 +16,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { getDeckGuide, type Companion, type CourseSlides, type Deck, type Explanation, type Section } from '../api/slides.ts'
 import { withDoc } from './pdfdoc.ts'
-import SlideMd from './SlideMd.tsx'
+import SlideMd, { MarkedText, type Marks } from './SlideMd.tsx'
+import { planMarks, tokens, type Mark } from './slideMarks.ts'
+import { explanationSentences } from './slideMdParse.ts'
 import { deckPrep, guideKey, pageTexts, type PrepStatus } from './slidePrep.ts'
 import './slides.css'
 
@@ -50,21 +54,6 @@ function useTopbarHeight(): number {
 }
 
 type Placed = { byPage: Map<number, Companion[]>; rest: Companion[] }
-
-// 낱말 단위: 영어는 세 글자 이상 낱말(흔한 낱말 뺌), 한국어는 두 글자 조각(12/8 cg04 실측으로 고름, docs/slides.md)
-const STOP = new Set(
-  'the and for with that this are from can you your have not but all any its use used using into was were will one two'.split(' '),
-)
-
-function tokens(text: string): Set<string> {
-  const out = new Set<string>()
-  for (const w of text.toLowerCase().match(/[a-z][a-z0-9]{2,}|[가-힣]+/g) ?? []) {
-    if (/^[a-z]/.test(w)) {
-      if (!STOP.has(w)) out.add(w)
-    } else for (let i = 0; i + 1 < w.length; i++) out.add(w.slice(i, i + 2))
-  }
-  return out
-}
 
 // 필기·녹음 문단마다, 강의안에 나오는 낱말 가운데 그 쪽에 있는 몫(강의안 안에서 드문 낱말일수록 무게가 큼)이 가장 큰 쪽에 붙인다
 function place(texts: string[], list: Companion[]): Placed {
@@ -189,9 +178,9 @@ function Panel({ title, count, children }: { title: string; count?: number; chil
 
 const clean = (t: string) => t.replace(/⟦(?:손글씨|강조|빈칸)?:?\s?|⟧/g, '').replace(/^\s*\[(?:\d{1,2}:)?\d{1,2}:\d{2}\]\s*/, '')
 
-function CompanionLine({ c }: { c: Companion }) {
+function CompanionLine({ c, id }: { c: Companion; id?: string }) {
   return (
-    <li className={`ss-line ss-${c.kind}`}>
+    <li className={`ss-line ss-${c.kind}`} id={id}>
       {(c.kind === 'highlight' || c.time) && (
         <div className="ss-line-meta">
           {c.kind === 'highlight' && <span className="ss-tag">교수님 강조</span>}
@@ -222,7 +211,18 @@ function Waiting({ status, page }: { status: PrepStatus; page: number }) {
   )
 }
 
-function ExplanationView({ ex, section, emphasis }: { ex: Explanation; section: Section | null; emphasis: string }) {
+function ExplanationView({
+  ex,
+  section,
+  emphasis,
+  marks,
+}: {
+  ex: Explanation
+  section: Section | null
+  emphasis: string
+  marks: Marks
+}) {
+  const kinds = new Set([...marks.map.values()].map((m) => m.kind))
   return (
     <>
       {section && (
@@ -235,14 +235,26 @@ function ExplanationView({ ex, section, emphasis }: { ex: Explanation; section: 
       )}
       {ex.text ? (
         <>
-          {ex.summary && <p className="ss-summary">{ex.summary}</p>}
+          {ex.summary && (
+            <p className="ss-summary">
+              <MarkedText text={ex.summary} marks={marks} k="sum" />
+            </p>
+          )}
+          {kinds.size > 0 && (
+            <p className="ss-hl-legend">
+              {kinds.has('note') && <mark className="ss-hl ss-hl-note">내 필기</mark>}
+              {kinds.size > 1 && '·'}
+              {kinds.has('rec') && <mark className="ss-hl ss-hl-rec">수업 녹음</mark>}
+              {kinds.has('rec') ? '과' : '와'} 겹치는 곳을 칠했습니다. 누르면 아래에서 그 부분을 보여 줍니다.
+            </p>
+          )}
           {emphasis && (
             <div className="ss-prof">
               <h4>교수님 강조</h4>
               <p>{emphasis}</p>
             </div>
           )}
-          <SlideMd text={ex.text} />
+          <SlideMd text={ex.text} marks={marks} />
           {ex.terms.length > 0 && (
             <div className="ss-terms">
               <h4>새로 나온 용어</h4>
@@ -373,9 +385,14 @@ export default function SlideStudy({
     [data.companions, deck.week_no],
   )
   const placed = useMemo(() => (pageList ? place(pageList, sameWeek) : null), [pageList, sameWeek])
-  const here = placed?.byPage.get(page) ?? []
-  const notes = here.filter((c) => c.kind === 'note')
-  const heard = [...here.filter((c) => c.kind === 'highlight'), ...here.filter((c) => c.kind === 'transcript')]
+  // 이 쪽에 붙은 필기·녹음. 아래 줄 순서(필기 → 교수님 강조 → 녹음)가 형광펜 refs 번호다
+  const shown = useMemo(() => {
+    const here = placed?.byPage.get(page) ?? []
+    return (['note', 'highlight', 'transcript'] as const).flatMap((k) => here.filter((c) => c.kind === k))
+  }, [placed, page])
+  const notes = shown.filter((c) => c.kind === 'note')
+  const heard = shown.filter((c) => c.kind !== 'note')
+  const lineId = (i: number) => `ss-c-${i}`
 
   // 해설: 써 둔 것을 보여 주고, 아직이면 강의안 전체를 미리 쓴다
   const guideQ = useQuery({ queryKey: guideKey(deck.file_id), queryFn: () => getDeckGuide(deck.file_id) })
@@ -387,6 +404,21 @@ export default function SlideStudy({
   const run = data.can_write && guide !== undefined && (!complete || plan?.needs_emphasis === true)
   const { status, retry } = usePrep(courseId, deck.file_id, run, data.map_ready, page)
   const ex = exMap.get(page)
+  const markMap = useMemo(
+    () => (ex?.text ? planMarks([...(ex.summary ? explanationSentences(ex.summary) : []), ...explanationSentences(ex.text)], shown) : new Map<string, Mark>()),
+    [ex, shown],
+  )
+  const marks: Marks = {
+    map: markMap,
+    onPick: (m) => {
+      const el = document.getElementById(lineId(m.refs[0]))
+      if (!el) return
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      el.classList.remove('ss-flash')
+      void el.offsetWidth // 같은 줄을 다시 눌러도 다시 깜박이게
+      el.classList.add('ss-flash')
+    },
+  }
   const section = plan?.sections.find((s) => s.start <= page && page <= s.end) ?? null
   const preparing = data.can_write && !complete && status.phase !== 'error' && status.phase !== 'done'
 
@@ -517,7 +549,7 @@ export default function SlideStudy({
         <div className="ss-reader" ref={reader}>
           <section className="ss-panel ss-main" aria-label="해설">
             {ex ? (
-              <ExplanationView ex={ex} section={section} emphasis={plan?.emphasis?.[String(page)] ?? ''} />
+              <ExplanationView ex={ex} section={section} emphasis={plan?.emphasis?.[String(page)] ?? ''} marks={marks} />
             ) : status.phase === 'error' ? (
               <div className="ss-wait">
                 <p>{status.error}</p>
@@ -535,7 +567,7 @@ export default function SlideStudy({
             {notes.length > 0 ? (
               <ul className="ss-lines">
                 {notes.map((c, i) => (
-                  <CompanionLine key={`${c.file_id}-${i}`} c={c} />
+                  <CompanionLine key={`${c.file_id}-${i}`} c={c} id={lineId(i)} />
                 ))}
               </ul>
             ) : (
@@ -546,7 +578,7 @@ export default function SlideStudy({
             {heard.length > 0 ? (
               <ul className="ss-lines">
                 {heard.map((c, i) => (
-                  <CompanionLine key={`${c.file_id}-${i}`} c={c} />
+                  <CompanionLine key={`${c.file_id}-${i}`} c={c} id={lineId(notes.length + i)} />
                 ))}
               </ul>
             ) : (
