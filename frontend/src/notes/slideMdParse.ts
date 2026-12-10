@@ -45,6 +45,12 @@ export function parse(src: string): Block[] {
 }
 
 // 칠할 수 있는 문장들(문단 줄·목록 항목, 소제목 빼고). SlideMd가 그리는 문장과 같은 단위다
+// 12/9 첫 판 해설은 본문 안에 '### 교수님 강조' 절을 썼다(필기·녹음을 함께 보고 써서 내 필기까지 교수님 말처럼 적힌 곳이 있다).
+// 12/10 최재원 '형광펜마다 교수님 강조라고 적혀 있는 게 어색하다': 그 절은 보여 주지 않는다. 녹음에서 짚은 것은 위 칸에 따로 있다
+export function withoutOldEmphasis(md: string): string {
+  return md.replace(/^#{2,4}\s*교수님\s*강조\s*\n[\s\S]*?(?=^#{2,4}\s|(?![\s\S]))/m, '').trim()
+}
+
 export function explanationSentences(md: string): string[] {
   const out: string[] = []
   for (const b of parse(md)) {

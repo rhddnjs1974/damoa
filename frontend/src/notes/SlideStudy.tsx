@@ -6,7 +6,8 @@
 // - 내 필기·녹음: 같은 주차 필기·녹음 문단을 쪽 글과 낱말이 가장 많이 겹치는 쪽에 붙인다(비용 없음).
 //   어느 쪽인지 뚜렷하지 않은 것은 아래 '다른 필기·녹음'에 모은다.
 // - 12/10 최재원 '우측 해설에서 내 필기나 녹음에 해당하는 부분이 형광펜으로': 이 쪽에 붙은 필기·녹음과 겹치는 해설 문장을
-//   칠한다(초록 = 내 필기, 주황 = 수업 녹음, 진한 주황 = 교수님 강조). 칠한 곳을 누르면 아래 그 필기·녹음 줄로 간다.
+//   칠한다(초록 = 내 필기, 주황 = 수업 녹음). 칠한 곳을 누르면 아래 그 필기·녹음 줄로 간다.
+//   같은 날 '형광펜마다 교수님 강조라고 적혀 있는 게 어색하다': 칠한 곳·필기·녹음 줄에 '교수님 강조'를 붙이지 않는다.
 // 화면 문구에는 만드는 방법(AI·모델·판단 근거)을 쓰지 않는다(12/9 최재원 '실제 사용자 눈앞에 있어서는 안 될 말').
 // 12/9 박해용 의견('해설이 길어 스크롤하면 슬라이드가 사라진다, 전체 화면은 움직이지 않게'):
 //   넓은 화면은 왼쪽에 슬라이드, 오른쪽에 해설·필기·녹음을 두고 오른쪽 칸 안에서만 스크롤한다.
@@ -18,7 +19,7 @@ import { getDeckGuide, type Companion, type CourseSlides, type Deck, type Explan
 import { withDoc } from './pdfdoc.ts'
 import SlideMd, { MarkedText, type Marks } from './SlideMd.tsx'
 import { planMarks, tokens, type Mark } from './slideMarks.ts'
-import { explanationSentences } from './slideMdParse.ts'
+import { explanationSentences, withoutOldEmphasis } from './slideMdParse.ts'
 import { deckPrep, guideKey, pageTexts, type PrepStatus } from './slidePrep.ts'
 import './slides.css'
 
@@ -56,6 +57,17 @@ function useTopbarHeight(): number {
 type Placed = { byPage: Map<number, Companion[]>; rest: Companion[] }
 
 // 필기·녹음 문단마다, 강의안에 나오는 낱말 가운데 그 쪽에 있는 몫(강의안 안에서 드문 낱말일수록 무게가 큼)이 가장 큰 쪽에 붙인다
+// 12/10: 서버는 짧은 문단을 묶어 한 덩어리로 보낸다. 긴 필기·녹음은 덩어리째로는 어느 한 쪽과도 잘 맞지 않아
+// 아무 쪽에도 붙지 않았다. 줄마다 나눠 따로 붙인다(녹음 줄의 [mm:ss]는 그 줄의 시각으로)
+function lines(c: Companion): Companion[] {
+  const parts = c.text
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+  if (parts.length <= 1) return [c]
+  return parts.map((l) => ({ ...c, text: l, time: l.match(/^\[((?:\d{1,2}:)?\d{1,2}:\d{2})\]/)?.[1] ?? c.time }))
+}
+
 function place(texts: string[], list: Companion[]): Placed {
   const pages = texts.map(tokens)
   const df = new Map<string, number>()
@@ -63,13 +75,10 @@ function place(texts: string[], list: Companion[]): Placed {
   const idf = (t: string) => Math.log((pages.length + 1) / ((df.get(t) ?? 0) + 0.5))
   const byPage = new Map<number, Companion[]>()
   const rest: Companion[] = []
-  for (const c of list) {
+  const pageOf = (c: Companion): number => {
     const want = [...tokens(c.text)].filter((t) => df.has(t))
     const total = want.reduce((n, t) => n + idf(t), 0)
-    if (want.length < MIN_TOKENS || total <= 0) {
-      rest.push(c)
-      continue
-    }
+    if (want.length < MIN_TOKENS || total <= 0) return 0
     let best = 0
     let top = 0
     let second = 0
@@ -81,8 +90,19 @@ function place(texts: string[], list: Companion[]): Placed {
         best = i + 1
       } else if (score > second) second = score
     })
-    if (best > 0 && top >= MATCH_MIN && top - second >= MATCH_GAP) byPage.set(best, [...(byPage.get(best) ?? []), c])
-    else rest.push(c)
+    return best > 0 && top >= MATCH_MIN && top - second >= MATCH_GAP ? best : 0
+  }
+  for (const c of list) {
+    const parts = lines(c)
+    const left: Companion[] = []
+    for (const part of parts) {
+      const at = pageOf(part)
+      if (at > 0) byPage.set(at, [...(byPage.get(at) ?? []), part])
+      else left.push(part)
+    }
+    // 어느 쪽에도 붙지 않은 줄은 원래 덩어리째(나뉜 것은 남은 줄만 이어서) '다른 필기·녹음'에 둔다
+    if (left.length === parts.length) rest.push(c)
+    else if (left.length > 0) rest.push({ ...c, text: left.map((l) => l.text).join('\n') })
   }
   return { byPage, rest }
 }
@@ -181,10 +201,9 @@ const clean = (t: string) => t.replace(/⟦(?:손글씨|강조|빈칸)?:?\s?|⟧
 function CompanionLine({ c, id }: { c: Companion; id?: string }) {
   return (
     <li className={`ss-line ss-${c.kind}`} id={id}>
-      {(c.kind === 'highlight' || c.time) && (
+      {c.time && (
         <div className="ss-line-meta">
-          {c.kind === 'highlight' && <span className="ss-tag">교수님 강조</span>}
-          {c.time && <span className="ss-time">{c.time}</span>}
+          <span className="ss-time">{c.time}</span>
         </div>
       )}
       <p className={c.emphasis ? 'ss-emph' : undefined}>{clean(c.text)}</p>
@@ -250,7 +269,7 @@ function ExplanationView({
           )}
           {emphasis && (
             <div className="ss-prof">
-              <h4>교수님 강조</h4>
+              <h4>수업 녹음에서</h4>
               <p>{emphasis}</p>
             </div>
           )}
@@ -384,8 +403,18 @@ export default function SlideStudy({
     () => data.companions.filter((c) => deck.week_no === null || c.week === null || c.week === deck.week_no),
     [data.companions, deck.week_no],
   )
-  const placed = useMemo(() => (pageList ? place(pageList, sameWeek) : null), [pageList, sameWeek])
-  // 이 쪽에 붙은 필기·녹음. 아래 줄 순서(필기 → 교수님 강조 → 녹음)가 형광펜 refs 번호다
+  // 해설: 써 둔 것을 보여 주고, 아직이면 강의안 전체를 미리 쓴다
+  const guideQ = useQuery({ queryKey: guideKey(deck.file_id), queryFn: () => getDeckGuide(deck.file_id) })
+  const guide = guideQ.data
+  const plan = guide?.plan ?? null
+  const exMap = useMemo(() => new Map<number, Explanation>((guide?.explanations ?? []).map((e) => [e.page, e])), [guide])
+  // 12/10: 슬라이드 글은 영어가 많고 필기·녹음은 한국어라 낱말이 잘 겹치지 않는다. 쪽에 붙일 때 그 쪽 해설(한국어)도 함께 본다
+  const pageDocs = useMemo(
+    () => pageList?.map((t, i) => `${t}\n${exMap.get(i + 1)?.text ?? ''}`) ?? null,
+    [pageList, exMap],
+  )
+  const placed = useMemo(() => (pageDocs ? place(pageDocs, sameWeek) : null), [pageDocs, sameWeek])
+  // 이 쪽에 붙은 필기·녹음. 아래 줄 순서(필기 → 녹음에서 고른 곳 → 녹음)가 형광펜 refs 번호다
   const shown = useMemo(() => {
     const here = placed?.byPage.get(page) ?? []
     return (['note', 'highlight', 'transcript'] as const).flatMap((k) => here.filter((c) => c.kind === k))
@@ -393,17 +422,12 @@ export default function SlideStudy({
   const notes = shown.filter((c) => c.kind === 'note')
   const heard = shown.filter((c) => c.kind !== 'note')
   const lineId = (i: number) => `ss-c-${i}`
-
-  // 해설: 써 둔 것을 보여 주고, 아직이면 강의안 전체를 미리 쓴다
-  const guideQ = useQuery({ queryKey: guideKey(deck.file_id), queryFn: () => getDeckGuide(deck.file_id) })
-  const guide = guideQ.data
-  const plan = guide?.plan ?? null
-  const exMap = useMemo(() => new Map<number, Explanation>((guide?.explanations ?? []).map((e) => [e.page, e])), [guide])
   const complete = plan !== null && exMap.size >= plan.page_count
   // 해설을 다 갖췄어도(같은 강의안을 들은 사람에게서 옮겨 왔을 때 등) 내 녹음의 교수님 강조는 따로 짝지어야 한다
   const run = data.can_write && guide !== undefined && (!complete || plan?.needs_emphasis === true)
   const { status, retry } = usePrep(courseId, deck.file_id, run, data.map_ready, page)
-  const ex = exMap.get(page)
+  const raw = exMap.get(page)
+  const ex = useMemo(() => (raw ? { ...raw, text: withoutOldEmphasis(raw.text) } : undefined), [raw])
   const markMap = useMemo(
     () => (ex?.text ? planMarks([...(ex.summary ? explanationSentences(ex.summary) : []), ...explanationSentences(ex.text)], shown) : new Map<string, Mark>()),
     [ex, shown],

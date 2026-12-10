@@ -83,7 +83,7 @@ function pieces(text: string): string[] {
 }
 
 export type MarkKind = 'note' | 'rec'
-export type Mark = { kind: MarkKind; strong: boolean; refs: number[]; quotes: string[] }
+export type Mark = { kind: MarkKind; refs: number[]; quotes: string[] }
 
 // 해설 문장(plainOf 결과) → 칠하기. companions의 번호(refs)는 화면 아래 필기·녹음 줄과 같은 순서다
 export function planMarks(sentences: string[], companions: Companion[]): Map<string, Mark> {
@@ -92,7 +92,6 @@ export function planMarks(sentences: string[], companions: Companion[]): Map<str
   const sw = sentences.map(weighted)
   companions.forEach((c, ref) => {
     const kind: MarkKind = c.kind === 'note' ? 'note' : 'rec'
-    const strong = c.kind === 'highlight' || c.emphasis
     for (const piece of pieces(c.text)) {
       const want = weighted(piece)
       const total = [...want.values()].reduce((a, b) => a + b, 0)
@@ -108,10 +107,9 @@ export function planMarks(sentences: string[], companions: Companion[]): Map<str
         if (s !== best && (s.shared < MIN_SHARED || s.cover < Math.max(ALSO, best.cover * 0.9))) continue
         const key = sentences[s.i]
         const m = marks.get(key)
-        if (!m) marks.set(key, { kind, strong, refs: [ref], quotes: [piece] })
+        if (!m) marks.set(key, { kind, refs: [ref], quotes: [piece] })
         else {
-          if (m.kind !== kind && kind === 'rec') m.kind = 'rec' // 필기와 녹음이 겹치면 녹음 색(교수님 말이 더 무게 있음)
-          m.strong = m.strong || strong
+          if (m.kind !== kind && kind === 'rec') m.kind = 'rec' // 필기와 녹음이 겹치면 녹음 색
           if (!m.refs.includes(ref)) m.refs.push(ref)
           if (!m.quotes.includes(piece)) m.quotes.push(piece)
         }

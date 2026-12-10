@@ -41,11 +41,6 @@ const KIND_LABEL: Record<string, string> = {
   other: '자료',
   recording: '녹음',
 }
-const IMPORTANCE: Record<string, string> = {
-  high: '높음',
-  mid: '중간',
-  low: '낮음',
-}
 const RANGE_LABEL: Record<RangeKey, string> = { midterm: '중간', final: '기말' }
 
 type View = 'all' | RangeKey
@@ -72,8 +67,7 @@ function sourceText(s: NoteSource): string {
   if (s.week !== null) parts.push(`${s.week}주`)
   if (typeof s.page === 'number') parts.push(`${s.page}쪽`)
   if (s.time) parts.push(s.time)
-  if (s.kind === 'recording' && s.importance) parts.push(`출제 암시 ${IMPORTANCE[s.importance]}`)
-  if (s.emphasis) parts.push('강조 표시')
+  if (s.emphasis) parts.push('밑줄·형광펜')
   return parts.join(' ')
 }
 
@@ -143,6 +137,7 @@ function useNarrow(px: number): boolean {
   return narrow
 }
 
+// 12/10 최재원 '형광펜마다 교수님 강조라고 적혀 있는 게 어색하다': 녹음 출처는 '수업 녹음에서 더함'으로만 적고 출제 암시 정도는 붙이지 않는다
 function Badges({ block }: { block: NoteBlock }) {
   if (block.badges.length === 0) return null
   return (
@@ -150,11 +145,11 @@ function Badges({ block }: { block: NoteBlock }) {
       {block.badges.map((b, i) =>
         b.kind === 'recording' ? (
           <span key={i} className="nt-tag nt-tag-rec">
-            녹음에서 강조 · 출제 암시 {IMPORTANCE[b.importance]}
+            수업 녹음에서 더함
           </span>
         ) : b.kind === 'note_emphasis' ? (
           <span key={i} className="nt-tag nt-tag-emph">
-            {b.weeks.length > 0 ? `${b.weeks.join('·')}주 ` : ''}필기에서 강조 · 형광펜·밑줄
+            {b.weeks.length > 0 ? `${b.weeks.join('·')}주 ` : ''}내 필기에서 밑줄·형광펜 친 곳
           </span>
         ) : b.kind === 'note_only' ? (
           <span key={i} className="nt-tag nt-tag-note">

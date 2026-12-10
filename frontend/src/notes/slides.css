@@ -596,15 +596,6 @@
   color: var(--text-muted);
   font-size: var(--fs-1);
 }
-.ss-tag {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--warn-soft);
-  color: var(--warn);
-  border: 1px solid var(--warn-line);
-}
 
 .ss-rest {
   background: var(--surface);
@@ -700,9 +691,6 @@
 }
 .ss-hl-rec {
   --ss-hl: #ffe1b0;
-}
-.ss-hl-strong {
-  --ss-hl: #ffcf85;
 }
 .ss-hl-legend {
   margin: -6px 0 14px;

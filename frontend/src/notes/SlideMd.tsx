@@ -31,7 +31,7 @@ export function MarkedText({ text, marks, k }: { text: string; marks?: Marks; k:
         return (
           <span key={i}>
             <mark
-              className={`ss-hl ss-hl-${m.kind}${m.strong ? ' ss-hl-strong' : ''}`}
+              className={`ss-hl ss-hl-${m.kind}`}
               title={`${KIND_LABEL[m.kind]}: ${quote}`}
               role="button"
               tabIndex={0}
